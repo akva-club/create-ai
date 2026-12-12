@@ -1,15 +1,18 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
 import { COST, getApiClient } from '../api/client'
-import type { AudienceSnapshot, CreatorMatch, Project, SearchRun } from '../api/types'
+import type { AudienceSnapshot, CreatorMatch, Project, ProviderQuota, SearchProgress, SearchRun } from '../api/types'
 import { compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Notices, Stats } from '../common/ui'
 import { humanize, notice, type Notice } from '../common/notices'
 import Draft from '../outreach/Draft'
 import AudienceCountries from './AudienceCountries'
+import CreditsBadge from '../integrations/CreditsBadge'
+import SearchSteps from './SearchSteps'
 
 const DAY = 86_400_000
+const PROGRESS_POLL_MS = 1000
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 interface Props {
@@ -26,6 +29,52 @@ export default function Creators({ project, reload }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [savedOnly, setSavedOnly] = useState(false)
   const [api] = useState(getApiClient)
+  const [quota, setQuota] = useState<ProviderQuota | null>(null)
+  const [progress, setProgress] = useState<SearchProgress | null>(null)
+  // A search started elsewhere (another tab, or before a page reload) is followed until it ends.
+  const [watching, setWatching] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const searching = busy === 'search' || watching
+  // The latest reload without restarting the poll whenever the parent re-renders.
+  const reloadRef = useRef(reload)
+  useEffect(() => {
+    reloadRef.current = reload
+  }, [reload])
+
+  // Free ledger read; a failure leaves the last known value.
+  const loadQuota = useCallback(() => api.providerQuota().then(setQuota, () => undefined), [api])
+
+  useEffect(() => {
+    loadQuota()
+    api.searchProgress(project.id).then((p) => p && (setProgress(p), setWatching(true)), () => undefined)
+  }, [api, project.id, loadQuota])
+
+  // While a search runs, read its counters and the credits once a second, one request pair at a time.
+  useEffect(() => {
+    if (!searching) {
+      setProgress(null)
+      return
+    }
+    let live = true
+    let timer = 0
+    const tick = async () => {
+      const [p] = await Promise.all([api.searchProgress(project.id).catch(() => undefined), loadQuota()])
+      if (!live) return
+      setNow(Date.now())
+      if (p !== undefined) setProgress(p)
+      if (p === null && watching && busy !== 'search') {
+        setWatching(false)
+        await reloadRef.current()
+        return
+      }
+      timer = window.setTimeout(tick, PROGRESS_POLL_MS)
+    }
+    tick()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [searching, watching, busy, api, project.id, loadQuota])
 
   // One action at a time (double-click guard); after any outcome reload the project, with no automatic retry.
   const act = async (key: string, f: () => Promise<unknown>) => {
@@ -38,6 +87,7 @@ export default function Creators({ project, reload }: Props) {
       setError(errorText(e))
     } finally {
       await reload()
+      await loadQuota()
       setBusy(null)
     }
   }
@@ -79,13 +129,14 @@ export default function Creators({ project, reload }: Props) {
             Search query
           </label>
           <input id="cr-q" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. ukrainian indie singer" />
-          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || !query.trim()}>
-            <Search size={15} /> {busy === 'search' ? 'Searching…' : 'Find'}
+          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || watching || !query.trim()}>
+            <Search size={15} /> {searching ? 'Searching…' : 'Find'}
           </button>
         </form>
         <p className="cr-cost">
           Up to {COST.search} credits per search; fresh cached provider data costs less.
         </p>
+        {searching && <SearchSteps query={query} progress={progress} now={now} />}
       </section>
 
       <ErrorText>{error}</ErrorText>
@@ -145,6 +196,7 @@ export default function Creators({ project, reload }: Props) {
       )}
 
       <Draft project={project} reload={reload} />
+      <CreditsBadge quota={quota} live={searching} />
     </div>
   )
 }
@@ -190,7 +242,7 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
   const b = m.scoreBreakdown
   const stale = audience ? Date.now() - Date.parse(audience.provenance.retrievedAt) > DAY : false
   return (
-    <li className="cr-card">
+    <li className="cr-card" data-inactive={m.inactive || undefined}>
       <header className="cr-head">
         <Avatar url={p.avatarUrl} handle={p.handle} name={p.displayName} />
         <div>
@@ -198,6 +250,11 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
             @{p.handle} <ExternalLink size={12} />
           </a>
           <span className="muted">{p.displayName}</span>
+          {m.inactive && (
+            <span className="cr-inactive" title="No videos in the last 30 days. Inactive creators are listed last.">
+              <Badge tone="warn">Inactive</Badge>
+            </span>
+          )}
         </div>
         <button type="button" className="btn-ghost cr-star" aria-pressed={saved} aria-label={saved ? `Remove @${p.handle} from shortlist` : `Add @${p.handle} to shortlist`} disabled={!!busy || (!saved && full)} title={!saved && full ? 'The shortlist holds 3 creators' : undefined} onClick={onToggle}>
           <Star size={16} fill={saved ? 'currentColor' : 'none'} />
@@ -218,10 +275,10 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
         </p>
       )}
       <div className="cr-score">
-        <div className="cr-bar" role="meter" aria-label="Content fit score" aria-valuenow={m.contentFitScore} aria-valuemin={0} aria-valuemax={1}>
-          <i style={{ width: `${Math.round(m.contentFitScore * 100)}%` }} />
+        <div className="cr-bar" role="meter" aria-label="Content fit score out of 100" aria-valuenow={m.contentFitScore} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${Math.min(100, Math.max(0, m.contentFitScore))}%` }} />
         </div>
-        <b>{m.contentFitScore.toFixed(2)}</b>
+        <b title="Content fit, 0–100">{m.contentFitScore.toFixed(1)}</b>
       </div>
       <details className="cr-small">
         <summary>Score breakdown</summary>

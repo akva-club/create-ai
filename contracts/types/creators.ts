@@ -28,6 +28,8 @@ export interface CreatorMatch {
   warnings: Array<string>;
   audienceVerification: string;
   evidenceIds: Array<string>;
+  /** No video in the last 30 days on a video page that was read; listed after active creators. */
+  inactive: boolean;
 }
 
 export interface SearchRun {
@@ -42,6 +44,19 @@ export interface SearchRun {
   references: Array<VideoSnapshot>;
   partialErrors: DomainPartialError[];
   provenance: Provenance | null;
+}
+
+export type SearchStage = "SEARCH" | "ENRICH" | "REFERENCES";
+
+export interface SearchProgress {
+  searchRunId: string;
+  query: string;
+  startedAt: string;
+  stage: SearchStage;
+  candidates: number;
+  profiles: number;
+  enriched: number;
+  creditsCharged: number;
 }
 
 export interface CountryShare {

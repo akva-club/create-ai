@@ -25,6 +25,8 @@ type CreatorMatch {
   warnings: [String!]!
   audienceVerification: String!
   evidenceIds: [String!]!
+  "No video in the last 30 days on a video page that was read; listed after active creators."
+  inactive: Boolean!
 }
 
 type SearchRun {
@@ -78,4 +80,19 @@ extend type Mutation {
   searchCreators(projectId: ID!, query: String!): SearchRun!
   verifyAudience(projectId: ID!, creatorId: ID!, refresh: Boolean!): AudienceSnapshot!
   refreshCreatorMetrics(projectId: ID!, searchRunId: ID!, creatorId: ID!): SearchRun!
+}
+
+type SearchProgress {
+  searchRunId: ID!
+  query: String!
+  startedAt: String!
+  stage: String!
+  candidates: Int!
+  profiles: Int!
+  enriched: Int!
+  creditsCharged: Int!
+}
+
+extend type Query {
+  creatorSearchProgress(projectId: ID!): SearchProgress
 }

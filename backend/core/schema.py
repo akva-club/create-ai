@@ -4,15 +4,16 @@ import strawberry
 
 from backend.core.briefs.schema import BriefsMutation
 from backend.core.campaigns.schema import CampaignsMutation
-from backend.core.creators.schema import CreatorsMutation
+from backend.core.creators.schema import CreatorsMutation, CreatorsQuery
 from backend.core.health import HealthQuery
+from backend.core.integrations.schema import IntegrationsQuery
 from backend.core.outreach.schema import OutreachMutation
 from backend.core.projects.schema import ProjectsMutation, ProjectsQuery
 from backend.core.research.schema import ResearchMutation, ResearchQuery
 
 
 @strawberry.type
-class Query(HealthQuery, ProjectsQuery, ResearchQuery):
+class Query(HealthQuery, ProjectsQuery, CreatorsQuery, ResearchQuery, IntegrationsQuery):
     pass
 
 

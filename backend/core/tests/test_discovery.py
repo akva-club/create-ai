@@ -20,12 +20,14 @@ from backend.core.common.types import JsonObject
 from backend.core.creators.discovery import CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
+from backend.core.creators.progress import search_progress
 from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import (
     WARNING_AUDIENCE_UNVERIFIED,
     WARNING_VIDEO_PAGE_INCOMPLETE,
     ContentScorer,
 )
+from backend.core.creators.serialization import search_payload
 from backend.core.errors import DomainError
 from backend.core.integrations.models import ApiCall
 from backend.core.projects.models import Project
@@ -73,6 +75,7 @@ class SyntheticVendor(Vendor):
         self.failures = failures or {}
         self.creators = HANDLES
         self.private: set[str] = set()
+        self.stale: set[str] = set()
 
     def answer(self, key: str, path: str, params: dict[str, str]) -> FakeResponse:
         """Return a synthetic response, or the configured failure."""
@@ -106,7 +109,8 @@ class SyntheticVendor(Vendor):
             return reply(200, fixture("profile_videos_private"))
         if path == VIDEOS:
             handle = params["handle"]
-            rows = [video(handle, n, days) for n, days in enumerate((2, 5, 9, 40))]
+            ages = (40, 55, 70) if handle in self.stale else (2, 5, 9, 40)
+            rows = [video(handle, n, days) for n, days in enumerate(ages)]
             bodies[VIDEOS] = {**ENVELOPE, "aweme_list": rows}
         if path == KEYWORDS:
             rows = [{"aweme_info": video(HANDLES[0], 9, 1)}]
@@ -318,6 +322,78 @@ class SearchTests(DiscoveryTestCase):
         self.assertEqual(raised.exception.code, "VALIDATION_ERROR")
 
 
+class InactiveTests(DiscoveryTestCase):
+    def test_inactive_creators_are_marked_and_listed_last(self) -> None:
+        """Put a creator without videos in the last 30 days last even with the best score."""
+        self.vendor.stale = {"indie.one"}
+        self.vendor.private = {"indie.two"}
+        run = self.search()
+        for match in run.result["matches"]:
+            if match["profile"]["handle"] == "indie.one":
+                match["contentFitScore"] = 100.0
+        run.save(update_fields=["result"])
+        matches = search_payload(run)["matches"]
+        order = [(m["profile"]["handle"], m["inactive"]) for m in matches]
+        self.assertEqual(order[-1], ("indie.one", True))
+        self.assertEqual([inactive for _, inactive in order[:-1]], [False] * 4)
+        self.assertIn(("indie.two", False), order)
+
+
+class ProgressTests(DiscoveryTestCase):
+    def progress(self) -> JsonObject | None:
+        """Return the project's search progress as the owner sees it."""
+        return search_progress(self.user, self.project.pk, self.provider.ledger)
+
+    def test_progress_follows_each_stage_while_running(self) -> None:
+        """Report stage counters and live charges mid-run, then nothing once finished."""
+        seen: list[JsonObject | None] = []
+        gateway = self.provider.gateway
+        profile, references = gateway.profile, gateway.references
+
+        def recording_profile(*args: object, **kwargs: object) -> object:
+            """Record progress before the first profile read."""
+            if not seen:
+                seen.append(self.progress())
+            return profile(*args, **kwargs)
+
+        def recording_references(*args: object, **kwargs: object) -> object:
+            """Record progress before the reference read."""
+            seen.append(self.progress())
+            return references(*args, **kwargs)
+
+        with (
+            patch.object(gateway, "profile", side_effect=recording_profile),
+            patch.object(gateway, "references", side_effect=recording_references),
+        ):
+            run = self.search()
+        counters = [
+            (p["stage"], p["candidates"], p["profiles"], p["enriched"], p["creditsCharged"])
+            for p in seen
+            if p is not None
+        ]
+        self.assertEqual(counters, [("ENRICH", 5, 0, 0, 1), ("REFERENCES", 5, 5, 5, 11)])
+        self.assertEqual((seen[0] or {})["searchRunId"], str(run.pk))
+        self.assertEqual((seen[0] or {})["query"], "indie pop")
+        self.assertNotIn("progress", run.result)
+        self.assertIsNone(self.progress())
+
+    def test_no_progress_without_a_locked_running_search(self) -> None:
+        """Ignore a RUNNING run left behind without its operation lock."""
+        SearchRun.objects.create(
+            project=self.project,
+            brief=self.brief,
+            query="stale",
+            result={"progress": {"stage": "ENRICH", "candidates": 5, "profiles": 1, "enriched": 0}},
+        )
+        self.assertIsNone(self.progress())
+        with self.assertRaises(DomainError):
+            search_progress(
+                get_user_model().objects.create_user(username="other"),
+                self.project.pk,
+                self.provider.ledger,
+            )
+
+
 class AudienceTests(DiscoveryTestCase):
     def test_buys_once_then_reuses_and_refreshes(self) -> None:
         """Buy an estimate on first request, reuse it, and buy again only on refresh."""
@@ -441,6 +517,26 @@ class GraphQLTests(DiscoveryTestCase):
         self.assertEqual(
             refreshed["data"]["refreshCreatorMetrics"], {"status": "MIXED", "creditsCharged": 2}
         )
+
+    def test_progress_and_quota_queries(self) -> None:
+        """Expose idle search progress as null and the ledger quota without provider calls."""
+        calls = len(self.vendor.log)
+        ledger = self.provider.ledger
+        with (
+            patch("backend.core.integrations.schema.credit_ledger", return_value=ledger),
+            patch("backend.core.creators.schema.credit_ledger", return_value=ledger),
+        ):
+            result = self.execute(
+                "query($p: ID!) { creatorSearchProgress(projectId: $p) { stage }"
+                " providerQuota { creditsRemaining availableToSpend } }",
+                {"p": str(self.project.pk)},
+            )
+        self.assertNotIn("errors", result)
+        self.assertIsNone(result["data"]["creatorSearchProgress"])
+        quota = result["data"]["providerQuota"]
+        self.assertEqual(quota["creditsRemaining"], 1000)
+        self.assertGreater(quota["availableToSpend"], 0)
+        self.assertEqual(len(self.vendor.log), calls)
 
     def test_errors_carry_domain_codes(self) -> None:
         """Map domain failures to GraphQL error codes."""

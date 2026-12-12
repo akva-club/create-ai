@@ -22,6 +22,7 @@ from backend.core.creators.matches import (
     public_video,
 )
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun
+from backend.core.creators.progress import SearchProgress
 from backend.core.creators.runs import Outcome, SearchRunRecorder
 from backend.core.creators.services import result_creator
 from backend.core.errors import DomainError
@@ -121,8 +122,10 @@ class CreatorDiscovery:
         with operation(project) as operation_id:
             self.quota.status().require(OperationCosts.SEARCH)
             run = self.runs.start(project, brief, query, operation_id)
+            progress = SearchProgress(run.pk)
+            progress.start()
             return self.runs.complete(
-                run, lambda: self._search(project, brief, query, operation_id)
+                run, lambda: self._search(project, brief, query, operation_id, progress)
             )
 
     def verify_audience(
@@ -166,7 +169,12 @@ class CreatorDiscovery:
             )
 
     def _search(
-        self, project: Project, brief: BriefRevision, query: str, operation_id: UUID
+        self,
+        project: Project,
+        brief: BriefRevision,
+        query: str,
+        operation_id: UUID,
+        progress: SearchProgress,
     ) -> Outcome:
         """Fetch candidates, enrich them in parallel, then fetch references."""
         started = self._timer()
@@ -174,8 +182,10 @@ class CreatorDiscovery:
         handles = [str(row["handle"]) for row in search.snapshot.data["creators"]]
         handles = handles[:MAX_CANDIDATES]
         result = SearchResult(search, len(handles))
+        progress.found(len(handles))
         enrichments = self.runner.map(
-            lambda handle: self._enrich(project, handle, operation_id, started), handles
+            lambda handle: self._tracked_enrich(project, handle, operation_id, started, progress),
+            handles,
         )
         now = self._clock()
         for enrichment in enrichments:
@@ -199,6 +209,7 @@ class CreatorDiscovery:
         if self._expired(started):
             result.fail(self._deadline(), query=query)
             return result.status, result.payload()
+        progress.references()
         try:
             references = self.source.references(
                 project, query, refresh=False, operation_id=operation_id
@@ -213,8 +224,27 @@ class CreatorDiscovery:
             ]
         return result.status, result.payload()
 
+    def _tracked_enrich(
+        self,
+        project: Project,
+        handle: str,
+        operation_id: UUID,
+        started: float,
+        progress: SearchProgress,
+    ) -> Enrichment:
+        """Enrich one candidate and count it as read whatever the outcome."""
+        try:
+            return self._enrich(project, handle, operation_id, started, progress)
+        finally:
+            progress.candidate_read()
+
     def _enrich(
-        self, project: Project, handle: str, operation_id: UUID, started: float
+        self,
+        project: Project,
+        handle: str,
+        operation_id: UUID,
+        started: float,
+        progress: SearchProgress,
     ) -> Enrichment:
         """Fetch one candidate's profile and video page; runs on a worker thread."""
         if self._expired(started):
@@ -223,6 +253,8 @@ class CreatorDiscovery:
             profile = self.source.profile(project, handle, refresh=False, operation_id=operation_id)
         except DomainError as error:
             return Enrichment(handle, errors=[error])
+        finally:
+            progress.profile_read()
         if self._expired(started):
             return Enrichment(handle, profile, errors=[self._deadline()])
         try:

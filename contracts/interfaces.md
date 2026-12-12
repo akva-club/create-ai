@@ -6,7 +6,8 @@ Export SDL with `python -m backend.core.api.contract`.
 
 ## Operations
 
-Queries: health, projects, project, projectHistory, ideaResearchPlan.
+Queries: health, projects, project, projectHistory, creatorSearchProgress,
+ideaResearchPlan, providerQuota.
 Mutations: createProject, saveBrief, setShortlist, setCreatorRate, searchCreators,
 verifyAudience, refreshCreatorMetrics, saveOutreachDraft, generateCampaign,
 runIdeaResearch, and regroupIdeaResearch. Unimplemented video operations are not
@@ -33,6 +34,14 @@ Outreach drafts are immutable revisions of nonblank user text, up to 4000 charac
 The invitation editor uses only the recipient's latest draft or a campaign bound
 to the same project and recipient. Generated addressing uses an English greeting.
 Nothing is sent to creators.
+
+## Creator search progress
+
+`CreatorDiscovery.search` saves `SearchProgress` counters on its RUNNING run after
+each stage change: SEARCH, then ENRICH with `candidates`, `profiles` and `enriched`
+counts, then REFERENCES. `creatorSearchProgress` returns them with the operation's
+charged credits only while the run's operation holds the project lock; otherwise
+null. `providerQuota` reads the local credit ledger and never calls the provider.
 
 ## Campaign lifecycle
 

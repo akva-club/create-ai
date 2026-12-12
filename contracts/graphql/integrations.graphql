@@ -1,0 +1,13 @@
+type ProviderQuota {
+  creditsCharged: Int!
+  creditsCommitted: Int!
+  creditsRemaining: Int
+  spendLimit: Int!
+  creditReserve: Int!
+  availableToSpend: Int!
+  unresolvedCalls: Int!
+}
+
+extend type Query {
+  providerQuota: ProviderQuota!
+}

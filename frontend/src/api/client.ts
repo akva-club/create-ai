@@ -4,7 +4,7 @@ import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
   AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, Conversation, ConversationFact, ConversationSummary, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
-  SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
+  ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
@@ -15,7 +15,7 @@ const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt s
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
 const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
-  matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds
+  matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
     profile { providerId handle displayName bio profileUrl followerCount avatarUrl provenance { ${PROVENANCE} } }
     videos { ${VIDEO} } videoProvenance { ${PROVENANCE} } }
   references { ${VIDEO} }`
@@ -72,6 +72,8 @@ export interface ProjectApi {
   saveBrief(projectId: string, input: BriefInput): Promise<BriefRevision>
   uploadAudio(file: File): Promise<UploadReceipt>
   searchCreators(projectId: string, query: string): Promise<SearchRun>
+  searchProgress(projectId: string): Promise<SearchProgress | null>
+  providerQuota(): Promise<ProviderQuota>
   refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun>
   verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot>
   setShortlist(projectId: string, creatorIds: string[]): Promise<Project>
@@ -230,6 +232,16 @@ export class ApiClient implements ProjectApi {
     const form = new FormData()
     form.set('file', file)
     return this.request('/uploads/', 'POST', form, 120000)
+  }
+
+  /** Read the project's creator search in progress, or null when none runs. Free. */
+  async searchProgress(projectId: string): Promise<SearchProgress | null> {
+    return (await this.graphql<{ creatorSearchProgress: SearchProgress | null }>(`query($id:ID!){creatorSearchProgress(projectId:$id){searchRunId query startedAt stage candidates profiles enriched creditsCharged}}`, { id: projectId })).creatorSearchProgress
+  }
+
+  /** Read provider credits from the server ledger. Free; makes no provider call. */
+  async providerQuota(): Promise<ProviderQuota> {
+    return (await this.graphql<{ providerQuota: ProviderQuota }>('{providerQuota{creditsCharged creditsCommitted creditsRemaining spendLimit creditReserve availableToSpend unresolvedCalls}}')).providerQuota
   }
 
   /** Search creators for the latest brief; spends provider credits. */

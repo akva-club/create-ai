@@ -3,6 +3,7 @@ from pydantic import JsonValue
 from backend.core.api.serialization import project_shape, public, stamp
 from backend.core.api.shapes import PROVENANCE
 from backend.core.common.types import JsonObject
+from backend.core.creators.matches import is_inactive
 from backend.core.creators.models import DataSnapshot, SearchRun
 from backend.core.projects.models import Project
 
@@ -22,8 +23,18 @@ def search_payload(run: SearchRun) -> JsonObject:
         "status": run.status,
         "creditsCharged": run.credits,
     }
+    # Inactive creators go last whatever their score; then best fit first. Runs saved
+    # before avatars were read have no avatarUrl; it is null for them, not an error.
     payload["matches"] = sorted(
-        payload["matches"], key=lambda m: (-m["contentFitScore"], m["profile"]["providerId"])
+        (
+            {
+                **match,
+                "profile": {"avatarUrl": None, **match["profile"]},
+                "inactive": is_inactive(match),
+            }
+            for match in payload["matches"]
+        ),
+        key=lambda m: (m["inactive"], -m["contentFitScore"], m["profile"]["providerId"]),
     )
     return public("SearchRun", payload)
 

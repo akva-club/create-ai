@@ -20,6 +20,15 @@ AUDIENCE_UNKNOWN = "UNKNOWN"
 RESULT_KEYS = ("matches", "references", "partialErrors", "provenance")
 
 
+def is_inactive(match: Mapping[str, JsonValue]) -> bool:
+    """Return True when the video page was read and has no video from the score window.
+
+    A failed or private video page leaves activity unknown, which is not inactive.
+    Derived from saved fields, so runs saved before this rule are classified too.
+    """
+    return match.get("videoProvenance") is not None and not match.get("videos")
+
+
 class SearchStatus:
     """Lifecycle and data-freshness states of a search run."""
 

@@ -3,12 +3,25 @@ from strawberry.types import Info
 
 from backend.core.api.graphql import domain_resolver, to_api
 from backend.core.api.serialization import presentation
-from backend.core.application import creator_discovery
+from backend.core.application import creator_discovery, credit_ledger
 from backend.core.creators import services
+from backend.core.creators.progress import search_progress
 from backend.core.creators.serialization import audience_payload, search_payload
-from backend.core.creators.types import AudienceSnapshot, SearchRun
+from backend.core.creators.types import AudienceSnapshot, SearchProgress, SearchRun
 from backend.core.projects.serialization import read_project
 from backend.core.projects.types import Project
+
+
+@strawberry.type
+class CreatorsQuery:
+    @strawberry.field
+    @domain_resolver
+    def creator_search_progress(
+        self, info: Info, project_id: strawberry.ID
+    ) -> SearchProgress | None:
+        """Return the project's creator search in progress, or null when none runs."""
+        progress = search_progress(info.context.request.user, project_id, credit_ledger())
+        return to_api(SearchProgress, progress)
 
 
 @strawberry.type

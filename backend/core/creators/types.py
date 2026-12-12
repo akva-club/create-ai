@@ -34,6 +34,7 @@ class CreatorMatch:
     warnings: list[str]
     audience_verification: str
     evidence_ids: list[str]
+    inactive: bool
 
 
 @strawberry.type
@@ -49,6 +50,18 @@ class SearchRun:
     references: list[VideoSnapshot]
     partial_errors: list[JSON]
     provenance: Provenance | None
+
+
+@strawberry.type
+class SearchProgress:
+    search_run_id: strawberry.ID
+    query: str
+    started_at: str
+    stage: str
+    candidates: int
+    profiles: int
+    enriched: int
+    credits_charged: int
 
 
 @strawberry.type
