@@ -39,7 +39,7 @@ def event(job: Job, kind: str, data: JsonObject) -> None:
 def owned(actor: Actor, job_id: UUID, *, lock: bool = False) -> Job:
     """Read an owned job without exposing whether another account's identifier exists."""
     if actor is None or not actor.is_authenticated:
-        raise DomainError("AUTH_REQUIRED", "Sign in with Google or Apple to research sources.")
+        raise DomainError("AUTH_REQUIRED", "Sign in with Google to research sources.")
     query = Job.objects.select_for_update() if lock else Job.objects
     job = query.filter(pk=job_id, owner=actor).first()
     if job is None:
@@ -50,7 +50,7 @@ def owned(actor: Actor, job_id: UUID, *, lock: bool = False) -> Job:
 def submit(actor: Actor, request: BrowserRequest) -> Job:
     """Reserve capacity and create a replay-safe job and outbox atomically without network I/O."""
     if actor is None or not actor.is_authenticated:
-        raise DomainError("AUTH_REQUIRED", "Sign in with Google or Apple to research sources.")
+        raise DomainError("AUTH_REQUIRED", "Sign in with Google to research sources.")
     payload: JsonObject = {"target": request.target}
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     with transaction.atomic():

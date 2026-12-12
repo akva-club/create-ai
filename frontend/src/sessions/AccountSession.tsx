@@ -1,10 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { getApiClient } from '../api/client'
-import type { AuthProvider, SessionState } from '../api/types'
+import type { SessionState } from '../api/types'
 import { scopeToUser } from './persist'
 import { callbackMessage, SESSION_EXPIRED_EVENT } from './contracts'
-
-const PROVIDERS: readonly [AuthProvider, string][] = [['google', 'Google'], ['apple', 'Apple']]
 
 /** Remove account-specific board state when the authoritative server session changes. */
 function changeAccount(userId: string | null): void {
@@ -19,7 +17,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   const [session, setSession] = useState<SessionState | null>(null)
   const [error, setError] = useState(() => callbackMessage(location.href))
   const [connectionError, setConnectionError] = useState('')
-  const [pendingProvider, setPendingProvider] = useState<AuthProvider | null>(null)
+  const [signingIn, setSigningIn] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [menuOpen, setMenuOpen] = useState(() => !!callbackMessage(location.href))
@@ -46,7 +44,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
       changeAccount(null)
       setSession(null)
       setConnectionError('')
-      setPendingProvider(null)
+      setSigningIn(false)
       setAttempt((value) => value + 1)
     }
     /** Offer sign-in after a protected API action is rejected by the server. */
@@ -88,9 +86,9 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   }, [menuOpen])
 
   /** Submit the latest CSRF token through a real top-level provider form navigation. */
-  function signIn(event: FormEvent<HTMLFormElement>, provider: AuthProvider): void {
+  function signIn(event: FormEvent<HTMLFormElement>): void {
     const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1]
-    if (!token || pendingProvider || !session?.providers[provider]) {
+    if (!token || signingIn || !session?.providers.google) {
       event.preventDefault()
       setError('Sign-in could not start. Refresh the session and try again.')
       return
@@ -98,7 +96,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     const field = event.currentTarget.elements.namedItem('csrfmiddlewaretoken') as HTMLInputElement
     field.value = decodeURIComponent(token)
     setError('')
-    setPendingProvider(provider)
+    setSigningIn(true)
   }
 
   /** Clear account state only after the backend confirms that logout succeeded. */
@@ -134,13 +132,13 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
             }}>Retry</button>}
           </> : <>
             <p>Releases are kept in this browser. Sign in to search creators, run research and save releases to your account.</p>
-            {PROVIDERS.map(([provider, name]) => <form key={provider} action={`${session.authOrigin}/api/session/${provider}/`} method="POST" onSubmit={(event) => signIn(event, provider)}>
+            <form action={`${session.authOrigin}/api/session/google/`} method="POST" onSubmit={signIn}>
               <input type="hidden" name="csrfmiddlewaretoken" />
-              <button className="btn-primary account-provider" disabled={!session.providers[provider] || pendingProvider !== null} aria-describedby={!session.providers[provider] ? `${provider}-unavailable` : undefined}>
-                {pendingProvider === provider ? `Connecting to ${name}…` : `Continue with ${name}`}
+              <button className="btn-primary account-provider" disabled={!session.providers.google || signingIn} aria-describedby={!session.providers.google ? 'google-unavailable' : undefined}>
+                {signingIn ? 'Connecting to Google…' : 'Continue with Google'}
               </button>
-              {!session.providers[provider] && <p id={`${provider}-unavailable`} className="account-unavailable">{name} sign-in is currently unavailable.</p>}
-            </form>)}
+              {!session.providers.google && <p id="google-unavailable" className="account-unavailable">Google sign-in is currently unavailable.</p>}
+            </form>
           </>}
           {error && <p role="alert" className="err">{error}</p>}
         </div>}

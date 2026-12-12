@@ -45,7 +45,7 @@ class SessionTests(TestCase):
             {
                 "authenticated": False,
                 "user": None,
-                "providers": {"google": True, "apple": False},
+                "providers": {"google": True},
                 "authOrigin": AUTH_CONFIGURATION.backend_origin,
             },
         )
@@ -157,7 +157,7 @@ class SessionTests(TestCase):
         self.assertEqual(response.json()["code"], "AUTH_ORIGIN_MISMATCH")
         self.assertEqual(Session.objects.count(), 0)
 
-    def test_providers_require_configuration_csrf_and_explicit_post(self) -> None:
+    def test_google_requires_configuration_csrf_and_explicit_post(self) -> None:
         """Report missing credentials and preserve CSRF on OAuth initiation."""
         self.assertEqual(self.client.get("/api/session/google/").status_code, 405)
         self.assertEqual(self.client.post("/api/session/google/").status_code, 403)
@@ -167,12 +167,25 @@ class SessionTests(TestCase):
             **csrf_headers(self.client),
         )
         self.assertEqual(response.status_code, 403)
-        response = self.client.post("/api/session/apple/", **csrf_headers(self.client))
+        with override_settings(SOCIAL_AUTH=replace(AUTH_CONFIGURATION, google_client_secret="")):
+            response = self.client.post("/api/session/google/", **csrf_headers(self.client))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["code"], "AUTH_NOT_CONFIGURED")
-        self.assertEqual(
-            self.client.post("/api/session/password/", **csrf_headers(self.client)).status_code, 404
-        )
+
+    def test_unsupported_provider_routes_are_not_published(self) -> None:
+        """Return 404 for unsupported login and callback routes without changing accounts."""
+        headers = csrf_headers(self.client)
+        for path in (
+            "/api/session/password/",
+            "/api/session/unsupported/",
+            "/api/session/unsupported/callback/",
+            "/api/session/unsupported/callback/finish/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+                self.assertEqual(self.client.post(path, **headers).status_code, 404)
+        self.assertEqual(Session.objects.count(), 0)
+        self.assertEqual(get_user_model().objects.count(), 1)
 
     def test_forged_and_expired_callbacks_never_create_accounts(self) -> None:
         """Reject missing, foreign, and expired state before exchanging any provider code."""
@@ -271,6 +284,15 @@ class SocialIdentityPolicyTests(TestCase):
         self.adapter.pre_social_login(self.request, self.identity)
         self.assertEqual(get_user_model().objects.count(), 0)
 
+    def test_unsupported_identity_cannot_establish_an_account(self) -> None:
+        """Reject non-Google identities even if they reach the verified identity boundary."""
+        self.identity.account.provider = "unsupported"
+        with self.assertRaises(ImmediateHttpResponse) as raised:
+            self.adapter.pre_social_login(self.request, self.identity)
+        self.assertIn("unsupported_provider", raised.exception.response["Location"])
+        self.assertEqual(get_user_model().objects.count(), 0)
+        self.assertEqual(SocialAccount.objects.count(), 0)
+
     def test_unverified_email_and_provider_linking_are_rejected(self) -> None:
         """Prevent account creation without a verified provider email or through linking."""
         self.identity.email_addresses[0].verified = False
@@ -301,57 +323,6 @@ class SocialIdentityPolicyTests(TestCase):
         self.identity.user = owner
         self.adapter.pre_social_login(self.request, self.identity)
         self.assertEqual(self.identity.user.pk, owner.pk)
-
-
-class AppleCallbackTests(TestCase):
-    def test_cross_site_post_preserves_main_session_until_state_checked(self) -> None:
-        """Regress Apple's POST bridge with cancellation, without claiming a live Apple login."""
-        configuration = replace(
-            AUTH_CONFIGURATION,
-            backend_origin="https://signin.example.com",
-            frontend_origin="https://signin.example.com",
-            apple_client_id="test.apple.service",
-            apple_team_id="test-team",
-            apple_key_id="test-key",
-            apple_private_key="isolated-key-not-used-for-cancelled-exchange",
-        )
-        with override_settings(
-            SOCIAL_AUTH=configuration,
-            SOCIALACCOUNT_PROVIDERS=configuration.provider_settings(),
-            ALLOWED_HOSTS=["signin.example.com"],
-            CSRF_TRUSTED_ORIGINS=["https://signin.example.com"],
-            SESSION_COOKIE_SECURE=True,
-            CSRF_COOKIE_SECURE=True,
-        ):
-            browser = Client(
-                enforce_csrf_checks=True,
-                HTTP_HOST="signin.example.com",
-                HTTP_ORIGIN="https://signin.example.com",
-            )
-            browser.get("/api/session/", secure=True)
-            response = browser.post("/api/session/apple/", secure=True, **csrf_headers(browser))
-            self.assertEqual(response.status_code, 302)
-            target = urlsplit(response["Location"])
-            self.assertEqual(target.hostname, "appleid.apple.com")
-            query = parse_qs(target.query)
-            self.assertEqual(query["response_mode"], ["form_post"])
-            self.assertEqual(
-                query["redirect_uri"], ["https://signin.example.com/api/session/apple/callback/"]
-            )
-            state = query["state"][0]
-            cross_site = type(browser)(enforce_csrf_checks=True, HTTP_HOST="signin.example.com")
-            response = cross_site.post(
-                "/api/session/apple/callback/",
-                {"state": state, "error": "access_denied"},
-                secure=True,
-            )
-            self.assertEqual(response.status_code, 302)
-            self.assertNotIn("sessionid", response.cookies)
-            browser.cookies.update(response.cookies)
-            response = browser.get(response["Location"], secure=True)
-            self.assertEqual(response.status_code, 302)
-            self.assertIn("/auth/callback?error=", response["Location"])
-            self.assertEqual(get_user_model().objects.count(), 0)
 
 
 class SocialAuthConfigurationTests(SimpleTestCase):
@@ -387,5 +358,5 @@ class SocialAuthConfigurationTests(SimpleTestCase):
             with self.subTest(environment=environment), self.assertRaises(ImproperlyConfigured):
                 SocialAuthConfiguration.from_environment(environment)
         partial = SocialAuthConfiguration.from_environment({"GOOGLE_CLIENT_ID": "partial"})
-        self.assertEqual(partial.configured_providers(), {"google": False, "apple": False})
-        self.assertFalse(AUTH_CONFIGURATION.configured_providers()["apple"])
+        self.assertEqual(partial.configured_providers(), {"google": False})
+        self.assertEqual(AUTH_CONFIGURATION.configured_providers(), {"google": True})

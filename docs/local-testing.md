@@ -19,9 +19,9 @@ npm run dev
 ```
 
 Vite listens on `http://127.0.0.1:5173` and proxies `/api/` to the Docker API at
-`http://127.0.0.1:8000`. Use the same hostname for both. Configure real Google or
-Apple credentials using [the authentication setup guide](social-auth-setup.md).
-The UI disables providers whose required configuration is missing.
+`http://127.0.0.1:8000`. Use the same hostname for both. Configure real Google
+credentials using [the authentication setup guide](social-auth-setup.md).
+The UI disables Google sign-in when its required configuration is missing.
 
 ## Ollama and Qwen
 

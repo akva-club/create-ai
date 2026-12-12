@@ -9,13 +9,13 @@ npm --prefix frontend run build
 ```
 
 Vite serves `http://127.0.0.1:5173` and proxies `/api` to the actual Django service at
-`http://127.0.0.1:8000`. Start the Docker API first and configure Google or Apple
+`http://127.0.0.1:8000`. Start the Docker API first and configure Google
 using [the provider setup guide](../docs/social-auth-setup.md).
 
-The public board opens immediately. Its account menu offers Google and Apple
+The public board opens immediately. Its account menu offers Google
 server-side OAuth for both signup and login, without a separate authentication page. It submits a real form to the canonical `authOrigin` returned by the session
-API and reads the confirmed session after the callback. Unconfigured providers are
-explicitly unavailable. No password form, browser provider SDK, or token-login
+API and reads the confirmed session after the callback. Google sign-in is explicitly
+unavailable when its configuration is missing. No password form, browser provider SDK, or token-login
 endpoint is used. Credentials and provider tokens are never stored in localStorage.
 The API client validates session responses, reads current CSRF cookies, and reports
 transport or domain failures. Session loading and connection errors stay in the
@@ -75,5 +75,5 @@ npm --prefix frontend run check:brief
 npm --prefix frontend run check:persist
 ```
 
-Real Google and Apple authorization still requires configured credentials and user
+Real Google authorization still requires configured credentials and user
 consent. Parser checks do not claim a successful external provider login.

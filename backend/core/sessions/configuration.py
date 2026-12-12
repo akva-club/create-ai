@@ -1,4 +1,4 @@
-"""Validated deployment configuration for the supported identity providers."""
+"""Validated deployment configuration for Google authentication."""
 
 from __future__ import annotations
 
@@ -41,10 +41,6 @@ class SocialAuthConfiguration:
     frontend_origin: str
     google_client_id: str
     google_client_secret: str
-    apple_client_id: str
-    apple_team_id: str
-    apple_key_id: str
-    apple_private_key: str
     cookie_domain: str | None = None
 
     @classmethod
@@ -57,10 +53,6 @@ class SocialAuthConfiguration:
             ),
             google_client_id=environment.get("GOOGLE_CLIENT_ID", "").strip(),
             google_client_secret=environment.get("GOOGLE_CLIENT_SECRET", "").strip(),
-            apple_client_id=environment.get("APPLE_CLIENT_ID", "").strip(),
-            apple_team_id=environment.get("APPLE_TEAM_ID", "").strip(),
-            apple_key_id=environment.get("APPLE_KEY_ID", "").strip(),
-            apple_private_key=environment.get("APPLE_PRIVATE_KEY", "").strip().replace("\\n", "\n"),
             cookie_domain=environment.get("AUTH_COOKIE_DOMAIN", "").strip().lower() or None,
         )
         backend = urlsplit(configuration.backend_origin)
@@ -89,22 +81,8 @@ class SocialAuthConfiguration:
         return configuration
 
     def configured_providers(self) -> dict[str, bool]:
-        """Report readiness; Apple web authentication requires public HTTPS origins."""
-        apple_origins = all(
-            urlsplit(value).scheme == "https"
-            and urlsplit(value).hostname not in {"localhost", "127.0.0.1", "::1"}
-            for value in (self.backend_origin, self.frontend_origin)
-        )
-        return {
-            "google": bool(self.google_client_id and self.google_client_secret),
-            "apple": bool(
-                self.apple_client_id
-                and self.apple_team_id
-                and self.apple_key_id
-                and self.apple_private_key
-                and apple_origins
-            ),
-        }
+        """Report Google readiness only when both server credentials are configured."""
+        return {"google": bool(self.google_client_id and self.google_client_secret)}
 
     def provider_settings(self) -> dict[str, dict[str, JsonValue]]:
         """Build the library's provider settings from the single deployment configuration."""
@@ -113,16 +91,5 @@ class SocialAuthConfiguration:
                 "APPS": [{"client_id": self.google_client_id, "secret": self.google_client_secret}],
                 "SCOPE": ["openid", "profile", "email"],
                 "OAUTH_PKCE_ENABLED": True,
-            },
-            "apple": {
-                "APPS": [
-                    {
-                        "client_id": self.apple_client_id,
-                        "secret": self.apple_key_id,
-                        "key": self.apple_team_id,
-                        "settings": {"certificate_key": self.apple_private_key},
-                    }
-                ],
-                "SCOPE": ["name", "email"],
             },
         }

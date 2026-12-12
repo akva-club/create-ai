@@ -15,7 +15,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
     def pre_social_login(self, request: HttpRequest, sociallogin: SocialLogin) -> None:
         """Require verified email and reject account linking and ambiguous existing emails."""
         error = None
-        if sociallogin.account.provider not in {"google", "apple"}:
+        if sociallogin.account.provider != "google":
             error = "unsupported_provider"
         elif sociallogin.state.get("process") != "login":
             error = "account_linking_disabled"

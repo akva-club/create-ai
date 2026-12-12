@@ -40,6 +40,12 @@ Optional repository variables:
 | `SERVER_DEPLOY_PATH` | Existing backend Compose working directory when detected, otherwise `$HOME/akva-club` |
 | `SERVER_KNOWN_HOSTS` | Public OpenSSH known-hosts entries; when unset, the runner obtains them with `ssh-keyscan` at first contact |
 
+Frontend delivery also requires `SERVER_INGRESS_CONTAINER`: the existing HTTPS
+Nginx container connected to `akva-club_default`. Its `/etc/nginx/conf.d` directory
+must be a host bind mount writable by the SSH user. Existing Let's Encrypt live
+and archive directories for `tiktok.akva.club` stay mounted at their original
+paths; certificate keys never enter the repository or deployment bundle.
+
 Set `SERVER_KNOWN_HOSTS` from independently verified host keys to pin the server
 identity. SSH always uses `StrictHostKeyChecking=yes`; verification is never disabled.
 An explicitly configured deployment directory must match the existing database
@@ -86,7 +92,7 @@ origins; unrelated origins are not added to the allowlist. Register OAuth callba
 URLs on `AUTH_BACKEND_ORIGIN` and route both domains through the trusted HTTPS ingress.
 
 Configure the private `/opt/akva-club/.env` with database/Django secrets,
-Google/Apple credentials according to [social authentication](social-auth-setup.md),
+Google credentials according to [social authentication](social-auth-setup.md),
 `OLLAMA_BASE_URL` and `OLLAMA_MODEL`, and any ScrapeCreators keys and spending
 limits. Delivery does not install or download a model.
 
@@ -100,12 +106,19 @@ The frontend has a deployment-managed `frontend.env` generated from
 FRONTEND_PORT=18080
 ```
 
-Point the server's HTTPS ingress at `127.0.0.1:18080`, or the configured port.
-Choose a dedicated port that is not used by another service. Nginx serves the compiled SPA
-and forwards `/api/`, including WebSockets, to the backend over the Docker network.
-It preserves the browser Origin and the original request URI. Its published port
-should remain on loopback when it trusts forwarded protocol headers from the host
-ingress. Public DNS, HTTPS ingress, and OAuth registration are operator configuration.
+Choose a dedicated loopback port that is not used by another service. The existing
+HTTPS ingress routes `tiktok.akva.club` to `frontend:8080` over the shared Docker
+network. Frontend Nginx serves the compiled SPA and forwards `/api/`, including
+WebSockets, to the backend. Both proxies preserve browser Origin and request URI;
+the TLS ingress overwrites the forwarded scheme. The host preview port remains on
+loopback. Public DNS, certificates, and OAuth registration are operator configuration.
+
+Frontend delivery installs the versioned `frontend-ingress.conf` into the ingress
+bind mount as `tiktok.akva.club.conf`. It validates the candidate using the existing
+ingress image and certificate mounts before atomically replacing that file, checks
+the active configuration, then reloads Nginx. HTTP-to-HTTPS redirects and ACME
+challenges remain supported. Other vhosts, including `api-go.akva.club.conf`, are
+preserved. Invalid configuration fails deployment without replacing the active file.
 
 ## Build and delivery behavior
 

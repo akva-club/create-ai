@@ -13,7 +13,7 @@ Hiding the panel disconnects the viewer without cancelling work. Reopen it to
 reconnect. The current account's job ID survives a tab reload in session storage;
 PostgreSQL owns its state. Sign-out revokes existing stream access.
 
-Google or Apple sign-in is required. There is no password login, guest browser
+Google sign-in is required. There is no password login, guest browser
 execution, mandatory login page, or test-account login endpoint. Configure real
 OAuth using [the existing guide](social-auth-setup.md).
 Guest task analysis remains available through the public, CSRF-protected
@@ -122,7 +122,7 @@ CSRF, Origin rejection, logout revocation, and private-address egress rejection.
 It also kills the isolated prefork worker process and verifies recovery with a new
 ownership epoch while retaining the accepted operation. It destroys the temporary
 database and artifacts afterward. Its persisted account
-fixtures do not establish that Google or Apple OAuth has been verified.
+fixtures do not establish that Google OAuth has been verified.
 
 `backend.core.tests.test_browser_jobs` separately tests PostgreSQL races,
 idempotency, capacity, ownership, cancellation before delivery, and late-worker

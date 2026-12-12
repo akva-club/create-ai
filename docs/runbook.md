@@ -54,7 +54,7 @@ unrelated processes.
 
 Keep `.env` private and preserve `DJANGO_SECRET_KEY` across restarts. A missing key
 is a configuration error. Setup fills missing secrets; it does not replace existing
-values. Accounts are created only after verified Google or Apple authorization.
+values. Accounts are created only after verified Google authorization.
 Password login and local signup are disabled. Existing account ownership is preserved,
 and email matching never transfers ownership. Follow the [provider configuration
 guide](social-auth-setup.md) for private credentials, callback URLs, and real verification.

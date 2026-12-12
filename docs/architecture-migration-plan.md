@@ -77,7 +77,7 @@ not an invented successful analysis.
 | `README.md`, provider documentation | Some API descriptions lag the callable creator and research schema | Reconcile documentation with code in the block changing each operation |
 
 Saved budgets, shortlist rules, evidence scoring, provider normalization, account
-ownership, brief revisions, campaign history, uploads, and Google/Apple session
+ownership, brief revisions, campaign history, uploads, and Google session
 authentication are assets to reuse. Historical records remain readable throughout
 migration. Existing code or fixture coverage does not prove live provider coverage.
 
@@ -477,7 +477,7 @@ rewrite past answers as though they used newer data.
 
 ## Frontend integration contract for later blocks
 
-Keep the public home screen and compact Google/Apple sign-in entry; do not restore
+Keep the public home screen and compact Google sign-in entry; do not restore
 a mandatory authorization page. Persist guest analysis on the server under an
 opaque browser-session identity, separately from account-owned conversations.
 Guest analysis must survive a page reload while that session remains valid.

@@ -26,7 +26,7 @@ function authOrigin(value: unknown): value is string {
 /** Reject malformed authentication state instead of manufacturing an anonymous session. */
 export function parseSessionState(value: unknown): SessionState {
   if (!object(value) || typeof value.authenticated !== 'boolean' || !authOrigin(value.authOrigin) ||
-    !object(value.providers) || typeof value.providers.google !== 'boolean' || typeof value.providers.apple !== 'boolean') {
+    !object(value.providers) || typeof value.providers.google !== 'boolean') {
     throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid session.')
   }
   const user = value.user
@@ -38,7 +38,7 @@ export function parseSessionState(value: unknown): SessionState {
   return {
     authenticated: value.authenticated,
     user: object(user) ? { id: user.id as string, email: user.email as string, displayName: user.displayName as string } : null,
-    providers: { google: value.providers.google, apple: value.providers.apple },
+    providers: { google: value.providers.google },
     authOrigin: value.authOrigin,
   }
 }

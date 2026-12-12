@@ -7,7 +7,7 @@ lockfile, and installed distributions include their license notices.
 | Dependency | Purpose | Upstream |
 | --- | --- | --- |
 | Django | HTTP, sessions, CSRF, ORM, migrations | https://github.com/django/django |
-| django-allauth | Google and Apple OAuth validation and identity persistence | https://github.com/pennersr/django-allauth |
+| django-allauth | Google OAuth validation and identity persistence | https://github.com/pennersr/django-allauth |
 | Strawberry GraphQL | Typed GraphQL schema and transport | https://github.com/strawberry-graphql/strawberry |
 | Uvicorn | Container ASGI and WebSocket server | https://uvicorn.dev/ |
 | Channels | Session-authenticated WebSocket routing | https://github.com/django/channels |

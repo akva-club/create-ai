@@ -1,10 +1,10 @@
-# Configure Google and Apple authentication
+# Configure Google authentication
 
 ## Server configuration
 
 Use the private `.env` file. Never commit credentials or paste them into chat.
 The runtime accepts provider settings from the environment, not database SocialApp
-records. Missing configuration leaves the relevant provider explicitly unavailable
+records. Missing configuration leaves Google authentication explicitly unavailable
 with HTTP 503; it never enables a password or local authentication substitute.
 
 ```dotenv
@@ -13,10 +13,6 @@ AUTH_FRONTEND_ORIGIN=http://127.0.0.1:5173
 AUTH_COOKIE_DOMAIN=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-APPLE_CLIENT_ID=
-APPLE_TEAM_ID=
-APPLE_KEY_ID=
-APPLE_PRIVATE_KEY=''
 ```
 
 Keep `AUTH_COOKIE_DOMAIN` empty for one hostname. For separate public HTTPS
@@ -62,38 +58,9 @@ The server uses the authorization-code flow with PKCE and session-bound state.
 Google's token exchange is server-to-server over TLS. Only verified provider email
 addresses are accepted. There is no browser ID-token login endpoint.
 
-## Apple
-
-1. In Apple Developer, configure a primary App ID with Sign in with Apple enabled.
-2. Create a related **Services ID** for web authentication. Use that identifier for
-   `APPLE_CLIENT_ID`; an iOS Bundle ID is not the web client identifier.
-3. Register the application domain and the exact return URL
-   `<AUTH_BACKEND_ORIGIN>/api/session/apple/callback/`.
-4. Create a Sign in with Apple key for the primary App ID. Store its Key ID in
-   `APPLE_KEY_ID`, the developer Team ID in `APPLE_TEAM_ID`, and the downloaded
-   `.p8` PEM contents in `APPLE_PRIVATE_KEY`.
-5. In `.env`, use a single-quoted, single-line PEM with literal `\n` separators:
-
-   ```dotenv
-   APPLE_PRIVATE_KEY='-----BEGIN PRIVATE KEY-----\n<private-key-body>\n-----END PRIVATE KEY-----'
-   ```
-
-6. Set both auth origins to public HTTPS origins and `DJANGO_COOKIE_SECURE=1`.
-   For local Apple tests, route one registered HTTPS domain through a local reverse
-   proxy or tunnel to Vite and `/api/` to Django. Preserve the public Host and HTTPS
-   scheme when proxying. Set `DJANGO_TRUST_PROXY=1` only behind a trusted ingress
-   that overwrites `X-Forwarded-Proto`; the backend must not be publicly reachable
-   around it. Keep this option disabled for direct local HTTP.
-   Apple cannot use the plain loopback HTTP development addresses.
-
-The library signs Apple's client secret using the configured key and validates
-Apple identity tokens. Apple's form POST callback uses the library's temporary
-session and GET completion step, retaining Django's SameSite=Lax session policy.
-The first consent may provide a name; later logins do not need one.
-
 ## Account and session policy
 
-Google and Apple are the only application authentication methods. The first
+Google is the only application authentication and registration method. The first
 successful provider identity creates a Django user with an unusable password and
 an identity keyed by provider and provider subject. Returning identities restore
 that account. Local credential authentication is disabled in the backend itself,
@@ -104,14 +71,15 @@ Provider access and refresh tokens are not stored. Provider identities, verified
 email addresses, and Django sessions are persisted in the existing PostgreSQL
 service using django-allauth migrations. Existing user and project records remain.
 A matching email never grants access to an existing account or links identities.
-Use the original provider for an existing social account; old password-only accounts
-require a separately reviewed ownership migration before they can use social login.
+Accounts without a Google identity require a separately reviewed ownership
+migration before they can sign in. Existing identities and their owned data are
+preserved without automatically linking accounts or transferring ownership.
 Gunicorn access logs include the URL path without query strings or referrers so
 authorization codes and callback state are not written into request access logs.
 
 The frontend implementation is specified in
 [frontend-social-auth.md](frontend-social-auth.md). The UI uses the canonical
-server origin from the session response and enables only configured providers.
+server origin from the session response and enables Google only when configured.
 
 ## Real verification
 
@@ -133,6 +101,4 @@ The check reads projects and logs out that supplied session. It does not create
 accounts or run inference. Delete the exported cookie file after use. This check
 does not substitute for exercising real provider authorization and callback handling.
 
-Provider setup references: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect),
-[Apple web configuration](https://developer.apple.com/documentation/signinwithapple/configuring-your-webpage-for-sign-in-with-apple),
-and [django-allauth Apple configuration](https://docs.allauth.org/en/latest/socialaccount/providers/apple.html).
+Provider setup reference: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect).

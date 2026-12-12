@@ -37,15 +37,12 @@ def session(request: HttpRequest) -> JsonResponse:
     return session_state(request)
 
 
-def provider_login(request: HttpRequest, provider: str) -> HttpResponse:
-    """Start a CSRF-protected OAuth redirect using fixed provider and return destinations."""
+def google_login(request: HttpRequest) -> HttpResponse:
+    """Start a CSRF-protected Google redirect using fixed callback and return destinations."""
     if request.method != "POST":
         return method_error(["POST"])
     configuration = settings.SOCIAL_AUTH
-    providers = configuration.configured_providers()
-    if provider not in providers:
-        return http_error("NOT_FOUND", "Unknown authentication provider.", 404)
-    if not providers[provider]:
+    if not configuration.configured_providers()["google"]:
         return http_error(
             "AUTH_NOT_CONFIGURED", "The authentication provider is not configured.", 503
         )
@@ -63,7 +60,7 @@ def provider_login(request: HttpRequest, provider: str) -> HttpResponse:
         return http_error(
             "AUTH_ORIGIN_MISMATCH", "Use the configured backend origin for login.", 400
         )
-    identity_provider = get_adapter(request).get_provider(request, provider)
+    identity_provider = get_adapter(request).get_provider(request, "google")
     response = identity_provider.redirect(
         request, "login", next_url=f"{configuration.frontend_origin}/auth/callback", headless=True
     )

@@ -5,7 +5,7 @@ import { callbackMessage, parseSessionState } from '../src/sessions/contracts.ts
 const anonymous = {
   authenticated: false,
   user: null,
-  providers: { google: true, apple: false },
+  providers: { google: true },
   authOrigin: 'http://127.0.0.1:8000',
 }
 assert.deepEqual(parseSessionState(anonymous), anonymous)
@@ -18,7 +18,8 @@ for (const value of [
   { ...anonymous, authenticated: true },
   { ...anonymous, user },
   { ...anonymous, authenticated: true, user: { ...user, id: '' } },
-  { ...anonymous, providers: { google: true } },
+  { ...anonymous, providers: {} },
+  { ...anonymous, providers: { google: 'true' } },
   { ...anonymous, authOrigin: 'javascript:alert(1)' },
   { ...anonymous, authOrigin: 'http://public.example.com' },
   { ...anonymous, authOrigin: 'https://example.com/api/session/' },
