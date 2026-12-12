@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Search, Shuffle } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IdeaResearchRun, Project, ResearchData } from '../api/types'
-import { compact, pct, shortDate } from '../common/format'
+import { STATUS_LABEL, compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Notices, Section, Stats } from '../common/ui'
 import { notice } from '../common/notices'
@@ -116,7 +116,7 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
             {project.ideaResearchRuns.map((r, i) => (
               <option key={r.id} value={r.id}>
                 {i ? 'Previous version · ' : ''}
-                {when(r.createdAt)} · {r.days} d · {r.status}
+                {when(r.createdAt)} · {r.days} d · {STATUS_LABEL[r.status] ?? r.status}
                 {r.data?.parentResearchRunId ? ' · regrouped' : ''}
               </option>
             ))}
@@ -147,7 +147,7 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
 /** A RUNNING or FAILED run saved no sample: its data is null, so only its status and error are shown. */
 function RunWithoutData({ run }: { run: IdeaResearchRun }) {
   return run.status === 'RUNNING' ? (
-    <Empty title="Research is running">Results appear here when the run finishes.</Empty>
+    <Empty title="Research is loading">Results appear here when the run finishes.</Empty>
   ) : (
     <>
       <ErrorText>{run.error || 'Research failed.'}</ErrorText>

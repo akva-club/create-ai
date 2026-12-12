@@ -39,7 +39,7 @@ export function shortDate(iso: string | null): string {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  RUNNING: 'Running',
+  RUNNING: 'Loading',
   LIVE: 'Fresh data',
   CACHED: 'Cached',
   EMPTY: 'Empty',

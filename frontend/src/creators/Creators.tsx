@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
 import { COST, getApiClient } from '../api/client'
 import type { AudienceSnapshot, CreatorMatch, Project, ProviderQuota, SearchProgress, SearchRun } from '../api/types'
-import { compact, hue, initials, pct, shortDate } from '../common/format'
+import { STATUS_LABEL, compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Notices, Stats } from '../common/ui'
 import { humanize, notice, type Notice } from '../common/notices'
@@ -152,7 +152,7 @@ export default function Creators({ project, reload }: Props) {
                 {project.searches.map((s, i) => (
                   <option key={s.id} value={s.id}>
                     {i ? 'Previous version · ' : ''}
-                    {when(s.createdAt)} · “{s.query}” · brief v{s.briefVersion} · {s.status}
+                    {when(s.createdAt)} · “{s.query}” · brief v{s.briefVersion} · {STATUS_LABEL[s.status] ?? s.status}
                   </option>
                 ))}
               </select>
