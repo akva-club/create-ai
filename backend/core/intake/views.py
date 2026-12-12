@@ -63,7 +63,7 @@ def analyze(request: HttpRequest) -> JsonResponse:
             IntakeRequest,
             "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
         )
-        result = intake_service().analyze(payload, request.user)
+        result = intake_service().analyze(payload, request.user, today=timezone.localdate())
     except DomainError as error:
         return failure(error)
     return private(result.model_dump(mode="json", by_alias=True))
@@ -135,7 +135,9 @@ def messages(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
         return method_error(["POST"])
     try:
         turn = parsed(request, TurnRequest, "Send one message of 1-2000 characters.")
-        result = conversation_service().send(request.user, conversation_id, turn)
+        result = conversation_service().send(
+            request.user, conversation_id, turn, today=timezone.localdate()
+        )
         return private(conversation_payload(result))
     except DomainError as error:
         return failure(error)

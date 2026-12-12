@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from pydantic.alias_generators import to_camel
 
 from backend.core.briefs.countries import valid_country_code
+from backend.core.common.types import JsonObject
 from backend.core.common.validation import MAX_MONEY
 
 type Section = Literal["creators", "plan", "budget", "video", "marketing"]
@@ -21,6 +22,12 @@ type Country = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 type Countries = Annotated[list[Country], Field(min_length=1, max_length=5)]
 type Money = Annotated[int, Field(ge=0, le=MAX_MONEY, strict=True)]
 type Reserve = Annotated[int, Field(ge=0, le=10000, strict=True)]
+type Euros = Annotated[int, Field(ge=0, le=MAX_MONEY // 100, strict=True)]
+type Percent = Annotated[int, Field(ge=0, le=100, strict=True)]
+
+RESERVE_MENTION = re.compile(
+    r"%|\b(?:reserve|buffer|contingency|bps|percent|basis points)\b", re.IGNORECASE
+)
 
 
 def actionable(value: str) -> str:
@@ -100,34 +107,89 @@ class ReleaseBrief(BaseModel):
             *self.actions.model_dump().values(),
         ]
 
+    def in_chat_units(self) -> JsonObject:
+        """Show the brief with money in euros and the reserve in percent, as chat edits use."""
+        view = self.model_dump(mode="json", by_alias=True)
+        view["budgetEur"] = hundredths(view.pop("budgetMinor"))
+        view["reservePercent"] = hundredths(view.pop("reserveBps"))
+        return view
+
+
+def hundredths(value: int) -> int | float:
+    """Divide by one hundred, keeping whole results as integers."""
+    return value // 100 if value % 100 == 0 else value / 100
+
+
+def merged(current: list[str], add: list[str], remove: list[str]) -> list[str]:
+    """Drop removed items and append new ones, comparing case-insensitively."""
+    dropped = {item.casefold() for item in remove}
+    result = [item for item in current if item.casefold() not in dropped]
+    known = {item.casefold() for item in result}
+    for item in add:
+        if item.casefold() not in known:
+            known.add(item.casefold())
+            result.append(item)
+    return result
+
+
+class CardChanges(BaseModel):
+    """New recommendations for the cards the user asked to change."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    creators: Action | None = None
+    plan: Action | None = None
+    budget: Action | None = None
+    video: Action | None = None
+    marketing: Action | None = None
+
+    @field_validator("*")
+    @classmethod
+    def actionable_text(cls, value: str | None) -> str | None:
+        """Require an instruction on every changed card."""
+        return None if value is None else actionable(value)
+
 
 class BriefChanges(BaseModel):
-    """Only explicit chat edits; unspecified values leave the proposal intact."""
+    """Chat edits; omitted values keep the proposal, and lists change item by item."""
 
     model_config = ConfigDict(
         alias_generator=to_camel, populate_by_name=True, extra="forbid", str_strip_whitespace=True
     )
     free_text: Action | None = None
     genre: Topic | None = None
-    keywords: Keywords | None = None
-    languages: Languages | None = None
-    target_countries: Countries | None = None
+    add_keywords: list[Topic] = Field(default_factory=list, max_length=8)
+    remove_keywords: list[Topic] = Field(default_factory=list, max_length=8)
+    add_languages: list[Topic] = Field(default_factory=list, max_length=5)
+    remove_languages: list[Topic] = Field(default_factory=list, max_length=5)
+    add_countries: list[str] = Field(default_factory=list, max_length=5)
+    remove_countries: list[str] = Field(default_factory=list, max_length=5)
     target_region: str | None = Field(default=None, max_length=200)
-    budget_minor: Money | None = None
-    reserve_bps: Reserve | None = None
+    budget_eur: Euros | None = None
+    reserve_percent: Percent | None = None
     start_date: str | None = Field(default=None, max_length=10)
-    action: Action | None = None
+    cards: CardChanges | None = None
 
-    def apply(self, current: ReleaseBrief, section: Section | None, message: str) -> ReleaseBrief:
-        """Update supplied fields and only the active card, then validate the entire result."""
+    def apply(self, current: ReleaseBrief, message: str) -> ReleaseBrief:
+        """Apply the edits to a copy of ``current`` and validate the entire result.
+
+        Raises ValueError, including pydantic's ValidationError, for an invalid result.
+        """
         fields = current.model_dump(mode="json")
-        edits = self.model_dump(exclude_none=True, exclude={"action"})
-        # The model can emit a spurious reserveBps when only the total was mentioned.
-        if self.reserve_bps is not None and not re.search(
-            r"%|\b(?:reserve|buffer|contingency|bps|percent|basis points)\b", message, re.I
-        ):
-            edits.pop("reserve_bps")
-        fields.update(edits)
+        for name in ("free_text", "genre", "target_region", "start_date"):
+            if (value := getattr(self, name)) is not None:
+                fields[name] = value
+        fields["keywords"] = merged(fields["keywords"], self.add_keywords, self.remove_keywords)
+        fields["languages"] = merged(fields["languages"], self.add_languages, self.remove_languages)
+        fields["target_countries"] = merged(
+            fields["target_countries"],
+            market_codes(self.add_countries),
+            market_codes(self.remove_countries),
+        )
+        if self.budget_eur is not None:
+            fields["budget_minor"] = self.budget_eur * 100
+        # The model can emit a spurious reserve when only the total was mentioned.
+        if self.reserve_percent is not None and RESERVE_MENTION.search(message):
+            fields["reserve_bps"] = self.reserve_percent * 100
         if current.budget_minor != fields["budget_minor"]:
             # An earlier recommendation can quote the former total in cents.
             fields["actions"]["budget"] = re.sub(
@@ -136,8 +198,6 @@ class BriefChanges(BaseModel):
                 current.actions.budget,
                 flags=re.I,
             )
-        if self.action is not None:
-            if section is None:
-                raise ValueError("A card action requires an active section.")
-            fields["actions"][section] = self.action
+        if self.cards is not None:
+            fields["actions"].update(self.cards.model_dump(exclude_none=True))
         return ReleaseBrief.model_validate(fields)

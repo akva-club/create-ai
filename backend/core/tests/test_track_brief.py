@@ -141,15 +141,47 @@ class ProposalSchemaTests(SimpleTestCase):
         """A budget-only message cannot change the reserve or leave an old quote in the card."""
         brief = proposal()
         brief.actions.budget = "Allocate 43000 cents for two clips."
-        updated = BriefChanges(budgetMinor=60000, reserveBps=1).apply(
-            brief, "budget", "Set the budget to 600 EUR, leave everything else unchanged."
+        updated = BriefChanges(budgetEur=600, reservePercent=1).apply(
+            brief, "Set the budget to 600 EUR, leave everything else unchanged."
         )
         self.assertEqual(updated.reserve_bps, 1000)
         self.assertEqual(updated.budget_minor, 60000)
         self.assertEqual(updated.actions.budget, "Allocate 60000 cents for two clips.")
         self.assertEqual(brief.actions.budget, "Allocate 43000 cents for two clips.")
-        changed = BriefChanges(reserveBps=500).apply(updated, "budget", "Use a 5% reserve.")
-        self.assertEqual(changed.reserve_bps, 500)
+        changed = BriefChanges(reservePercent=25).apply(updated, "Set the reserve to 25.")
+        self.assertEqual(changed.reserve_bps, 2500)
+
+    def test_list_edits_change_items_and_keep_the_rest(self) -> None:
+        """Adding or removing one item keeps the other keywords, languages and markets."""
+        brief = proposal()
+        updated = BriefChanges(
+            addKeywords=["retro", "Indie"],
+            removeKeywords=["CITY WALKS"],
+            addCountries=["UK", "DE"],
+            addLanguages=["German"],
+        ).apply(brief, "Add retro and Germany, drop city walks.")
+        self.assertEqual(updated.keywords, ["indie", "retro"])
+        self.assertEqual(updated.target_countries, ["GB", "DE"])
+        self.assertEqual(updated.languages, ["en", "German"])
+        self.assertEqual(brief.keywords, ["city walks", "indie"])
+        with self.assertRaises(ValueError):
+            BriefChanges(removeCountries=["GB"]).apply(brief, "Remove the UK.")
+        with self.assertRaises(ValueError):
+            BriefChanges(addCountries=["XX"]).apply(brief, "Add XX.")
+
+    def test_cards_change_by_name_and_chat_units_are_euros_and_percent(self) -> None:
+        """Change only the named card and show the brief in the units the edits use."""
+        brief = proposal()
+        updated = BriefChanges(cards={"video": "Open on a neon sign flickering at dusk."}).apply(
+            brief, "Make the video idea about neon signs."
+        )
+        self.assertEqual(updated.actions.video, "Open on a neon sign flickering at dusk.")
+        self.assertEqual(updated.actions.plan, brief.actions.plan)
+        with self.assertRaises(ValidationError):
+            BriefChanges(cards={"video": "2"})
+        view = brief.in_chat_units()
+        self.assertEqual((view["budgetEur"], view["reservePercent"]), (430, 10))
+        self.assertNotIn("budgetMinor", view)
 
     def test_country_generation_uses_bounded_syntax_and_validates_actual_markets(self) -> None:
         """Keep constrained decoding small and normalize the common UK label to ISO GB."""
@@ -234,7 +266,7 @@ class TrackBriefTests(TestCase):
                 self.service.draft(DraftRequest(draftToken=token), today=TODAY)
             self.assertEqual(forged.exception.code, "VALIDATION_ERROR")
         with self.assertRaises(DomainError) as direct:
-            self.service.analyze(self.link)
+            self.service.analyze(self.link, today=TODAY)
         self.assertEqual(direct.exception.code, "VALIDATION_ERROR")
         with self.assertRaises(ValidationError):
             DraftRequest(messages=self.link.messages, draftToken=market.draft.token)
@@ -312,22 +344,29 @@ class TrackBriefTests(TestCase):
         self.generator.generate.return_value = GenerationResult(
             BriefDiscussion(reply="The estimate covers two clips.", changes=None), "model", 1
         )
-        question = conversation_payload(self.chats.send(owner, conversation_id, request))["release"]
-        self.assertEqual(self.generator.generate.call_args.args[0]["section"], "budget")
+        question = conversation_payload(
+            self.chats.send(owner, conversation_id, request, today=TODAY)
+        )["release"]
+        context = self.generator.generate.call_args.args[0]
+        self.assertEqual(context["section"], "budget")
+        self.assertEqual(context["today"], TODAY.isoformat())
+        self.assertEqual(context["brief"]["budgetEur"], 430)
         self.assertEqual(question["revisionId"], initial.revision_id)
         self.assertEqual(project.briefs.count(), 1)
         self.generator.generate.return_value = GenerationResult(
             BriefDiscussion(
                 reply="Use your own footage.",
                 changes=BriefChanges(
-                    budgetMinor=0, reserveBps=0, action="Film the clips in-house."
+                    budgetEur=0, reservePercent=0, cards={"budget": "Film the clips in-house."}
                 ),
             ),
             "model",
             1,
         )
         request.content = "Use a zero budget and no reserve."
-        updated = conversation_payload(self.chats.send(owner, conversation_id, request))["release"]
+        updated = conversation_payload(
+            self.chats.send(owner, conversation_id, request, today=TODAY)
+        )["release"]
         self.assertEqual(updated["projectId"], initial.project_id)
         self.assertEqual(updated["brief"]["budgetMinor"], 0)
         self.assertEqual(updated["brief"]["actions"]["budget"], "Film the clips in-house.")
@@ -338,7 +377,7 @@ class TrackBriefTests(TestCase):
         self.reader.inspect.assert_called_once()
         self.generator.reset_mock()
         with self.assertRaises(DomainError) as failure:
-            self.chats.send(owner, conversation_id, request)
+            self.chats.send(owner, conversation_id, request, today=TODAY)
         self.assertEqual(failure.exception.code, "STALE_BRIEF")
         self.generator.generate.assert_not_called()
 
@@ -349,16 +388,32 @@ class TrackBriefTests(TestCase):
         initial = drafted(self.service, self.link)
         self.generator.reset_mock()
         self.reader.reset_mock()
-        for token, message in (
-            (initial.source_token + "bad", "Continue."),
-            (initial.source_token, "https://open.spotify.com/track/other"),
-        ):
-            with self.assertRaises(DomainError):
-                self.service.analyze(
-                    IntakeRequest(
-                        messages=[{"role": "user", "content": message}], sourceToken=token
-                    )
-                )
+        with self.assertRaises(DomainError):
+            self.service.analyze(
+                IntakeRequest(
+                    messages=[{"role": "user", "content": "Continue."}],
+                    sourceToken=initial.source_token + "bad",
+                ),
+                today=TODAY,
+            )
+        self.generator.generate.assert_not_called()
+        self.generator.generate.side_effect = None
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(reply="Noted, I will keep that reference in mind.", changes=None),
+            "model",
+            1,
+        )
+        reference = "Make it like https://open.spotify.com/track/other"
+        answer = self.service.analyze(
+            IntakeRequest(
+                messages=[{"role": "user", "content": reference}],
+                sourceToken=initial.source_token,
+            ),
+            today=TODAY,
+        )
+        self.assertEqual(answer.source.url, initial.source.url)
+        self.assertEqual(answer.brief, initial.brief)
+        self.generator.reset_mock()
         history = ConversationHistory(
             messages=[*self.link.messages, {"role": "assistant", "content": initial.reply}],
             sourceToken=initial.source_token,
@@ -371,7 +426,10 @@ class TrackBriefTests(TestCase):
         for actor in (other, AnonymousUser()):
             with self.assertRaises(DomainError):
                 self.chats.send(
-                    actor, chat.pk, TurnRequest(content="Continue.", revisionId=saved["revisionId"])
+                    actor,
+                    chat.pk,
+                    TurnRequest(content="Continue.", revisionId=saved["revisionId"]),
+                    today=TODAY,
                 )
         self.reader.inspect.assert_not_called()
         self.generator.generate.assert_not_called()
@@ -450,11 +508,11 @@ class PaidTrackConsentTests(TestCase):
             ]
         )
         with self.assertRaises(DomainError) as anonymous:
-            service.analyze(request, AnonymousUser())
+            service.analyze(request, AnonymousUser(), today=TODAY)
         self.assertEqual(anonymous.exception.code, "AUTH_REQUIRED")
         actor = User.objects.create_user(username="track-reviewer")
         with self.assertRaises(DomainError) as unconfirmed:
-            service.analyze(request, actor)
+            service.analyze(request, actor, today=TODAY)
         self.assertEqual(unconfirmed.exception.code, "SPEND_CONFIRMATION_REQUIRED")
         reader.inspect.assert_not_called()
         generator.generate.assert_not_called()

@@ -44,6 +44,16 @@ GROUNDING = (
     "prices or completed work. Uploaders and sound owners are not necessarily performers. "
     "Artist origin and URL country are not audience geography. "
 )
+REPLY_LANGUAGE = "Always reply in English, even when the user writes in another language. "
+REFERENCE_LINKS = (
+    "Links in messages are references you cannot open; never claim to have watched or read "
+    "them. To plan another track the user starts a new release. "
+)
+MEMORY_RULES = (
+    "Respect the facts in memory and the preferences and constraints the user stated in "
+    "memory.earlierRequests, unless a later message changed them. Never repeat a question "
+    "listed in memory.askedQuestions. "
+)
 
 
 class IntakeService:
@@ -55,11 +65,13 @@ class IntakeService:
         self.sources = sources
         self.rules = CopyRules()
 
-    def analyze(self, request: IntakeRequest, actor: Actor = None) -> IntakeResponse:
+    def analyze(
+        self, request: IntakeRequest, actor: Actor = None, *, today: date
+    ) -> IntakeResponse:
         """Inspect one source or continue an existing board without recharging for metadata."""
         if request.source_token:
             release = observed_release(request.source_token)
-            self.discuss(request.messages, release, request.section, None)
+            self.discuss(request.messages, release, request.section, None, today=today)
             return self.guest_result(release)
         target = self.conversation_source(request.messages)
         source = self.inspect(target, actor, request.allow_paid_sources) if target else None
@@ -165,28 +177,50 @@ class IntakeService:
         release: ReleaseContext,
         section: Section | None,
         memory: JsonObject | None,
+        *,
+        today: date,
     ) -> GenerationResult[BriefDiscussion]:
-        """Answer in the chosen section and update only the in-memory proposal on explicit edits."""
-        target = source_target(messages[-1].content)
-        if target and target.url != release.source.url:
-            raise DomainError("SOURCE_CHANGED", "Start a new release to use another track.")
+        """Answer in the chosen section and apply requested changes, corrections and preferences.
+
+        Only the in-memory proposal changes; a pure question or an ambiguous request, which
+        gets a clarifying question with options, leaves it intact. Links in messages are
+        references the model cannot open; they never replace the release source.
+        """
         context: JsonObject = {
+            "today": today.isoformat(),
             "messages": [message.model_dump() for message in messages],
             "source": track_facts(release.source),
-            "brief": release.brief.model_dump(mode="json", by_alias=True),
+            "brief": release.brief.in_chat_units(),
             "memory": memory,
             "section": section,
             "instructions": (
-                GROUNDING + "Answer the latest user directly about this card and brief in at "
-                "most two short sentences. "
-                "For a question give advice and return changes=null. Only for explicit edits, "
-                "return just the changed fields. Confirm the result without repeating the request. "
-                "Use action only to replace the selected card recommendation. Use integer EUR "
-                "cents (600 EUR = 60000) and reserve basis points (10% = 1000). "
-                "A budget change alone must leave reserveBps and action null. "
-                "Do not start a questionnaire, spend money or replace unrelated fields. "
-                "Respect facts in memory. In facts include only details stated by the user, "
-                "with an exact quote from their message and a short English value. "
+                GROUNDING
+                + "You are the user's campaign assistant for this release. "
+                + REPLY_LANGUAGE
+                + "Answer the latest user message in at most three short sentences and keep "
+                "the conversation going. When the user requests a change, corrects a detail or "
+                "states a preference about the release, such as its genre, mood, keywords, "
+                "languages, markets, budget, reserve, start date or a card recommendation, apply "
+                "it yourself in changes and briefly confirm the new values. Never tell the user "
+                "to change something themselves. When the request is ambiguous or could mean "
+                "several different changes, do not guess: return changes=null and ask one short "
+                "clarifying question that offers two or three concrete options and invites the "
+                "user's own choice. For a pure question give one short piece of advice and "
+                "return changes=null. When it helps, recommend the card to open next: creators, "
+                "plan, budget, video or marketing. "
+                "In changes fill only what changes. Keywords, languages and countries change "
+                "item by item: put new items in the add list and dropped items in the remove "
+                "list, never the whole list. A brief holds at most eight keywords, five "
+                "languages and five countries. Countries use ISO alpha-2 codes. budgetEur is "
+                "the whole total in euros and reservePercent the reserve in percent, the units "
+                "of the brief. startDate uses YYYY-MM-DD and today is given. In cards write a "
+                "new recommendation only for a card the user wants changed. A budget change "
+                "alone must leave reservePercent and cards null. "
+                "Do not spend money or replace unrelated fields. "
+                + REFERENCE_LINKS
+                + MEMORY_RULES
+                + "In facts include only details stated by the user, with an exact quote from "
+                "their message and a short English value. "
                 + self.rules.plain_text_instruction(QUOTABLE)
             ),
         }
@@ -199,7 +233,7 @@ class IntakeService:
         self._validate_copy([result.copy.reply], release.source)
         if result.copy.changes is not None:
             try:
-                updated = result.copy.changes.apply(release.brief, section, messages[-1].content)
+                updated = result.copy.changes.apply(release.brief, messages[-1].content)
             except ValueError as error:
                 raise DomainError("LLM_UNAVAILABLE", "The model returned invalid edits.") from error
             self._validate_copy(
@@ -247,7 +281,8 @@ class IntakeService:
             context["memory"] = memory
         context["instructions"] = (
             "Analyze the user's release or creator task and answer the latest user message. "
-            "Explain what you understood only when the task is new. Never repeat or "
+            + REPLY_LANGUAGE
+            + "Explain what you understood only when the task is new. Never repeat or "
             "paraphrase an earlier answer; each answer must move the task forward. "
             "Use release_planning for promoting a release; creator_analysis is for "
             "inspecting a specific creator. Use clarification when the goal is unknown. "
@@ -261,7 +296,8 @@ class IntakeService:
             "lists facts the user already confirmed, links already read and questions "
             "already asked. A fact in memory is known: never ask for it. Never ask an asked "
             "question again, even reworded; when the user did not answer it, give a concrete "
-            "next step instead. "
+            "next step instead. Memory.earlierRequests, when present, holds the user's older "
+            "messages; keep respecting what they stated unless a later message changed it. "
             "In facts, list only a goal, niche, region, available_time or budget that the "
             "user stated in their own messages. Each quote copies the user's words exactly "
             "as written, in their language; value restates them in a few English words. "

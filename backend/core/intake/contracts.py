@@ -115,7 +115,7 @@ class TurnAnalysis(TaskAnalysis):
 
 
 class BriefDiscussion(TurnAnalysis):
-    """An answer to a user-initiated message, optionally carrying explicit edits."""
+    """An answer to a user-initiated message, optionally carrying the edits it applies."""
 
     task: Literal["release_planning"] = "release_planning"
     changes: BriefChanges | None

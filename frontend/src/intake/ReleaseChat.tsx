@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowUp, Square } from 'lucide-react'
 import type { Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
 import { getApiClient } from '../api/client'
-import { errorText } from '../api/errors'
+import { DomainError, errorText } from '../api/errors'
 import { chatContext } from './intake'
 import { ConversationFacts } from './ConversationFacts'
 import { conversationSession, importable } from './conversations'
@@ -30,6 +30,8 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const request = useRef<AbortController | null>(null)
+  // Stop only stops waiting: the server can still store the turn and a new brief revision.
+  const unsynced = useRef(false)
   /** Apply a complete server turn only to the same conversation and release. */
   function restore(stored: Conversation): void {
     const current = load()
@@ -79,6 +81,13 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
     setAccount(stored)
   }
 
+  /** Read the stored conversation and brief again, including any turn this page did not see. */
+  async function resync(id: string): Promise<void> {
+    restore(await getApiClient().conversation(id))
+    unsynced.current = false
+    await reload()
+  }
+
   /** Send only user-initiated turns. Keep the existing board on failure. */
   async function send(content: string): Promise<boolean> {
     const current = conversation?.result
@@ -89,12 +98,21 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
     setError('')
     try {
       if (account) {
-        const updated = await getApiClient().sendConversationMessage(
-          account.id, content.trim(), controller.signal, current?.revisionId ?? undefined,
-        )
+        if (unsynced.current) await resync(account.id)
+        const revisionId = load().intake?.result?.revisionId ?? undefined
+        let updated: Conversation
+        try {
+          updated = await getApiClient().sendConversationMessage(account.id, content.trim(), controller.signal, revisionId)
+        } catch (failure: unknown) {
+          if (failure instanceof DomainError && (failure.code === 'STALE_BRIEF' || failure.code === 'CONVERSATION_CHANGED')) {
+            await resync(account.id)
+            throw new Error('The release changed meanwhile and is now up to date. Check the latest reply, then send your message again.')
+          }
+          throw failure
+        }
         if (controller.signal.aborted) return false
         restore(updated)
-        if (updated.release && updated.release.revisionId !== current?.revisionId) await reload()
+        if (updated.release && updated.release.revisionId !== revisionId) await reload()
         return true
       }
       if (!current?.sourceToken) throw new Error('Release context is missing.')
@@ -119,7 +137,14 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
     }
   }
 
-  return { conversation, account, start, pending, error, send, saveFacts, stop: (): void => request.current?.abort() }
+  /** Stop waiting for the reply; the next message first reads what the server stored. */
+  function stop(): void {
+    if (!request.current) return
+    request.current.abort()
+    if (account) unsynced.current = true
+  }
+
+  return { conversation, account, start, pending, error, send, saveFacts, stop }
 }
 
 /** Show optional chat under the brief without prompting on entry. */

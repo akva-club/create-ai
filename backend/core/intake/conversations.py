@@ -1,6 +1,7 @@
 """Account conversations that keep history, observed sources and confirmed facts."""
 
 import re
+from datetime import date
 from uuid import UUID
 
 from django.db import transaction
@@ -36,8 +37,10 @@ class ConversationService:
     """Run account conversation turns; the model sees recent messages and stored state."""
 
     MAX_MESSAGES = 200
-    WINDOW_MESSAGES = 7
-    WINDOW_CHARS = 6000
+    WINDOW_MESSAGES = 11
+    WINDOW_CHARS = 8000
+    EARLIER_REQUESTS = 8
+    EARLIER_CHARS = 300
     MAX_SOURCES = 5
     MAX_ASKED = 12
     TITLE_CHARS = 80
@@ -89,7 +92,9 @@ class ConversationService:
         )
         return conversation
 
-    def send(self, user: Actor, conversation_id: UUID, request: TurnRequest) -> Conversation:
+    def send(
+        self, user: Actor, conversation_id: UUID, request: TurnRequest, *, today: date
+    ) -> Conversation:
         """Answer the next user message and store the turn with the facts it confirmed.
 
         The source and model calls run outside any transaction. The turn is stored only
@@ -107,6 +112,7 @@ class ConversationService:
             "facts": {key: fact.value for key, fact in facts.items() if fact.value},
             "links": [source["url"] for source in conversation.sources],
             "askedQuestions": conversation.asked,
+            "earlierRequests": self.earlier_requests(history, start),
         }
         changed = None
         if conversation.project_id:
@@ -114,7 +120,9 @@ class ConversationService:
             if revision_id != request.revision_id:
                 raise DomainError("STALE_BRIEF", "The brief changed. Reload the release.")
             previous = release.brief
-            result = self.intake.discuss(history[start:], release, request.section, memory)
+            result = self.intake.discuss(
+                history[start:], release, request.section, memory, today=today
+            )
             if previous != release.brief:
                 changed = release.brief
             observation = None
@@ -213,6 +221,15 @@ class ConversationService:
             total += turn
             start -= 2
         return start
+
+    def earlier_requests(self, history: list[IntakeMessage], start: int) -> list[str]:
+        """Return the latest user messages before the window, each clipped, oldest first."""
+        older = [
+            message.content[: self.EARLIER_CHARS]
+            for message in history[:start]
+            if message.role == "user"
+        ]
+        return older[-self.EARLIER_REQUESTS :]
 
     def observation(
         self, conversation: Conversation, target: SourceTarget | None, allow_paid: bool

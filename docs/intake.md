@@ -60,9 +60,22 @@ The response also includes the task, English reply and actual model name.
   the current proposal and identities. Questions can leave the revision unchanged.
   An edit appends a validated revision only when values changed. A stale revision
   fails with `STALE_BRIEF`. Reload the conversation before resubmitting.
-- A release discussion reuses the verified observation. A different source requires
-  a new release. At sign-in, importing complete turns with the guest token saves
-  the latest proposal without another provider request or generation.
+- A release discussion reuses the verified observation. Links in chat messages are
+  references: they are never inspected and never replace the release source. Another
+  track requires a new release. At sign-in, importing complete turns with the guest
+  token saves the latest proposal without another provider request or generation.
+- The release chat applies requested changes, corrections and preferences itself and
+  confirms the new values. An ambiguous request gets one clarifying question with two
+  or three options instead of a guessed edit; a pure question gets short advice and
+  leaves the brief unchanged. Replies are English whatever the user's language.
+- The model sees the brief with the total in whole euros and the reserve in percent,
+  and today's date. Its edits use the same units, add or remove single keywords,
+  languages and countries instead of replacing the lists, and may rewrite any named
+  card recommendation. The server converts the edit, applies it to the current brief
+  and validates the complete result before storing a revision.
+- Stopping a reply only stops waiting: the server can still store that turn. The
+  browser reads the stored conversation before its next message, and after
+  `STALE_BRIEF` or `CONVERSATION_CHANGED` it reloads the release before a retry.
 
 ## Source support
 
@@ -120,11 +133,12 @@ conversations of at most 200 messages each; past either limit the request fails 
 `CONVERSATION_LIMIT`. An imported history has at most 40 messages, alternates from
 `user` and ends with `assistant`. Imported turns are stored without a model call.
 
-Each turn the model receives the recent turns, at most seven messages and 6000
+Each turn the model receives the recent turns, at most eleven messages and 8000
 characters, starting with a user message. It also gets the current source and a
-memory block. Memory holds the kept facts, the links already read and the questions
-already asked, so the model neither asks for a known fact again nor repeats a
-question. The model and source calls run outside any transaction. The turn is stored
+memory block. Memory holds the kept facts, the links already read, the questions
+already asked and up to eight earlier user messages from before the window, each
+clipped to 300 characters. The model neither asks for a known fact again nor repeats
+a question, and keeps respecting preferences stated earlier. The model and source calls run outside any transaction. The turn is stored
 only if no other turn was stored meanwhile; otherwise the request fails with
 `CONVERSATION_CHANGED` and the user should reload the conversation before a retry.
 

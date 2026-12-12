@@ -24,7 +24,7 @@ from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.jobs.models import Job
 from backend.core.projects.models import Project
 from backend.core.tests.helpers import csrf_client, csrf_headers
-from backend.core.tests.test_track_brief import STEPS, drafted, scripted_parts
+from backend.core.tests.test_track_brief import STEPS, TODAY, drafted, scripted_parts
 
 
 class IntakeSourceTests(SimpleTestCase):
@@ -128,7 +128,7 @@ class IntakeSourceTests(SimpleTestCase):
         )
         plain = [{"role": "user", "content": "Help me promote a single."}]
         answer = IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": plain})
+            IntakeRequest.model_validate({"messages": plain}), today=TODAY
         )
         reader.inspect.assert_not_called()
         self.assertIsNone(answer.source)

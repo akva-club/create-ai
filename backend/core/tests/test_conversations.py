@@ -1,7 +1,7 @@
 """Regression checks for stored account conversations, their facts and their boundaries."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
@@ -67,7 +67,9 @@ class ConversationServiceTests(TestCase):
     def send(self, conversation: Conversation, content: str) -> JsonObject:
         """Run one turn and return the public conversation."""
         return conversation_payload(
-            self.service.send(self.user, conversation.id, TurnRequest(content=content))
+            self.service.send(
+                self.user, conversation.id, TurnRequest(content=content), today=date(2026, 12, 12)
+            )
         )
 
     def context(self) -> JsonObject:
@@ -172,17 +174,27 @@ class ConversationServiceTests(TestCase):
         self.assertEqual([source["title"] for source in payload["sources"]], ["Hoppípolla"])
 
     def test_the_model_reads_only_recent_turns(self) -> None:
-        """Bound the model context by message count and characters, starting with the user."""
+        """Bound the model context by message count and characters, starting with the user.
+
+        Older user messages stay in memory, clipped, so stated preferences are not lost.
+        """
         contents = [f"Message {index}" for index in range(20)]
         conversation = self.service.start(self.user, history(*contents))
         self.answer("Noted.")
         self.send(conversation, "Next step?")
         messages = self.context()["messages"]
         self.assertEqual(len(messages), self.service.WINDOW_MESSAGES)
-        self.assertEqual(messages[0], {"role": "user", "content": "Message 14"})
+        self.assertEqual(messages[0], {"role": "user", "content": "Message 10"})
+        self.assertEqual(
+            self.context()["memory"]["earlierRequests"],
+            ["Message 0", "Message 2", "Message 4", "Message 6", "Message 8"],
+        )
         long = self.service.start(self.user, history(*["x" * 2000] * 4))
         self.send(long, "y" * 2000)
         self.assertEqual(len(self.context()["messages"]), 3)
+        self.assertEqual(
+            self.context()["memory"]["earlierRequests"], ["x" * self.service.EARLIER_CHARS]
+        )
 
     def test_a_turn_stored_meanwhile_rejects_the_answer(self) -> None:
         """Refuse to store an answer when another turn landed during generation."""
