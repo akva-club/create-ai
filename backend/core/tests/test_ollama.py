@@ -45,6 +45,9 @@ class OllamaClientTests(SimpleTestCase):
         self.assertFalse(payload["stream"])
         self.assertFalse(payload["think"])
         self.assertIn("English", payload["messages"][0]["content"])
+        self.assertEqual(
+            payload["options"], {"temperature": 0, "num_ctx": 12288, "num_predict": 900}
+        )
 
     def test_invalid_or_incomplete_responses_never_produce_copy(self) -> None:
         """Reject invalid envelopes, wrong models, incomplete output, and invalid schemas."""
@@ -56,6 +59,14 @@ class OllamaClientTests(SimpleTestCase):
             b'{"done":true,"model":"fixture-model","message":{"content":{}}}',
             b'{"done":true,"model":"fixture-model","message":{"content":"{"}}',
             b'{"done":true,"model":"fixture-model","message":{"content":"{}"}}',
+            json.dumps(
+                {
+                    "done": True,
+                    "done_reason": "length",
+                    "model": "fixture-model",
+                    "message": {"content": valid_copy().model_dump_json()},
+                }
+            ).encode(),
         ]
         for body in cases:
             with self.subTest(body=body):
@@ -84,6 +95,14 @@ class OllamaClientTests(SimpleTestCase):
                 self.assertIs(caught.exception.__cause__, failure)
                 self.assertNotIn("private", caught.exception.message)
                 self.open.assert_called_once()
+
+    def test_oversized_prompt_is_rejected_before_io(self) -> None:
+        """Refuse a context that would not fit the model window without calling it."""
+        context = {"rules": "x" * self.client.MAX_PROMPT_CHARS}
+        with self.assertRaises(DomainError) as caught:
+            self.client.generate(context, CampaignCopy, task="campaign")
+        self.assertEqual(caught.exception.code, "LLM_UNAVAILABLE")
+        self.open.assert_not_called()
 
     def test_oversized_response_is_rejected(self) -> None:
         """Enforce the response limit before attempting JSON decoding."""

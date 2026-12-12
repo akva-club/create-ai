@@ -38,6 +38,9 @@ class OllamaClient:
     """Reuse a configured HTTP opener for explicit, bounded generation calls."""
 
     MAX_RESPONSE_BYTES = 1024 * 1024
+    CONTEXT_TOKENS = 12288
+    OUTPUT_TOKENS = 900
+    MAX_PROMPT_CHARS = 24000
 
     def __init__(self, base_url: str, model: str, timeout_seconds: float = 60) -> None:
         """Validate configuration and construct a client without performing network I/O."""
@@ -64,6 +67,9 @@ class OllamaClient:
         self, context: JsonObject, output_model: type[T], *, task: str
     ) -> GenerationResult[T]:
         """Request structured English output; reject transport and schema failures."""
+        prompt = json.dumps(context)
+        if len(prompt) > self.MAX_PROMPT_CHARS:
+            raise DomainError("LLM_UNAVAILABLE", "Generation context exceeds the prompt limit.")
         payload = {
             "model": self.model,
             "stream": False,
@@ -78,9 +84,13 @@ class OllamaClient:
                         "Follow the constraints in the request context."
                     ),
                 },
-                {"role": "user", "content": json.dumps(context)},
+                {"role": "user", "content": prompt},
             ],
-            "options": {"temperature": 0, "num_predict": 900},
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.CONTEXT_TOKENS,
+                "num_predict": self.OUTPUT_TOKENS,
+            },
         }
         request = Request(
             self.endpoint,
@@ -103,6 +113,8 @@ class OllamaClient:
                 or not isinstance(envelope["message"].get("content"), str)
             ):
                 raise DomainError("LLM_UNAVAILABLE", "Invalid generation response envelope.")
+            if envelope.get("done_reason") == "length":
+                raise DomainError("LLM_UNAVAILABLE", "Generation stopped at the output limit.")
             copy = output_model.model_validate_json(envelope["message"]["content"])
         except (OSError, HTTPException) as error:
             raise DomainError(

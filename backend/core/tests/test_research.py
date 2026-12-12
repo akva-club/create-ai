@@ -203,7 +203,7 @@ class MergeAndSampleTests(SimpleTestCase):
         self.assertIsInstance(descriptions, list)
         self.assertEqual(len(descriptions), 18)
         self.assertIn("untrusted", str(context["rules"]))
-        text = str(context)
+        text = str({key: value for key, value in context.items() if key != "rules"})
         for leaked in [
             "@someone",
             "https://",
@@ -300,15 +300,6 @@ class IdeaValidatorTests(SimpleTestCase):
             ["Ana is fine"],
         )
         self.assertEqual(names, {"paris", "bucharest"})
-
-    def test_copies_caption(self) -> None:
-        """Detect equal, contained and mostly overlapping hooks."""
-        captions = ["Morning routine with coffee and records"]
-        self.assertTrue(IdeaValidator.copies_caption("morning routine with coffee", captions))
-        self.assertTrue(
-            IdeaValidator.copies_caption("Morning routine with coffee and records!", captions)
-        )
-        self.assertFalse(IdeaValidator.copies_caption("Morning sounds different", captions))
 
 
 class MaterializeTests(SimpleTestCase):

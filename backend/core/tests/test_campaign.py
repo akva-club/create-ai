@@ -19,6 +19,7 @@ from backend.core.campaigns import assembly
 from backend.core.campaigns import context as campaign_context
 from backend.core.campaigns import contracts as campaign_contracts
 from backend.core.campaigns.models import CampaignRun
+from backend.core.campaigns.rules import CAMPAIGN_RULES
 from backend.core.campaigns.serialization import campaign_payload
 from backend.core.campaigns.services import CampaignService
 from backend.core.common import operations
@@ -216,6 +217,13 @@ class CampaignTests(TestCase):
             "startDate",
         ):
             self.assertNotIn(excluded, copy_context)
+        self.assertIn(CAMPAIGN_RULES.instruction(), context.copy_context()["rules"])
+        long_caption = {"videos": [{"caption": "x" * 2000}] * 40}
+        bounded = context.model_copy(
+            update={"snapshots": [context.snapshots[0].model_copy(update={"data": long_caption})]}
+        ).copy_context()["sources"][0]["captions"]
+        self.assertEqual(len(bounded), context.PROMPT_CAPTIONS)
+        self.assertEqual({len(caption) for caption in bounded}, {context.PROMPT_CAPTION_CHARS})
 
     @patch("backend.core.integrations.ollama.OllamaClient.generate", return_value=model_response())
     def test_single_model_call_and_deterministic_calendar_storyboards_greeting(
