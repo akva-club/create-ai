@@ -203,6 +203,7 @@ class MergeAndSampleTests(SimpleTestCase):
         self.assertIsInstance(descriptions, list)
         self.assertEqual(len(descriptions), 18)
         self.assertIn("untrusted", str(context["rules"]))
+        self.assertEqual(next(iter(context)), "rules", "Rules must precede the descriptions.")
         text = str({key: value for key, value in context.items() if key != "rules"})
         for leaked in [
             "@someone",

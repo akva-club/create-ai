@@ -61,6 +61,14 @@ This checks the running application without creating records. With
 `CHECK_COOKIE_FILE` set to a Netscape cookie file of a signed-in browser session, it
 also checks project access and logout.
 
+Behind HTTPS with `DJANGO_COOKIE_SECURE=1`, the client inside the container cannot
+send the secure cookies over plain HTTP. Check the public origin from another host
+instead; writes send the browser `Origin` header that HTTPS CSRF checks require:
+
+```bash
+uv run python -m scripts.check_live --base-url https://api.example.com
+```
+
 ## 4. Provider preflight
 
 ```bash
@@ -73,26 +81,37 @@ unresolved, or if the available amount is below the smoke bound.
 
 ## 5. Paid smoke
 
-The smoke walks one new project through every backend operation in product order, over
-real HTTP:
+The smoke calls every API operation over real HTTP: it checks that anonymous requests
+are denied, then walks two new projects through the product flow and signs out.
 
 | Step | Operation | Credits |
 | --- | --- | --- |
-| 1 | Session check | 0 |
-| 2 | `createProject` from a public track URL | 0 |
-| 3 | `saveBrief` | 0 |
-| 4 | `searchCreators` | up to 12 |
-| 5 | `setShortlist` with the two best matches | 0 |
-| 6 | `setCreatorRate` and the budget | 0 |
-| 7 | `verifyAudience` of the first creator | 26 unless saved |
-| 8 | `refreshCreatorMetrics` of the first creator | up to 2 |
-| 9 | `generateCampaign` | model call |
-| 10 | `saveOutreachDraft` | 0 |
-| 11 | `ideaResearchPlan` | 0 |
-| 12 | `runIdeaResearch` | 1 per query, model call |
-| 13 | `regroupIdeaResearch` | 0, model call |
-| 14 | `project` read-back of every record | 0 |
-| 15 | JSON and Markdown export | 0 |
+| 1 | REST and GraphQL `health` | 0 |
+| 2 | Anonymous access: every private GraphQL operation returns `AUTH_REQUIRED`; upload, audio and export return 401; unconfigured provider logins return `AUTH_NOT_CONFIGURED` | 0 |
+| 3 | Session check | 0 |
+| 4 | Intake of a public track URL | model call |
+| 5 | Audio upload of a generated WAV file | 0 |
+| 6 | Audio download, byte-identical to the upload | 0 |
+| 7 | `createProject` from the upload | 0 |
+| 8 | `createProject` from a public track URL | 0 |
+| 9 | `saveBrief` | 0 |
+| 10 | `searchCreators` | up to 12 |
+| 11 | `setShortlist` with the two best matches | 0 |
+| 12 | `setCreatorRate` and the budget | 0 |
+| 13 | `verifyAudience` of the first creator | 26 unless saved |
+| 14 | `refreshCreatorMetrics` of the first creator | up to 2 |
+| 15 | `generateCampaign` | model call |
+| 16 | `saveOutreachDraft` | 0 |
+| 17 | `ideaResearchPlan` | 0 |
+| 18 | `runIdeaResearch` | 1 per query, model call |
+| 19 | `regroupIdeaResearch` | 0, model call |
+| 20 | `project` read-back of every record | 0 |
+| 21 | JSON and Markdown export | 0 |
+| 22 | `projects` lists both projects | 0 |
+| 23 | `projectHistory` of every recorded collection | 0 |
+| 24 | Logout, after which `projects` returns `AUTH_REQUIRED` | 0 |
+
+OAuth sign-in through a configured provider needs a browser and is not covered.
 
 Prerequisites:
 
@@ -108,6 +127,7 @@ CREDIT_SPEND_LIMIT=200 docker compose up -d web
 uv run python -m scripts.smoke_live \
   --cookie-file /path/to/cookies.txt \
   --source-url https://open.spotify.com/track/<id> \
+  --intake-url https://open.spotify.com/track/<id> \
   --search-query "indie pop acoustic cover" \
   --research-query "acoustic indie cover" --research-query "bedroom pop session" \
   --keyword indie --keyword acoustic --genre "indie pop" \
@@ -124,16 +144,22 @@ exits with status 1 unless every step passed. A step fails when:
   `PARTIAL`, refresh not `MIXED`, regroup not `SAVED_DATA`);
 - a model step is not `OLLAMA`;
 - a step charges more than its bound, or regroup charges anything;
-- a record is missing from the project read-back or the export.
+- a record is missing from the project read-back, the history or the export;
+- an anonymous request or a request after logout is not denied.
 
-The smoke project stays in the account as evidence of the run.
+The intake URL must be a track: a TikTok profile would spend credits outside the
+bound, so the script rejects it. Logout ends the session, so each run needs a fresh
+cookie file. The smoke projects and the upload stay in the account as evidence of the
+run.
 
-Live confirmation: with fresh queries, all 15 steps passed against the local server
-with `qwen3:4b`. The run charged 42 of at most 42 credits in 17 successful provider
-calls. The search was `LIVE` with five matches, the audience estimate was bought,
-the refresh was `MIXED`, research produced two ideas, and regroup charged nothing.
-Reconciliation showed `committed` up by 42, the paying key down by 42, and no
-unresolved calls.
+Live confirmation: with fresh queries, all 24 steps passed against the local server
+with `qwen3:4b`. The run charged 42 of at most 42 credits. Eighteen anonymous
+operations were denied, and both unconfigured logins were refused. Intake read the
+Spotify source, and the uploaded audio came back byte-identical. The search was
+`LIVE` with five matches, and the audience estimate was bought. The refresh was
+`MIXED`, research produced two ideas, and regroup charged nothing. After logout,
+`projects` was denied. Reconciliation showed `committed` up by 42, the paying key
+down by 42, and no unresolved calls.
 
 ## 6. Reconciliation
 
@@ -151,8 +177,7 @@ against the vendor's usage history.
 
 Alongside the smoke, QA confirms these behaviours through the API or the interface:
 
-- Anonymous requests receive `AUTH_REQUIRED`. Another account's project is
-  indistinguishable from a missing one.
+- Another account's project is indistinguishable from a missing one.
 - A second long operation on the same project, started while one runs, receives
   `OPERATION_IN_PROGRESS`.
 - With available credits below a step's bound, the step receives `QUOTA_EXCEEDED` and

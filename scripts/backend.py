@@ -63,6 +63,7 @@ def main() -> None:
     if arguments.command == "setup":
         create_environment()
         compose("build", "--pull", "web", "browser")
+        compose("pull", "postgres", "redis", "redis-stream")
         compose("up", "-d", "--wait", "postgres")
         compose("run", "--rm", "--no-deps", "web", "python", "manage.py", "check")
         compose("run", "--rm", "--no-deps", "web", "python", "manage.py", "migrate", "--noinput")

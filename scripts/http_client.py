@@ -7,6 +7,7 @@ from email.message import Message
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
+from uuid import uuid4
 
 from pydantic import JsonValue
 
@@ -54,22 +55,29 @@ class HttpClient:
         csrf: bool = True,
         headers: dict[str, str] | None = None,
     ) -> HttpResult:
-        """Send a bounded HTTP request and preserve error statuses as actual responses."""
+        """Send a bounded HTTP request and preserve error statuses as actual responses.
+
+        Writes carry the browser ``Origin`` header, which HTTPS CSRF checks require, and
+        the CSRF token unless ``csrf`` is False.
+        """
         request_headers = dict(headers or {})
         if payload is not None:
             request_headers["Content-Type"] = "application/json"
-        if csrf and method not in {"GET", "HEAD"}:
-            tokens = [cookie.value for cookie in self.cookies if cookie.name == "csrftoken"]
-            if not tokens:
-                raise ValueError("Obtain a CSRF cookie before sending an authenticated write.")
-            request_headers["X-CSRFToken"] = tokens[0]
+        if method not in {"GET", "HEAD"}:
+            request_headers.setdefault("Origin", self.base_url)
+            if csrf:
+                request_headers["X-CSRFToken"] = self._csrf_token()
         request = Request(
             self.base_url + path,
             data=json.dumps(payload).encode() if payload is not None else None,
             method=method,
             headers=request_headers,
         )
-        download = self._open(request, path)
+        return self._json(self._open(request, path), path)
+
+    @staticmethod
+    def _json(download: HttpDownload, path: str) -> HttpResult:
+        """Parse a response body as one JSON object."""
         try:
             body = json.loads(download.content)
         except json.JSONDecodeError as error:
@@ -77,6 +85,36 @@ class HttpClient:
         if not isinstance(body, dict):
             raise ValueError("The API returned a non-object JSON response.")
         return HttpResult(download.status, body, download.headers)
+
+    def upload(
+        self, path: str, *, field: str, filename: str, content: bytes, content_type: str
+    ) -> HttpResult:
+        """Send one file as multipart/form-data with Origin and CSRF headers; return the JSON."""
+        boundary = uuid4().hex
+        disposition = f'form-data; name="{field}"; filename="{filename}"'
+        head = (
+            f"--{boundary}\r\nContent-Disposition: {disposition}\r\n"
+            f"Content-Type: {content_type}\r\n\r\n"
+        )
+        body = head.encode() + content + f"\r\n--{boundary}--\r\n".encode()
+        request = Request(
+            self.base_url + path,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Origin": self.base_url,
+                "X-CSRFToken": self._csrf_token(),
+            },
+        )
+        return self._json(self._open(request, path), path)
+
+    def _csrf_token(self) -> str:
+        """Return the CSRF cookie value; raise ValueError before any write without one."""
+        tokens = [cookie.value for cookie in self.cookies if cookie.name == "csrftoken"]
+        if not tokens:
+            raise ValueError("Obtain a CSRF cookie before sending a write.")
+        return tokens[0]
 
     def download(self, path: str) -> HttpDownload:
         """Send a bounded GET request and return the raw response, such as an export file."""

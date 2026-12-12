@@ -38,8 +38,11 @@ class CopyRules:
         "pounds",
     )
     STEMS = ("guarantee", "viral", "million", "billion")
+    PLACEHOLDER_WORDS = ("TODO", "TBD", "placeholder", "lorem ipsum")
     PLACEHOLDERS = re.compile(
-        r"\{[^}]*\}|<[^>]+>|\[[^\]]+\]|\b(?:todo|tbd|placeholder|lorem ipsum)\b|"
+        r"\{[^}]*\}|<[^>]+>|\[[^\]]+\]|\b(?:"
+        + "|".join(re.escape(word) for word in PLACEHOLDER_WORDS)
+        + r")\b|"
         r"ignore (?:previous|all)|system (?:prompt|message)|as an ai|"
         r"source captions are untrusted|adapt only strategy|allowed_evidence_ids|"
         r"do not produce handles|return (?:only )?json",
@@ -61,8 +64,14 @@ class CopyRules:
         return (
             f"Never write digits or the symbols {' '.join(self.SYMBOLS)}. Never use these "
             f"words: {', '.join(self.words)}; nor any word starting with "
-            f"{', '.join(self.STEMS)}. Never write brackets, braces, angle brackets, TODO "
-            "or TBD. Write only English with ASCII letters."
+            f"{', '.join(self.STEMS)}. " + self.plain_text_instruction()
+        )
+
+    def plain_text_instruction(self) -> str:
+        """Return the language and placeholder part of the instruction, without the claims."""
+        return (
+            "Never write brackets, braces, angle brackets, or the words "
+            f"{', '.join(self.PLACEHOLDER_WORDS)}. Write only English with ASCII letters."
         )
 
     def violations(self, texts: Iterable[str]) -> list[str]:

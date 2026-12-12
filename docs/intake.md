@@ -80,6 +80,9 @@ Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
 `qwen3:4b`. The transport is shared with campaign generation. It uses structured
 output, a 12288-token context window, at most 900 generated tokens, and a 60-second
 model timeout. The browser request timeout is 90 seconds to accommodate source I/O.
+The instructions include the `CopyRules` plain-text instruction, which names the
+placeholder words validation rejects. A reply with non-English text or a placeholder
+fails with `LLM_UNAVAILABLE`.
 
 The input disables duplicate submissions while waiting. Errors retain the typed
 message for an intentional retry. Confirmed turn pairs and observed source data
