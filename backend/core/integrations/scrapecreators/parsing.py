@@ -60,6 +60,16 @@ class FieldParser:
         return value if isinstance(value, str) else None
 
     @staticmethod
+    def image_url(*values: JsonValue) -> str | None:
+        """Return the first HTTPS image URL from strings or ``{"url_list": [...]}`` objects."""
+        for value in values:
+            candidates = value.get("url_list") if isinstance(value, dict) else [value]
+            for url in candidates if isinstance(candidates, list) else []:
+                if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000:
+                    return url
+        return None
+
+    @staticmethod
     def handle(value: JsonValue) -> str | None:
         """Return a safe handle without ``@``."""
         if not isinstance(value, str):
@@ -122,6 +132,7 @@ class ResponseParser:
         nickname: JsonValue,
         bio: JsonValue,
         followers: JsonValue,
+        avatar: str | None,
     ) -> JsonObject | None:
         """Return a creator snapshot, or None without a valid ID and handle."""
         creator_id = FieldParser.external_id(provider_id)
@@ -143,6 +154,7 @@ class ResponseParser:
             "bio": bio_text or "",
             "profileUrl": TikTokUrls.profile(clean),
             "followerCount": follower_count,
+            "avatarUrl": avatar,
             "missingFields": [name for name, present in known.items() if not present],
         }
 
@@ -191,6 +203,13 @@ class ResponseParser:
                 nickname=info.get("nickname"),
                 bio=info.get("signature"),
                 followers=info.get("follower_count"),
+                avatar=FieldParser.image_url(
+                    info.get("avatar_medium"),
+                    info.get("avatar_thumb"),
+                    info.get("avatar_larger"),
+                    info.get("avatarMedium"),
+                    info.get("avatarThumb"),
+                ),
             )
             if creator:
                 creators.setdefault(str(creator["providerId"]), creator)
@@ -210,6 +229,9 @@ class ResponseParser:
             nickname=user.get("nickname"),
             bio=user.get("signature"),
             followers=stats.get("followerCount"),
+            avatar=FieldParser.image_url(
+                user.get("avatarMedium"), user.get("avatarThumb"), user.get("avatarLarger")
+            ),
         )
         if creator is None:
             raise self.schema_changed("profile without id/uniqueId")

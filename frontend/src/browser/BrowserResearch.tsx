@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { getApiClient } from '../api/client'
 import type { BrowserControl, BrowserJob } from '../api/types'
 import { browserObject, parseBrowserJob, TERMINAL_BROWSER_STATES } from './contracts'
+import { notice } from '../common/notices'
 
 /** Observe actual Chromium work and submit durable guidance without treating frames as HTML. */
 export function BrowserResearch({ target }: { target: string }): ReactNode {
@@ -162,7 +163,7 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
         <a href={capture.url} target="_blank" rel="noreferrer">Original source</a>
         <p className="browser-extracted">{capture.text}</p>
       </details>)}
-      {job.message && <p role="alert">{job.code}: {job.message}</p>}
+      {job.message && <p role="alert">{notice(job.code).title}: {job.message}</p>}
       {!active && <button type="button" className="btn-ghost" onClick={() => { retryKey.current = null; setJob(null); if (storageKey.current) sessionStorage.removeItem(storageKey.current) }}>New research</button>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}

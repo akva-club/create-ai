@@ -8,6 +8,7 @@ export interface CreatorSnapshot {
   bio: string;
   profileUrl: string;
   followerCount: string | null;
+  avatarUrl: string | null;
   provenance: Provenance;
 }
 

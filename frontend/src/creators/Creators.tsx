@@ -4,8 +4,10 @@ import { COST, getApiClient } from '../api/client'
 import type { AudienceSnapshot, CreatorMatch, Project, SearchRun } from '../api/types'
 import { compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Stats, Warnings } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Notices, Stats } from '../common/ui'
+import { humanize, notice, type Notice } from '../common/notices'
 import Draft from '../outreach/Draft'
+import AudienceCountries from './AudienceCountries'
 
 const DAY = 86_400_000
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -116,14 +118,9 @@ export default function Creators({ project, reload }: Props) {
           </section>
           {run.status === 'MIXED' && <p className="muted">Mixed run: refreshed creators have newer snapshots than the rest; check each card’s timestamps.</p>}
           {run.partialErrors.length > 0 && (
-            <ul className="cr-partial" aria-label="Partial errors">
-              {run.partialErrors.map((e, i) => (
-                <li key={i}>
-                  <Badge tone="warn">{e.code}</Badge> {e.handle ? `@${e.handle}: ` : ''}
-                  {e.message}
-                </li>
-              ))}
-            </ul>
+            <div aria-label="Partial errors">
+              <Notices items={run.partialErrors.map((e, i) => ({ ...notice(e.code, { detail: `${e.handle ? `@${e.handle}: ` : ''}${e.message}` }), code: `${e.code}:${i}` }))} />
+            </div>
           )}
           {matches.length === 0 ? (
             <Empty title={savedOnly ? 'Nobody on the shortlist from this run' : 'No creators found'}>{savedOnly ? 'Turn the filter off to see all results.' : 'Try another query.'}</Empty>
@@ -152,6 +149,32 @@ export default function Creators({ project, reload }: Props) {
   )
 }
 
+/** Provider avatar; initials when the URL is missing or no longer loads (TikTok CDN links expire). */
+function Avatar({ url, handle, name }: { url: string | null; handle: string; name: string }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  return (
+    <span className="cr-ava" style={{ background: `hsl(${hue(handle)} 45% 32%)` }} aria-hidden>
+      {url && url !== broken ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(url)} /> : initials(name || handle)}
+    </span>
+  )
+}
+
+const AUDIENCE_LABEL: Record<string, string> = { PROVIDER_ESTIMATE: 'Provider estimate' }
+const COMPLETENESS_LABEL: Record<string, string> = { PARTIAL: 'Incomplete report', COMPLETE: 'Complete report' }
+
+/** Card warnings in plain words; the audience warning is shown in the audience section instead. */
+function creatorNotices(m: CreatorMatch): Notice[] {
+  return m.warnings.flatMap((code) => {
+    if (code === 'AUDIENCE_UNVERIFIED') return []
+    if (code !== 'INSUFFICIENT_SAMPLE') return [notice(code)]
+    if (!m.videoProvenance) return [notice(code, { title: 'Videos could not be read', detail: 'Views and ER are unknown because the video list was unavailable.' })]
+    if (m.videos.length === 0)
+      return [notice(code, { title: 'No videos in the last 30 days', detail: 'Views and ER are counted only from videos published in the last 30 days.' })]
+    const recent = `${m.videos.length} ${m.videos.length === 1 ? 'video' : 'videos'} from the last 30 days`
+    return [notice(code, { title: 'Too few recent videos', detail: `${recent}, ${m.sampleSize} with full stats; ER needs at least 3.` })]
+  })
+}
+
 interface CardProps {
   m: CreatorMatch
   audience: AudienceSnapshot | null
@@ -170,9 +193,7 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
   return (
     <li className="cr-card">
       <header className="cr-head">
-        <span className="cr-ava" style={{ background: `hsl(${hue(p.handle)} 45% 32%)` }} aria-hidden>
-          {initials(p.displayName || p.handle)}
-        </span>
+        <Avatar url={p.avatarUrl} handle={p.handle} name={p.displayName} />
         <div>
           <a href={p.profileUrl} target="_blank" rel="noreferrer">
             @{p.handle} <ExternalLink size={12} />
@@ -212,29 +233,23 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
           {b.formula} · {m.scoreVersion}
         </p>
       </details>
-      <Warnings items={m.warnings} />
+      <Notices items={creatorNotices(m)} />
 
       <section className="cr-aud" aria-label={`Audience of @${p.handle}`}>
         <p>
-          <b>Audience</b> {audience ? <Badge tone="info">{audience.verification}</Badge> : <Badge>{m.audienceVerification}</Badge>}
+          <b>Audience</b> {audience && <Badge tone="info">{AUDIENCE_LABEL[audience.verification] ?? humanize(audience.verification)}</Badge>}
           {stale && <Badge tone="warn">Older than 24 h</Badge>}
         </p>
         {audience ? (
           <>
-            <ul className="cr-countries">
-              {audience.countries.map((c) => (
-                <li key={c.countryCode}>
-                  {c.countryCode} {pct(c.share)}
-                </li>
-              ))}
-            </ul>
+            <AudienceCountries countries={audience.countries} />
             <p className="muted cr-small">
-              {audience.completeness === 'PARTIAL' ? 'Incomplete report' : audience.completeness}, coverage {audience.coverage.toLowerCase()}. Measured:{' '}
-              {audience.provenance.providerObservedAt ? when(audience.provenance.providerObservedAt) : audience.measurementWindow ?? 'unknown'}; fetched {when(audience.provenance.retrievedAt)}.
+              {COMPLETENESS_LABEL[audience.completeness] ?? humanize(audience.completeness)}, coverage {humanize(audience.coverage).toLowerCase()}. Measured:{' '}
+              {audience.provenance.providerObservedAt ? when(audience.provenance.providerObservedAt) : audience.measurementWindow ?? 'period unknown'}; fetched {when(audience.provenance.retrievedAt)}.
             </p>
           </>
         ) : (
-          <p className="muted cr-small">Not checked. Content fit says nothing about where the audience lives.</p>
+          <Notices items={[notice('AUDIENCE_UNVERIFIED', { detail: 'Where the followers live is unknown. Content fit says nothing about the audience’s countries.' })]} />
         )}
         <Button busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
           {audience ? 'Refresh' : 'Check'} audience · {COST.audience} credits

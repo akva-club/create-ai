@@ -15,11 +15,11 @@ const provenance: Provenance = {
 function creator(creatorId: string): CreatorMatch {
   return {
     creatorId, profile: { providerId: creatorId, handle: creatorId, displayName: creatorId,
-      bio: '', profileUrl: `https://example.com/${creatorId}`, followerCount: null, provenance },
+      bio: '', profileUrl: `https://example.com/${creatorId}`, followerCount: null, avatarUrl: null, provenance },
     videos: [], videoProvenance: null, contentFitScore: 0, scoreVersion: 'content-v1',
     scoreBreakdown: { keywordCoverage: 0, matchedKeywords: [], keywords: [], erComponent: 0, formula: '' },
     medianEr: null, medianViews: null, sampleSize: 0, sampleFrom: null, sampleTo: null,
-    warnings: ['INSUFFICIENT_SAMPLE'], audienceVerification: 'NOT_VERIFIED', evidenceIds: [],
+    warnings: ['INSUFFICIENT_SAMPLE'], audienceVerification: 'NOT_VERIFIED', evidenceIds: [], inactive: false,
   }
 }
 

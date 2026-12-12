@@ -8,6 +8,7 @@
      "position": null, "uniqid_position": null,
      "user_info": {"uid": "6881290705605477381", "unique_id": "fixture.creator1",
                    "nickname": "Fixture One", "follower_count": 12000,
+                   "avatar_thumb": {"uri": "a", "url_list": ["http://cdn.invalid/thumb.jpeg", "https://cdn.invalid/thumb.jpeg"]},
                    "search_user_desc": "fixture"}},
     {"user_info": {"uid": "9007199254740993", "unique_id": "fixture_two", "nickname": "",
                    "signature": "Indie pop from Bucharest", "follower_count": 0}},

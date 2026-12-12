@@ -47,8 +47,8 @@ Source: docs.scrapecreators.com (read 2026-12-12). Fixtures in
 
 | Endpoint | Params | Credits | Envelope | Mapped fields |
 | --- | --- | --- | --- | --- |
-| `GET /v1/tiktok/search/users` | `query` | 1 | `users[].user_info` or `user_list[]` | `uid`, `unique_id`, `nickname`, `follower_count` |
-| `GET /v1/tiktok/profile` | `handle` | 1 | `user`, `stats` | `user.id`, `uniqueId`, `nickname`, `signature`, `stats.followerCount` |
+| `GET /v1/tiktok/search/users` | `query` | 1 | `users[].user_info` or `user_list[]` | `uid`, `unique_id`, `nickname`, `follower_count`, `avatar_medium`/`avatar_thumb`/`avatar_larger.url_list[]` |
+| `GET /v1/tiktok/profile` | `handle` | 1 | `user`, `stats` | `user.id`, `uniqueId`, `nickname`, `signature`, `avatarMedium`/`avatarThumb`/`avatarLarger`, `stats.followerCount` |
 | `GET /v3/tiktok/profile/videos` | `handle`, `sort_by=latest`, `include_pinned=false` | 1 | `aweme_list`; private accounts: `account_private` only | `aweme_id`, `author.uid`, `create_time`, `desc`, `statistics.*` |
 | `GET /v1/tiktok/search/keyword` | `query`, `date_posted`, `sort_by` | 1 | `search_item_list[].aweme_info` | as profile videos |
 | `GET /v1/tiktok/user/audience` | `handle` | 26 | `audienceLocations[]` | `countryCode`, `percentage` |
