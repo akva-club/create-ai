@@ -1,8 +1,26 @@
 # From a track URL to a release board
 
-Submit one public track URL to the CSRF-protected `POST /api/intake/` endpoint.
-It reads public metadata and asks the configured Ollama model for one complete
-campaign proposal. The response opens the brief and five cards immediately.
+Submit one public track URL to the CSRF-protected `POST /api/intake/draft/` endpoint.
+It reads public metadata, then builds the campaign proposal in four steps, one
+request and one model call of at most 60 seconds each, so every call fits the
+model time limit on a CPU host:
+
+1. `market`: genre, keywords, languages, test markets and region.
+2. `idea`: the visual idea, pilot budget and reserve.
+3. `launch`: the creators, plan and budget card steps.
+4. `content`: the video and marketing card steps.
+
+The first response returns `draft` with the observed `source` and no parts, before
+any generation. Send `{"draftToken": draft.token}` to run `draft.next`; each
+response returns either the next `draft`, with the finished `parts`, or `result`,
+the complete answer described below. The token is signed and expires after an
+hour. It carries the source and finished parts, so a failed step is retried with
+the same token without reading the link again or repeating finished steps. Every
+step sees the same context first and its own instruction last, so the model reuses
+the processed prompt. The start date is the day the draft began. A link that is not
+a track returns `result` with an ordinary answer. `POST /api/intake/` serves chat
+about an existing release and links that are not tracks; it refuses a new track.
+The finished brief opens with its five cards.
 Choosing a card sets the topic for later chat. Navigation never starts generation,
 creator outreach, publishing, research or spending.
 
@@ -131,9 +149,9 @@ input to search and campaigns. Conversations do not train or change the model.
 Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
 `qwen3:4b`. The transport is shared with campaign generation. It uses structured
 output and at most 900 generated tokens. Short requests use a 4096-token window.
-Larger requests retain the 12288-token window. A release generation or edit has
-a 165-second model timeout. The browser allows 195 seconds including source I/O.
-Standalone task analysis retains a 60-second generation limit.
+Larger requests retain the 12288-token window. Each brief step, release chat
+answer and task analysis has a 60-second model timeout; the browser allows 80
+seconds per request including source I/O.
 The Ollama client requests a 20-minute model keep-alive to reduce cold starts.
 The instructions include the `CopyRules` plain-text instruction, which names the
 placeholder words validation rejects. The reply may quote the observed source title,

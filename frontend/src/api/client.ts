@@ -1,9 +1,9 @@
 import { DomainError } from './errors'
-import { parseConversation, parseConversationList, parseIntakeResponse } from '../intake/intake'
+import { parseConversation, parseConversationList, parseDraftResponse, parseIntakeResponse } from '../intake/intake'
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
-  AudienceSnapshot, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, BriefSection, IntakeMessage, IntakeRequest, IntakeResponse, Project,
+  AudienceSnapshot, BriefDraftRequest, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, BriefSection, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -13,7 +13,11 @@ export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
-const RELEASE_TIMEOUT_MS = 195_000
+// The server stops each model call after 60 s; the rest covers the source lookup and the network.
+const RELEASE_TIMEOUT_MS = 80_000
+// Research writes up to three ideas, one model call of at most 60 s each, after reading the pages.
+const RESEARCH_TIMEOUT_MS = 230_000
+const REGROUP_TIMEOUT_MS = 200_000
 const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate actions { creators plan budget video marketing }'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
@@ -170,7 +174,13 @@ export class ApiClient implements ProjectApi {
     return parseBrowserJob(await this.request(`/browser/${encodeURIComponent(id)}/`, 'POST', command))
   }
 
-  /** Submit one track or a user-initiated message in the current release. */
+  /** Start a track brief from the link, or run its next step; each call makes at most one model request. */
+  async draftBrief(input: BriefDraftRequest, signal: AbortSignal): Promise<BriefDraftResponse> {
+    await this.session()
+    return parseDraftResponse(await this.request<unknown>('/intake/draft/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
+  }
+
+  /** Submit a user-initiated message in the current release, or a link that is not a track. */
   async analyzeIntake(input: IntakeRequest, signal: AbortSignal): Promise<IntakeResponse> {
     await this.session()
     return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
@@ -275,12 +285,12 @@ export class ApiClient implements ProjectApi {
 
   /** Research ideas for the latest brief; spends one credit per query. */
   async runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun> {
-    return (await this.graphql<{ runIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$q:[String!]!,$d:Int!){runIdeaResearch(projectId:$id,queries:$q,days:$d){${RESEARCH}}}`, { id: projectId, q: queries, d: days }, 120000)).runIdeaResearch
+    return (await this.graphql<{ runIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$q:[String!]!,$d:Int!){runIdeaResearch(projectId:$id,queries:$q,days:$d){${RESEARCH}}}`, { id: projectId, q: queries, d: days }, RESEARCH_TIMEOUT_MS)).runIdeaResearch
   }
 
   /** Regroup a saved run's videos into new ideas without provider calls. */
   async regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun> {
-    return (await this.graphql<{ regroupIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$run:ID!){regroupIdeaResearch(projectId:$id,researchRunId:$run){${RESEARCH}}}`, { id: projectId, run: researchRunId }, 90000)).regroupIdeaResearch
+    return (await this.graphql<{ regroupIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$run:ID!){regroupIdeaResearch(projectId:$id,researchRunId:$run){${RESEARCH}}}`, { id: projectId, run: researchRunId }, REGROUP_TIMEOUT_MS)).regroupIdeaResearch
   }
 }
 

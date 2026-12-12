@@ -20,13 +20,152 @@
   position: static;
   margin: 0;
 }
-.ask.intake > .intake-status {
+/* Step-by-step brief: under the link field, growing downwards as steps finish */
+.ask.intake > .brief-progress {
   position: absolute;
-  top: calc(100% + 28px);
+  top: calc(100% + 18px);
   left: 0;
+  right: 0;
+  max-height: calc(50dvh - 60px);
+  overflow-y: auto;
 }
-.ask.intake.has-result > .intake-status {
+.ask.intake.has-result > .brief-progress {
   position: static;
+  max-height: none;
+}
+.brief-progress .err {
+  margin: 0;
+  font-size: 13px;
+}
+.brief-progress {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: var(--lift-shadow);
+  text-align: left;
+}
+.brief-progress-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+.brief-progress-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent-hi);
+  transition: width 0.4s var(--ease);
+}
+.brief-progress ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brief-progress li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  animation: brief-step-in 0.3s var(--ease);
+}
+.brief-progress li > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.brief-progress li p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+.brief-progress li b {
+  font-weight: 500;
+}
+.brief-progress li[data-state='active'],
+.brief-progress li[data-state='done'] {
+  color: var(--text);
+}
+.brief-progress li[data-state='failed'] {
+  color: var(--err);
+}
+.brief-step-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+}
+.brief-progress li[data-state='done'] .brief-step-icon {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.brief-progress li[data-state='failed'] .brief-step-icon {
+  border-color: var(--err);
+}
+.brief-step-time {
+  margin-left: auto;
+  font: 12px var(--f-mono);
+  color: var(--muted);
+}
+.brief-step-detail {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.brief-step-detail ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+.brief-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.brief-tags i {
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-style: normal;
+}
+.brief-retry {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+@keyframes brief-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brief-progress li,
+  .brief-progress-bar i {
+    animation: none;
+    transition: none;
+  }
 }
 .ask > form {
   flex: none;

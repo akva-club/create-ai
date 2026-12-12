@@ -196,10 +196,12 @@ three suggestions from the latest brief (keywords, keywords + genre, keywords + 
 days (one credit each) and requires that many spendable credits. The pages are
 fetched in parallel; none starts after 55 seconds. Pages are merged across queries,
 restricted to the exact window, scored, and the best 30 videos get aliases V01-V30.
-The model sees the rules first, then the first 18 descriptions, each cut to 300
+The model sees the rules first, then the first 18 descriptions, each cut to 140
 characters, with URLs, emails, handles and phone numbers redacted; with the rules
-after the descriptions it echoed template text. It returns `ResearchCopy` within the
-rest of the 90-second budget, at most 45 seconds. Ideas citing unseen aliases,
+after the descriptions it echoed template text. It writes one `ResearchIdeaCopy` per
+call, up to three calls of at most 60 seconds each, within the rest of the
+200-second budget; each call sees the ideas already written and starts only with
+at least 20 seconds left. A failed call keeps the earlier ideas. Ideas citing unseen aliases,
 non-English text, claims, placeholders, copied captions or borrowed names are
 dropped. No substitute ideas are produced. A borrowed name is a word the captions
 capitalize as a hashtag or right after another word or comma, never write in

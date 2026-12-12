@@ -307,27 +307,25 @@ class LiveSmoke:
         return 0, "authenticated"
 
     def intake(self) -> tuple[int, str]:
-        """Analyze a public track link and require its observed source and a model reply."""
-        result = self.anonymous.request(
-            "/api/intake/",
-            method="POST",
-            payload={
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": self.settings.intake_url,
-                    }
-                ]
-            },
-        )
-        require(result.status == 200, f"intake: HTTP {result.status} {result.body.get('code')}.")
-        source = record(result.body.get("source"), "source")
+        """Build a brief for a public track link step by step; require its source and cards."""
+        payload: JsonObject = {"messages": [{"role": "user", "content": self.settings.intake_url}]}
+        steps = 0
+        while True:
+            step = self.anonymous.request("/api/intake/draft/", method="POST", payload=payload)
+            require(step.status == 200, f"intake: HTTP {step.status} {step.body.get('code')}.")
+            if "result" in step.body:
+                break
+            steps += 1
+            require(steps <= 5, "intake: the draft did not finish in five steps.")
+            payload = {"draftToken": record(step.body.get("draft"), "draft")["token"]}
+        result = record(step.body.get("result"), "result")
+        source = record(result.get("source"), "source")
         require(source.get("kind") == "track", f"intake: source kind {source.get('kind')}.")
-        brief = record(result.body.get("brief"), "brief")
+        brief = record(result.get("brief"), "brief")
         require(bool(brief.get("actions")), "Intake returned no proposed actions.")
-        require(bool(result.body.get("sourceToken")), "Guest intake needs a signed proposal.")
-        require(result.body.get("projectId") is None, "Guest intake returned a project.")
-        return 0, f"{result.body['task']}, {source['provider']}, {result.body['model']}"
+        require(bool(result.get("sourceToken")), "Guest intake needs a signed proposal.")
+        require(result.get("projectId") is None, "Guest intake returned a project.")
+        return 0, f"{result['task']}, {source['provider']}, {result['model']}, {steps} steps"
 
     def upload_audio(self) -> tuple[int, str]:
         """Upload a generated WAV file and keep its identifier."""

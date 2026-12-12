@@ -1,5 +1,7 @@
 import { DomainError } from '../api/errors.ts'
-import type { Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, ReleaseBrief, SourceObservation } from '../api/types.ts'
+import type {
+  BriefDraft, BriefDraftResponse, Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, ReleaseBrief, SourceObservation,
+} from '../api/types.ts'
 
 /** Accept only object records at the transport and storage boundaries. */
 function object(value: unknown): value is Record<string, unknown> {
@@ -74,6 +76,25 @@ function isSource(source: unknown): source is SourceObservation {
   if (source.coverUrl !== null && !webUrl(source.coverUrl)) return false
   if (source.durationMs !== null && !(typeof source.durationMs === 'number' && Number.isSafeInteger(source.durationMs) && source.durationMs >= 0)) return false
   return true
+}
+
+export const DRAFT_STEPS: readonly BriefDraft['next'][] = ['market', 'idea', 'launch', 'content']
+
+/** Check an unfinished brief: a signed token, the observed track and parts with plain values. */
+function isDraft(value: unknown): value is BriefDraft {
+  if (!object(value) || !text(value.token, 32768) || !isSource(value.source) || value.source.kind !== 'track' ||
+    !Array.isArray(value.steps) || value.steps.join() !== DRAFT_STEPS.join() || !object(value.parts) ||
+    typeof value.next !== 'string' || !DRAFT_STEPS.some((step) => step === value.next) || value.next in value.parts) return false
+  return Object.entries(value.parts).every(([step, part]) => DRAFT_STEPS.some((name) => name === step) && object(part) &&
+    Object.values(part).every((item) => typeof item === 'string' || Number.isSafeInteger(item) ||
+      Array.isArray(item) && item.every((entry) => typeof entry === 'string')))
+}
+
+/** Accept either the next draft or the finished answer, never both. */
+export function parseDraftResponse(value: unknown): BriefDraftResponse {
+  if (object(value) && !('result' in value) && isDraft(value.draft)) return { draft: value.draft }
+  if (object(value) && !('draft' in value) && isIntakeResponse(value.result)) return { result: value.result }
+  throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid brief draft.')
 }
 
 /** Keep the most recent complete turns within the model's request limits. */

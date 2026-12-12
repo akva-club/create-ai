@@ -18,12 +18,13 @@ from backend.core.errors import DomainError
 from backend.core.integrations.models import ApiCall
 from backend.core.integrations.ollama import GenerationResult
 from backend.core.projects.models import Project
-from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
-from backend.core.research.ideas import IdeaWriter
+from backend.core.research.contracts import ResearchIdeaCopy
+from backend.core.research.ideas import IDEA_TIMEOUT_SECONDS, IdeaWriter
 from backend.core.research.inspiration import pinned_inspiration
 from backend.core.research.models import IdeaResearchRun
 from backend.core.research.runs import ResearchRunRecorder
-from backend.core.research.services import GENERATION_TIMEOUT_SECONDS, IdeaResearch
+from backend.core.research.sampling import ResearchSample
+from backend.core.research.services import IdeaResearch
 from backend.core.tests.test_campaign import BRIEF
 from backend.core.tests.test_discovery import HANDLES, InlineRunner, SyntheticVendor, Timer, video
 from backend.core.tests.test_provider_gateway import BALANCE, KEY_A, KEYWORDS, Provider
@@ -36,17 +37,13 @@ PAGES: dict[str, list[tuple[int, int]]] = {
 }
 
 
-def ideas(*aliases: str) -> ResearchCopy:
-    """Return one valid idea citing ``aliases``."""
-    return ResearchCopy(
-        ideas=[
-            ResearchIdeaCopy(
-                title="Quiet studio morning",
-                proposal="Film a calm studio routine that slowly builds to the chorus.",
-                hook="Wait for the chorus",
-                video_ids=list(aliases or ("V01", "V02")),
-            )
-        ]
+def ideas(*aliases: str) -> ResearchIdeaCopy:
+    """Return one valid idea citing ``aliases``; each model call writes one idea."""
+    return ResearchIdeaCopy(
+        title="Quiet studio morning",
+        proposal="Film a calm studio routine that slowly builds to the chorus.",
+        hook="Wait for the chorus",
+        video_ids=list(aliases or ("V01", "V02")),
     )
 
 
@@ -76,7 +73,7 @@ class ResearchVendor(SyntheticVendor):
 class ScriptedGenerator:
     """Return a fixed model output or raise a fixed error, recording every call."""
 
-    def __init__(self, outcome: ResearchCopy | DomainError) -> None:
+    def __init__(self, outcome: ResearchIdeaCopy | DomainError) -> None:
         """Bind the outcome of every call."""
         self.outcome = outcome
         self.calls: list[tuple[JsonObject, str, float]] = []
@@ -160,7 +157,7 @@ class RunTests(ResearchTestCase):
         snapshots = {str(q["provenance"]["snapshotId"]) for q in data["queryResults"]}
         self.assertTrue(set(idea["evidenceIds"]) <= snapshots)
         context, task, timeout = self.generator.calls[0]
-        self.assertEqual((task, timeout), ("research", GENERATION_TIMEOUT_SECONDS))
+        self.assertEqual((task, timeout), ("research", IDEA_TIMEOUT_SECONDS))
         self.assertEqual(len(context["descriptions"]), 5)
         self.assertEqual(
             set(ApiCall.objects.exclude(endpoint=BALANCE).values_list("operation_id", flat=True)),
@@ -222,15 +219,37 @@ class RunTests(ResearchTestCase):
         self.assertEqual(run.generation_mode, "FAILED")
         self.assertIn("No generated research idea passed validation", run.error)
 
-    def test_fetch_cutoff_and_deadline_skip_late_steps(self) -> None:
-        """Skip pages after 55 seconds and the model once the 90-second budget is spent."""
+    def test_fetch_cutoff_skips_late_pages(self) -> None:
+        """Skip pages after 55 seconds and still write ideas from the pages already read."""
         self.research = self.build(timer=Timer(30))
         run = self.start_research()
         self.assertEqual(run.status, "PARTIAL")
         self.assertEqual(run.result["partialErrors"][0]["code"], "DEADLINE_EXCEEDED")
-        self.assertEqual(run.generation_mode, "FAILED")
-        self.assertTrue(run.error.startswith("DEADLINE_EXCEEDED"))
+        self.assertEqual(run.generation_mode, "OLLAMA")
         self.assertEqual(self.paid(), [KEYWORDS])
+
+    def test_each_idea_is_one_bounded_call_within_the_budget(self) -> None:
+        """Write one idea per call of at most a minute and stop once the budget is spent."""
+        run = self.start_research()
+        sample = ResearchSample(list(run.result["videos"]))
+        self.generator.calls.clear()
+        writer = IdeaWriter(self.generator, Timer(0))
+        generation = writer.write(self.project, self.brief, ["indie pop"], sample, 180)
+        self.assertEqual(len(self.generator.calls), 3)
+        self.assertEqual(len(generation.ideas), 1)
+        self.assertTrue(
+            all(timeout == IDEA_TIMEOUT_SECONDS for _, _, timeout in self.generator.calls)
+        )
+        written = [context["written"] for context, _, _ in self.generator.calls]
+        self.assertEqual(written[0], [])
+        self.assertEqual(written[1][0]["title"], ideas().title)
+        self.generator.calls.clear()
+        late = IdeaWriter(self.generator, Timer(170)).write(
+            self.project, self.brief, ["indie pop"], sample, 180
+        )
+        self.assertEqual((len(self.generator.calls), late.mode), (1, "OLLAMA"))
+        spent = writer.write(self.project, self.brief, ["indie pop"], sample, 0)
+        self.assertTrue(spent.error.startswith("DEADLINE_EXCEEDED"))
 
     def test_quota_is_checked_before_any_run(self) -> None:
         """Refuse when the queries' upper credit bound is not spendable."""

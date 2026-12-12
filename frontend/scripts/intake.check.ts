@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, parseIntakeResponse } from '../src/intake/intake.ts'
+import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
@@ -28,6 +28,15 @@ for (const value of [null, [], {}, { ...answer, reply: null }, { ...answer, mode
 ]) assert.equal(isIntakeResponse(value), false)
 assert.throws(() => parseIntakeResponse({ ...preview, brief: null }), { code: 'INVALID_RESPONSE' })
 for (const change of [{ kind: ['track'] }, { url: 'javascript:alert(1)' }, { coverUrl: 'data:image/svg+xml,script' }, { retrievedAt: 'invalid' }, { durationMs: -1 }, { missingFields: 'artist' }, { artistRole: 'guessed' }]) assert.equal(isIntakeResponse({ ...preview, source: { ...source, ...change } }), false)
+
+const draft = { token: 'signed', source, steps: ['market', 'idea', 'launch', 'content'], next: 'idea',
+  parts: { market: { genre: 'Indie', keywords: ['indie'], languages: ['English'], targetCountries: ['GB'], targetRegion: '' } } }
+assert.deepEqual(parseDraftResponse({ draft }), { draft })
+assert.deepEqual(parseDraftResponse({ result: preview }), { result: preview })
+for (const value of [{}, { draft, result: preview }, { draft: { ...draft, next: 'market' } }, { draft: { ...draft, next: 'publish' } },
+  { draft: { ...draft, steps: ['idea'] } }, { draft: { ...draft, token: '' } }, { draft: { ...draft, parts: { extra: {} } } },
+  { draft: { ...draft, parts: { market: { genre: { html: '<b>' } } } } }, { draft: { ...draft, source: { ...source, kind: 'tiktok_profile' } } },
+  { result: { ...preview, brief: null } }]) assert.throws(() => parseDraftResponse(value), { code: 'INVALID_RESPONSE' }, JSON.stringify(value))
 
 const messages: IntakeMessage[] = [{ role: 'user', content: 'Explain the budget.' }, { role: 'assistant', content: 'It covers two clips.' }]
 const release = { title: source.title, url: source.url, source: source.provider, cover: null, artistHint: null, projectId: owned.projectId }

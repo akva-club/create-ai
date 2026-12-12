@@ -2,6 +2,7 @@
 
 import io
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from unittest.mock import Mock, patch
 from uuid import UUID
@@ -16,10 +17,21 @@ from backend.core.intake.contracts import (
     BriefDiscussion,
     ConversationHistory,
     IntakeRequest,
+    IntakeResponse,
     SourceObservation,
     TurnRequest,
 )
 from backend.core.intake.conversations import ConversationService
+from backend.core.intake.drafts import (
+    STEP_TIMEOUT_SECONDS,
+    STEPS,
+    ContentPart,
+    DraftPart,
+    DraftRequest,
+    IdeaPart,
+    LaunchPart,
+    MarketPart,
+)
 from backend.core.intake.receipts import observed_release
 from backend.core.intake.serialization import conversation_payload
 from backend.core.intake.services import IntakeService
@@ -70,6 +82,58 @@ def proposal() -> ReleaseBrief:
             },
         }
     )
+
+
+def parts() -> dict[type[DraftPart], DraftPart]:
+    """Split the fixture proposal into the parts each model step returns."""
+    data = proposal().model_dump(mode="json", by_alias=True)
+    actions = data.pop("actions")
+    data.pop("startDate")
+    return {
+        MarketPart: MarketPart.model_validate(
+            {
+                key: data[key]
+                for key in ("genre", "keywords", "languages", "targetCountries", "targetRegion")
+            }
+        ),
+        IdeaPart: IdeaPart(
+            freeText=data["freeText"],
+            budgetMinor=data["budgetMinor"],
+            reserveBps=data["reserveBps"],
+        ),
+        LaunchPart: LaunchPart.model_validate(
+            {key: actions[key] for key in ("creators", "plan", "budget")}
+        ),
+        ContentPart: ContentPart.model_validate(
+            {key: actions[key] for key in ("video", "marketing")}
+        ),
+    }
+
+
+def scripted_parts(
+    free_text: str | None = None, model: str = "isolated-model"
+) -> Callable[..., GenerationResult]:
+    """Return a fake generation answering each step with its fixture part."""
+
+    def generate(context: object, output: type[DraftPart], **options: object) -> GenerationResult:
+        """Return the part for ``output``, with the idea text replaced when given."""
+        part = parts()[output]
+        if free_text is not None and output is IdeaPart:
+            part = part.model_copy(update={"free_text": free_text})
+        return GenerationResult(part, model, 1)
+
+    return generate
+
+
+scripted = scripted_parts()
+
+
+def drafted(service: IntakeService, link: IntakeRequest, actor: object = None) -> IntakeResponse:
+    """Run every draft step for a link, as the page does, and return the finished answer."""
+    step = service.draft(DraftRequest(messages=link.messages), actor, today=TODAY)
+    while step.draft is not None:
+        step = service.draft(DraftRequest(draftToken=step.draft.token), actor, today=TODAY)
+    return step.result
 
 
 class ProposalSchemaTests(SimpleTestCase):
@@ -123,23 +187,57 @@ class TrackBriefTests(TestCase):
         """Bind isolated generation and source collaborators without network access."""
         self.reader, self.generator = Mock(), Mock()
         self.reader.inspect.return_value = track()
-        self.generator.generate.return_value = GenerationResult(proposal(), "isolated-model", 1)
+        self.generator.generate.side_effect = scripted
         self.service = IntakeService(self.generator, self.reader)
         self.chats = ConversationService(self.service)
         self.link = IntakeRequest(messages=[{"role": "user", "content": track().url}])
 
     def test_guest_gets_a_complete_proposal_without_working_through_a_form(self) -> None:
         """Return a budget and all card actions from one link while preserving source facts."""
-        answer = self.service.analyze(self.link, today=TODAY)
+        answer = drafted(self.service, self.link)
         self.assertEqual(answer.brief.genre, "Indie pop")
         self.assertEqual(answer.brief.budget_minor, 43000)
+        self.assertEqual(answer.brief.start_date, TODAY)
         self.assertEqual(answer.brief.actions.video, proposal().actions.video)
         self.assertIsNone(answer.project_id)
         self.assertFalse(Project.objects.exists())
         self.assertEqual(observed_release(answer.source_token).brief, answer.brief)
-        self.assertEqual(self.generator.generate.call_args.args[1], ReleaseBrief)
-        self.generator.generate.assert_called_once()
+        calls = self.generator.generate.call_args_list
+        self.assertEqual([call.args[1] for call in calls], [step.output for step in STEPS])
+        self.assertTrue(
+            all(call.kwargs["timeout_seconds"] == STEP_TIMEOUT_SECONDS for call in calls)
+        )
+        self.assertEqual(len({call.kwargs["task"] for call in calls}), 1)
         self.reader.inspect.assert_called_once()
+
+    def test_draft_shows_the_track_first_and_retries_one_failed_step(self) -> None:
+        """Start without a model call, keep finished parts and never inspect the link again."""
+        start = self.service.draft(DraftRequest(messages=self.link.messages), today=TODAY)
+        self.assertEqual((start.draft.next, start.draft.parts), ("market", {}))
+        self.assertEqual(start.draft.source.title, "Evening Light")
+        self.generator.generate.assert_not_called()
+        market = self.service.draft(DraftRequest(draftToken=start.draft.token), today=TODAY)
+        self.assertEqual(market.draft.next, "idea")
+        self.assertEqual(market.draft.parts["market"]["keywords"], proposal().keywords)
+        self.generator.generate.side_effect = DomainError("LLM_UNAVAILABLE", "Timed out.")
+        with self.assertRaises(DomainError):
+            self.service.draft(DraftRequest(draftToken=market.draft.token), today=TODAY)
+        self.generator.generate.side_effect = scripted
+        retried = self.service.draft(DraftRequest(draftToken=market.draft.token), today=TODAY)
+        self.assertEqual(retried.draft.next, "launch")
+        context = self.generator.generate.call_args.args[0]
+        self.assertEqual(list(context)[-2:], ["draft", "instructions"])
+        self.assertIn("market", context["draft"])
+        self.reader.inspect.assert_called_once()
+        for token in (market.draft.token + "x", "forged"):
+            with self.assertRaises(DomainError) as forged:
+                self.service.draft(DraftRequest(draftToken=token), today=TODAY)
+            self.assertEqual(forged.exception.code, "VALIDATION_ERROR")
+        with self.assertRaises(DomainError) as direct:
+            self.service.analyze(self.link)
+        self.assertEqual(direct.exception.code, "VALIDATION_ERROR")
+        with self.assertRaises(ValidationError):
+            DraftRequest(messages=self.link.messages, draftToken=market.draft.token)
 
     def test_link_saves_real_owned_project_and_brief_before_returning_cards(self) -> None:
         """The HTTP response and the saved GraphQL project share the same initial revision."""
@@ -152,14 +250,20 @@ class TrackBriefTests(TestCase):
             patch("backend.core.intake.views.intake_service", return_value=self.service),
             patch("backend.core.intake.views.timezone.localdate", return_value=TODAY),
         ):
-            response = client.post(
-                "/api/intake/",
-                data=self.link.model_dump_json(),
-                content_type="application/json",
-                **csrf_headers(client),
-            )
-        self.assertEqual(response.status_code, 200)
-        result = response.json()
+            body: dict[str, object] = {"messages": [m.model_dump() for m in self.link.messages]}
+            while True:
+                response = client.post(
+                    "/api/intake/draft/",
+                    data=json.dumps(body),
+                    content_type="application/json",
+                    **csrf_headers(client),
+                )
+                self.assertEqual(response.status_code, 200)
+                step = response.json()
+                if "result" in step:
+                    break
+                body = {"draftToken": step["draft"]["token"]}
+        result = step["result"]
         project = Project.objects.get(pk=result["projectId"], owner=owner)
         self.assertEqual(project.artist, "")
         self.assertEqual(str(project.briefs.get().pk), result["revisionId"])
@@ -187,13 +291,14 @@ class TrackBriefTests(TestCase):
             ),
             self.assertRaises(DomainError),
         ):
-            self.service.analyze(self.link, owner, today=TODAY)
+            drafted(self.service, self.link, owner)
         self.assertFalse(Project.objects.exists())
 
     def test_card_chat_shares_the_release_and_only_changes_explicit_fields(self) -> None:
         """Keep questions read-only and preserve unrelated fields on a successful edit."""
         owner = User.objects.create_user(username="owner")
-        initial = self.service.analyze(self.link, owner, today=TODAY)
+        initial = drafted(self.service, self.link, owner)
+        self.generator.generate.side_effect = None
         project = Project.objects.get(pk=initial.project_id)
         conversation_id = UUID(initial.conversation_id)
         request = TurnRequest(
@@ -238,7 +343,7 @@ class TrackBriefTests(TestCase):
         """Bind the continuation to the original source and enforce current ownership."""
         owner = User.objects.create_user(username="owner")
         other = User.objects.create_user(username="other")
-        initial = self.service.analyze(self.link, today=TODAY)
+        initial = drafted(self.service, self.link)
         self.generator.reset_mock()
         self.reader.reset_mock()
         for token, message in (
@@ -249,8 +354,7 @@ class TrackBriefTests(TestCase):
                 self.service.analyze(
                     IntakeRequest(
                         messages=[{"role": "user", "content": message}], sourceToken=token
-                    ),
-                    today=TODAY,
+                    )
                 )
         history = ConversationHistory(
             messages=[*self.link.messages, {"role": "assistant", "content": initial.reply}],
@@ -343,11 +447,11 @@ class PaidTrackConsentTests(TestCase):
             ]
         )
         with self.assertRaises(DomainError) as anonymous:
-            service.analyze(request, AnonymousUser(), today=TODAY)
+            service.analyze(request, AnonymousUser())
         self.assertEqual(anonymous.exception.code, "AUTH_REQUIRED")
         actor = User.objects.create_user(username="track-reviewer")
         with self.assertRaises(DomainError) as unconfirmed:
-            service.analyze(request, actor, today=TODAY)
+            service.analyze(request, actor)
         self.assertEqual(unconfirmed.exception.code, "SPEND_CONFIRMATION_REQUIRED")
         reader.inspect.assert_not_called()
         generator.generate.assert_not_called()

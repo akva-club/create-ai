@@ -63,7 +63,8 @@ suggestions from the latest brief. It makes no provider calls.
 `IdeaResearch.run` holds the project operation lock, requires one spendable credit
 per query, fetches the query pages in parallel, and saves one `IdeaResearchRun`
 whose ID is the operation ID. No query page starts after 55 seconds; the model gets
-the rest of the 90-second budget, at most 45 seconds. An empty sample skips the
+the rest of the 200-second budget, at most 180 seconds, as up to three calls of
+one idea each, at most 60 seconds per call; a call that fails keeps the earlier ideas. An empty sample skips the
 model (`NOT_RUN`, `INSUFFICIENT_DATA`). A model or validation failure is saved as
 generation mode `FAILED` with the paid sample kept; the run is returned, not raised.
 A run whose every page failed is saved `FAILED` and raises the first page error.
@@ -97,8 +98,10 @@ akva-<UUID>.json|md containing project/history/sources. JSON is the default.
 
 ## Public task intake
 
-`POST /api/intake/` accepts bounded alternating conversation messages and returns
-a source observation and a proposed brief for a track. It requires CSRF. Guest
+`POST /api/intake/draft/` builds a track brief in steps of one model call each: it
+returns a signed `draft` to continue or the finished `result`. `POST /api/intake/`
+accepts bounded alternating conversation messages about a release, or a link that
+is not a track. Both require CSRF. Guest
 replies include a signed continuation. Authenticated track submissions create a
 project, brief revision and conversation, returning their IDs. The conversation
 payload includes the current release. A message on that conversation requires
