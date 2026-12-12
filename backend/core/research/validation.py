@@ -2,8 +2,8 @@
 
 from collections.abc import Iterable
 
-from backend.core.common.copy import CopyRules
-from backend.core.common.text import normalize_text
+from backend.core.common.copy import SourceCaptions
+from backend.core.common.text import WORD_TOKEN, normalize_text, word_tokens
 from backend.core.errors import DomainError
 from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
 from backend.core.research.sampling import RESEARCH_RULES, ResearchSample
@@ -18,8 +18,9 @@ class IdeaValidator:
     def __init__(self, sample: ResearchSample, allowed_texts: Iterable[str]) -> None:
         """Bind the aliases and captions the model saw and the names the brief confirms."""
         self.visible = {str(video["evidenceAlias"]): video for video in sample.visible}
-        self.captions = [str(video.get("caption") or "") for video in self.visible.values()]
-        self.foreign = self.foreign_names(self.captions, allowed_texts)
+        captions = [str(video.get("caption") or "") for video in self.visible.values()]
+        self.sources = SourceCaptions(captions)
+        self.foreign = self.foreign_names(captions, allowed_texts)
 
     def validate(self, copy: ResearchCopy) -> list[ResearchIdeaCopy]:
         """Return the valid ideas; raise LLM_UNAVAILABLE when none remain."""
@@ -35,19 +36,19 @@ class IdeaValidator:
             issues.append("UNKNOWN_EVIDENCE")
         texts = [idea.title, idea.proposal, idea.hook]
         issues += RESEARCH_RULES.violations(texts)
-        if CopyRules.copies_caption(idea.hook, self.captions):
+        if self.sources.copied_by(idea.hook):
             issues.append("COPIED_HOOK")
-        if set().union(*(CopyRules.tokens(text) for text in texts)) & self.foreign:
+        if set().union(*(word_tokens(text) for text in texts)) & self.foreign:
             issues.append("FOREIGN_ENTITY")
         return issues
 
     @classmethod
     def foreign_names(cls, captions: Iterable[str], allowed_texts: Iterable[str]) -> set[str]:
         """Return hashtags and mid-sentence capitalized words not confirmed by the brief."""
-        allowed = set().union(*(CopyRules.tokens(text) for text in allowed_texts))
+        allowed = set().union(*(word_tokens(text) for text in allowed_texts))
         names = set()
         for caption in captions:
-            for match in CopyRules.TOKEN.finditer(caption):
+            for match in WORD_TOKEN.finditer(caption):
                 token = match.group()
                 word = token.lstrip("#")
                 before = caption[: match.start()].rstrip()

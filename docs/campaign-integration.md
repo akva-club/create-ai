@@ -13,8 +13,8 @@ a domain error. Unexpected bugs propagate with their original cause.
 The client sends `POST /api/chat` with streaming and thinking disabled, the Pydantic output
 schema, an explicit context window (`num_ctx` 12288), a bounded output-token budget
 (`num_predict` 900), and instructions to produce English JSON. A context longer than
-24000 characters is refused before the request, so the model never sees a silently
-truncated prompt. It checks response size, completion, model identity, JSON structure,
+22776 characters, two per token of the window left after output, is refused before
+the request, so the model never sees a silently truncated prompt. It checks response size, completion, model identity, JSON structure,
 and the output model; output cut at the token limit (`done_reason` `length`) is
 rejected. Network, protocol, and schema failures become sanitized `LLM_UNAVAILABLE`
 errors with the original diagnostic cause retained.
@@ -25,7 +25,7 @@ errors with the original diagnostic cause retained.
 | `campaigns/context.py` | Current brief, selected search, shortlist intersection, bound evidence |
 | `campaigns/rules.py` | Campaign copy rules: shared terms plus audience claims |
 | `campaigns/copy.py` | English text, citation membership, claim and source-copy checks |
-| `common/copy.py` | `CopyRules`: one term list for validation and the model instruction |
+| `common/copy.py` | `CopyRules` (one term list for validation and the model instruction), `SourceCaptions` |
 | `campaigns/assembly.py` | Deterministic calendar, scripts, assumptions, and greeting |
 | `campaigns/services.py` | Authorization, operation lifecycle, generation, and persistence |
 | `integrations/ollama.py` | Bounded HTTP transport and structured output validation |

@@ -6,11 +6,18 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
 
+WORD_TOKEN = re.compile(r"[#]?\w[\w'’-]*")
+
 
 def normalize_text(value: str) -> str:
     """Return NFKC-normalized, casefolded text with collapsed whitespace."""
     folded = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", value).casefold())
     return " ".join(folded.split())
+
+
+def word_tokens(text: str) -> set[str]:
+    """Return normalized word tokens without leading ``#``."""
+    return {token.lstrip("#") for token in WORD_TOKEN.findall(normalize_text(text))}
 
 
 @dataclass(frozen=True)

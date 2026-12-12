@@ -26,7 +26,7 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `creators/runs.py` | `SearchRunRecorder`: run start, final state and charged credits |
 | `common/concurrency.py` | `ThreadedRunner`: bounded worker threads with per-thread DB connections |
 | `common/text.py` | Text normalization and whole-word keyword matching |
-| `common/copy.py` | `CopyRules`: claim, placeholder and copied-caption rules and their model instruction |
+| `common/copy.py` | `CopyRules` claim and placeholder rules with their model instruction; `SourceCaptions` copied-hook check |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
 | `creators/scoring.py` | `content-v1` creator fit score |
 | `research/scoring.py` | `idea-v1` video and idea scores |

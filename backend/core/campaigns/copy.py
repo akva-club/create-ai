@@ -5,7 +5,7 @@ import re
 from backend.core.campaigns.contracts import CampaignCopy, ContextBundle
 from backend.core.campaigns.evidence import captions
 from backend.core.campaigns.rules import CAMPAIGN_RULES
-from backend.core.common.copy import NON_ENGLISH, CopyRules
+from backend.core.common.copy import NON_ENGLISH, SourceCaptions
 from backend.core.errors import DomainError
 
 
@@ -34,8 +34,9 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
     source_captions = [
         caption for snapshot in context.snapshots for caption in captions(snapshot.data)
     ]
-    source_captions += [video.get("caption", "") for video in context.references]
+    source_captions += [str(video.get("caption") or "") for video in context.references]
+    sources = SourceCaptions(source_captions)
     for hook in copy.hooks:
-        if CopyRules.copies_caption(hook, source_captions):
+        if sources.copied_by(hook):
             raise DomainError("LLM_UNAVAILABLE", "A model hook repeats a source caption.")
     return copy

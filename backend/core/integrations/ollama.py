@@ -40,7 +40,8 @@ class OllamaClient:
     MAX_RESPONSE_BYTES = 1024 * 1024
     CONTEXT_TOKENS = 12288
     OUTPUT_TOKENS = 900
-    MAX_PROMPT_CHARS = 24000
+    CHARS_PER_TOKEN = 2
+    MAX_PROMPT_CHARS = (CONTEXT_TOKENS - OUTPUT_TOKENS) * CHARS_PER_TOKEN
 
     def __init__(self, base_url: str, model: str, timeout_seconds: float = 60) -> None:
         """Validate configuration and construct a client without performing network I/O."""

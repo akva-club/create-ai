@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterable
 
-from backend.core.common.text import normalize_text
+from backend.core.common.text import normalize_text, word_tokens
 
 NON_ENGLISH = "NON_ENGLISH"
 UNSUPPORTED_CLAIM = "UNSUPPORTED_CLAIM"
@@ -45,7 +45,6 @@ class CopyRules:
         r"do not produce handles|return (?:only )?json",
         re.IGNORECASE,
     )
-    TOKEN = re.compile(r"[#]?\w[\w'’-]*")
 
     def __init__(self, extra_words: Iterable[str] = ()) -> None:
         """Add task-specific prohibited words to the shared ones."""
@@ -78,27 +77,41 @@ class CopyRules:
                 found.add(PLACEHOLDER)
         return [code for code in (NON_ENGLISH, UNSUPPORTED_CLAIM, PLACEHOLDER) if code in found]
 
-    @classmethod
-    def tokens(cls, text: str) -> set[str]:
-        """Return normalized word tokens without leading ``#``."""
-        return {token.lstrip("#") for token in cls.TOKEN.findall(normalize_text(text))}
 
-    @classmethod
-    def copies_caption(cls, hook: str, captions: Iterable[str]) -> bool:
-        """Return True when the hook equals, contains, sits in or mostly overlaps a caption."""
+class SourceCaptions:
+    """Source captions a generated hook must not repeat.
+
+    A hook copies a caption when both normalize to the same text, when the shorter of
+    the two (at least ``MIN_CONTAINED_CHARS``) sits inside the other, or when at least
+    ``MIN_OVERLAP_TOKENS`` hook words share ``OVERLAP`` of the combined vocabulary.
+    """
+
+    MIN_CONTAINED_CHARS = 12
+    MIN_OVERLAP_TOKENS = 4
+    OVERLAP = 0.6
+
+    def __init__(self, captions: Iterable[str]) -> None:
+        """Normalize and tokenize non-blank captions once."""
+        self.sources = [
+            (normalize_text(caption), word_tokens(caption))
+            for caption in captions
+            if normalize_text(caption)
+        ]
+
+    def copied_by(self, hook: str) -> bool:
+        """Return True when the hook repeats any source caption."""
         normalized = normalize_text(hook)
-        hook_tokens = cls.tokens(hook)
-        for caption in captions:
-            source = normalize_text(caption)
-            if not source:
-                continue
+        hook_tokens = word_tokens(hook)
+        for source, source_tokens in self.sources:
             if normalized == source:
                 return True
-            if len(normalized) >= 12 and (normalized in source or source in normalized):
+            shorter, longer = sorted((normalized, source), key=len)
+            if len(shorter) >= self.MIN_CONTAINED_CHARS and shorter in longer:
                 return True
-            caption_tokens = cls.tokens(caption)
-            union = hook_tokens | caption_tokens
-            overlap = len(hook_tokens & caption_tokens) / len(union) if union else 0
-            if len(hook_tokens) >= 4 and overlap >= 0.6:
+            union = hook_tokens | source_tokens
+            if (
+                len(hook_tokens) >= self.MIN_OVERLAP_TOKENS
+                and len(hook_tokens & source_tokens) / len(union) >= self.OVERLAP
+            ):
                 return True
         return False
