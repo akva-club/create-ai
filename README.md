@@ -30,6 +30,7 @@ docker compose stop
 | HTTP health | `GET http://127.0.0.1:8000/api/health/` |
 | GraphQL | `POST http://127.0.0.1:8000/api/graphql/` |
 | Session | `GET/DELETE http://127.0.0.1:8000/api/session/` |
+| Task analysis | `POST http://127.0.0.1:8000/api/intake/` |
 | Audio upload | `POST http://127.0.0.1:8000/api/uploads/` |
 | Project export | `GET http://127.0.0.1:8000/api/projects/<UUID>/export?format=json` |
 | PostgreSQL from host tools | `127.0.0.1:55432` |
@@ -60,6 +61,10 @@ for callback, CSRF, account isolation, and logout behavior.
 
 Local frontend and Qwen setup is documented in [local testing](docs/local-testing.md).
 
+The public home input uses Qwen for task analysis and supported source inspection.
+See [intake behavior and parsing limits](docs/intake.md). It never fabricates source
+fields or creates a project implicitly.
+
 ## Supported API
 
 Queries: `health`, `projects`, `project`, and `projectHistory`.
@@ -89,6 +94,7 @@ in [AGENTS.md](AGENTS.md).
 
 | Module under `backend/core/` | Responsibility |
 | --- | --- |
+| `intake` | Public task analysis, source contracts, and model grounding |
 | `projects` | Project ownership, creation, history, and exports |
 | `briefs` | Structured validation and sequential brief revisions |
 | `creators` | Saved creator membership, shortlist, rates, and budget |

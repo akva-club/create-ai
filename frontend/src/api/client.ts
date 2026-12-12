@@ -1,5 +1,6 @@
 import { DomainError } from './errors'
-import type { BriefInput, BriefRevision, CreateProjectInput, Health, Project, SessionState, UploadReceipt } from './types'
+import { parseIntakeResponse } from '../lib/intake'
+import type { BriefInput, BriefRevision, CreateProjectInput, Health, Project, SessionState, UploadReceipt, IntakeMessage, IntakeResponse } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
 export { DomainError } from './errors'
@@ -33,7 +34,7 @@ export class ApiClient {
   constructor(private readonly baseUrl: string) {}
 
   /** Execute one bounded request without substituting a response after failure. */
-  private async request<T>(path: string, method: string = 'GET', body?: object | FormData, timeoutMs: number = 15000): Promise<T> {
+  private async request<T>(path: string, method: string = 'GET', body?: object | FormData, timeoutMs: number = 15000, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {}
     if (method !== 'GET') {
       const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1]
@@ -44,7 +45,7 @@ export class ApiClient {
     const response = await fetch(this.baseUrl + path, {
       method, credentials: 'same-origin', headers,
       body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     })
     const payload: unknown = await response.json()
     if (!object(payload)) throw new DomainError('INVALID_RESPONSE', 'The API returned an invalid response.')
@@ -81,6 +82,12 @@ export class ApiClient {
 
   /** Read database-backed service health. */
   health(): Promise<Health> { return this.request('/health/') }
+
+  /** Inspect explicit sources and analyze a task through the configured backend model. */
+  async analyzeIntake(messages: IntakeMessage[], signal: AbortSignal): Promise<IntakeResponse> {
+    await this.session()
+    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', { messages }, 90000, signal))
+  }
 
   /** Read the authenticated account's persisted project list. */
   async projects(): Promise<Project[]> {

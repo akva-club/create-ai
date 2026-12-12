@@ -71,7 +71,7 @@ class OllamaClient:
         """
         if timeout_seconds <= 0 or not math.isfinite(timeout_seconds):
             raise DomainError("CONFIGURATION_ERROR", "Invalid generation timeout.")
-        prompt = json.dumps(context)
+        prompt = json.dumps(context, ensure_ascii=False)
         if len(prompt) > self.MAX_PROMPT_CHARS:
             raise DomainError("LLM_UNAVAILABLE", "Generation context exceeds the prompt limit.")
         payload = {

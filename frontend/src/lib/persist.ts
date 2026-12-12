@@ -1,6 +1,8 @@
 
 
 import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from './brief.ts'
+import type { IntakeMessage, IntakeResponse } from '../api/types'
+import { isIntakeResponse } from './intake.ts'
 
 
 export interface SavedRelease {
@@ -34,6 +36,7 @@ export interface Session {
   text: string
   release: SavedRelease | null
   brief: SavedBrief | null
+  intake?: { messages: IntakeMessage[]; result: IntakeResponse }
 }
 
 let account: string | null = null
@@ -45,6 +48,12 @@ const http = (v: unknown) => v === null || (str(v) && /^https?:\/\//i.test(v))
 
 function valid(d: unknown): d is Session {
   if (!obj(d) || !str(d.text)) return false
+  if (d.intake !== undefined && (
+    !obj(d.intake) || !Array.isArray(d.intake.messages) ||
+    d.intake.messages.length < 2 || d.intake.messages.length > 16 || d.intake.messages.length % 2 !== 0 ||
+    !d.intake.messages.every((m, index) => obj(m) && m.role === (index % 2 === 0 ? 'user' : 'assistant') && str(m.content) && m.content.length > 0 && m.content.length <= 2000) ||
+    !isIntakeResponse(d.intake.result)
+  )) return false
   const r = d.release
   const b = d.brief
   if (r !== null && !(obj(r) && str(r.title) && http(r.url) && http(r.cover) && [r.source, r.artistHint].every((x) => x === null || str(x)))) return false

@@ -8,12 +8,13 @@ from http.client import HTTPException
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
 from pydantic import JsonValue
 
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
+from backend.core.integrations.http import RefuseRedirects
 from backend.core.integrations.scrapecreators.errors import (
     PROVIDER_NOT_CONFIGURED,
     QUOTA_EXCEEDED,
@@ -59,14 +60,6 @@ def non_negative_int(value: JsonValue) -> int | None:
     return value
 
 
-class _RefuseRedirects(HTTPRedirectHandler):
-    """Surface redirects as HTTP errors so the key is never sent to another host."""
-
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
-        """Decline every redirect."""
-        return None
-
-
 class ScrapeCreatorsClient:
     """Thread-safe vendor transport: one GET with the given key, no retries, no key state."""
 
@@ -101,7 +94,7 @@ class ScrapeCreatorsClient:
             raise DomainError("CONFIGURATION_ERROR", "Invalid ScrapeCreators configuration.")
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
-        self.opener = build_opener(_RefuseRedirects)
+        self.opener = build_opener(RefuseRedirects)
         self._clock = clock
 
     def send(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:

@@ -85,3 +85,9 @@ reported explicitly.
 
 GET /api/projects/<UUID>/export?format=json|md returns the UTF-8 attachment
 akva-<UUID>.json|md containing project/history/sources. JSON is the default.
+
+## Public task intake
+
+`POST /api/intake/` accepts bounded alternating conversation messages and returns
+model-attributed task analysis with observed source facts. It requires CSRF and
+does not create accounts or projects. See [the intake contract](../docs/intake.md).

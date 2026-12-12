@@ -23,7 +23,10 @@ account menu and never replace the board. An expired session switches to guest d
 until the server confirms the current identity; protected server actions still
 require authentication.
 
-The release board keeps guest drafts separate from account-scoped browser drafts. The guided brief
+The release board keeps guest drafts separate from account-scoped browser drafts.
+The home input sends tasks and supported source URLs to the actual Qwen-backed
+intake endpoint. Responses and observed source fields remain in the current draft.
+Source or model failures are shown explicitly; no model response is simulated. The guided brief
 questionnaire is a deterministic form. Confirmed artist/title, audio upload, project
 creation, and brief saving use actual API requests. A revision is marked saved and
 board navigation is unlocked only after the backend acknowledges persistence.
@@ -38,6 +41,7 @@ Uploaded audio identifiers and project identifiers are retained across retries.
 | `src/lib/brief.ts` | Guided field validation and minor-unit conversion |
 | `src/lib/persist.ts` | Account-scoped browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
+| `src/features/IntakeAnalysis.tsx` | Model replies and provider-observed source fields |
 | `src/features/Brief.tsx` | Guided input and server-acknowledged brief persistence |
 
 Use the root README's live HTTP check for runtime acceptance. Pure parser checks

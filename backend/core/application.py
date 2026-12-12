@@ -12,6 +12,8 @@ from backend.core.creators.discovery import MAX_CANDIDATES, CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import ContentScorer
+from backend.core.intake.services import IntakeService
+from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.ollama import OllamaClient
 from backend.core.integrations.scrapecreators.account import CreditAccount
 from backend.core.integrations.scrapecreators.calls import AccountedCaller
@@ -32,6 +34,18 @@ from backend.core.uploads.services import AudioStorage
 def copy_generator() -> OllamaClient:
     """Share one generation client per process without making a network request."""
     return OllamaClient(settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL)
+
+
+@lru_cache(maxsize=1)
+def source_parser() -> ResponseParser:
+    """Reuse the source response parser across public intake and project snapshots."""
+    return ResponseParser()
+
+
+@lru_cache(maxsize=1)
+def intake_service() -> IntakeService:
+    """Compose public task analysis without requiring unused TikTok credentials."""
+    return IntakeService(copy_generator(), PublicSourceReader(provider_caller, source_parser()))
 
 
 @lru_cache(maxsize=1)
@@ -74,7 +88,7 @@ def provider_gateway() -> ProviderGateway:
     """Build the provider gateway; raise PROVIDER_NOT_CONFIGURED without keys."""
     return ProviderGateway(
         provider_caller(),
-        ResponseParser(),
+        source_parser(),
         SnapshotStore(),
         cache_ttl=timedelta(seconds=settings.CACHE_TTL_SECONDS),
     )

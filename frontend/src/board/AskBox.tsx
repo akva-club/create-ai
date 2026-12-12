@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Pause, Paperclip, Play } from 'lucide-react'
-import { parseMusicLink, readMeta, type Meta, type MusicLink } from '../lib/musicLink'
+import { ArrowRight, Paperclip } from 'lucide-react'
+import { getApiClient } from '../api/client'
+import type { IntakeMessage } from '../api/types'
+import { IntakeAnalysis } from '../features/IntakeAnalysis'
 import Brief from '../features/Brief'
 import { load, save } from '../lib/persist'
 import { EASE_UI, ease3, finished } from './engine'
@@ -29,102 +31,19 @@ function fromFile(f: File): Release | string {
   return { title: f.name.replace(/\.[^.]+$/, ''), url: null, file: f, audioUrl: URL.createObjectURL(f), cover: null, source: null, artistHint: null }
 }
 
-function fromUrl(text: string): Release | string {
-  let u: URL
-  try {
-    u = new URL(text)
-  } catch {
-    return 'Paste an HTTP/HTTPS link or attach a file.'
-  }
-  if (!/^https?:$/.test(u.protocol) || text.length > 2000) return 'The link must be HTTP/HTTPS, up to 2000 characters.'
-  const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '')
-  return { title: last.replace(/\.[^.]+$/, '') || u.hostname, url: text, file: null, audioUrl: null, cover: null, source: null, artistHint: null }
-}
-
-
-interface Fetched {
-  url: string
-  status: 'ready' | 'empty' | 'error'
-  meta: Meta | null
-  note: string
-}
-
-async function fetchMeta(link: MusicLink, url: string, signal: AbortSignal): Promise<Fetched> {
-
-  const r = await fetch(link.meta!.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) })
-  if (!r.ok) return { url, status: 'error', meta: null, note: `${link.name} answered HTTP ${r.status}: the link may be private, removed or region-locked.` }
-  const meta = readMeta(link.meta!.via, await r.json())
-  if (!meta) return { url, status: 'empty', meta: null, note: `${link.name} returned no metadata for this link.` }
-  return { url, status: 'ready', meta, note: `Metadata from ${link.name}.` }
-}
-
-
-function urlOnlyNote(link: MusicLink): string {
-  if (link.source === 'unknown') return 'Not a recognised music source. The link will be stored as is.'
-  if (link.source === 'file') return 'Direct audio file. Tags are not read in the browser; the title comes from the file name.'
-  if (!link.id) return `${link.name} ${link.kind}: the target is only known after a redirect, metadata unavailable.`
-  return `${link.name} does not share metadata with the browser. Showing what the link itself proves.`
-}
-
-
-function LinkPreview({ link, url, fetched }: { link: MusicLink; url: string; fetched: Fetched | null }) {
-  const [listen, setListen] = useState<string | null>(null)
-  const [badCover, setBadCover] = useState<string | null>(null)
-  const loading = !!link.meta && !fetched
-  const meta = fetched?.meta ?? null
-  const cover = meta?.cover && meta.cover !== badCover ? meta.cover : null
-  const playable = link.source === 'file' || !!link.embed
-  const open = listen === url
-  const status = loading ? `Reading ${link.name} metadata…` : fetched ? fetched.note : urlOnlyNote(link)
-
-  return (
-    <section className={`link-card${loading ? ' loading' : ''}`} aria-label="Track preview" aria-busy={loading}>
-      <div className="cover" aria-hidden>
-        {cover ? <img src={cover} alt="" referrerPolicy="no-referrer" onError={() => setBadCover(cover)} /> : <span className="disc" />}
-      </div>
-      <div className="link-body">
-        <div className="link-tags">
-          <span className={`badge ${link.source === 'unknown' ? 'badge-muted' : 'badge-accent'}`}>{link.name}</span>
-          <span className="badge badge-muted">{link.kind}</span>
-          {link.id && link.source !== 'file' && <span className="label link-id">ID {link.id}</span>}
-        </div>
-        <h2>{meta?.title ?? (loading ? 'Reading…' : link.source === 'file' ? link.id!.replace(/\.[^.]+$/, '') : 'Title unavailable')}</h2>
-        <p className="muted">{meta?.artist ?? (loading ? '\u00a0' : meta ? `Artist not provided by ${link.name}` : 'Artist unavailable')}</p>
-      </div>
-      {playable && (
-        <button type="button" className="btn-ghost link-listen" aria-pressed={open} onClick={() => setListen(open ? null : url)}>
-          {open ? <Pause size={14} /> : <Play size={14} />}
-          {open ? 'Hide' : 'Listen'}
-        </button>
-      )}
-      <p className="label link-status" role="status" aria-live="polite">
-        {status}
-      </p>
-      {open &&
-        (link.embed ? (
-          <iframe
-            src={link.embed.src}
-            height={link.embed.height}
-            title={`${link.name} player`}
-            allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
-          />
-        ) : (
-          <audio controls autoPlay src={url} />
-        ))}
-    </section>
-  )
-}
-
-
 export function AskBox({ release, onCreate, onBriefDone }: { release: Release | null; onCreate(r: Release): void; onBriefDone(): void }) {
+  const [api] = useState(getApiClient)
   const [text, setText] = useState(() => load().text)
+  const [conversation, setConversation] = useState(() => load().intake ?? null)
+  const [pending, setPending] = useState(false)
+  const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
 
   const [reattached, setReattached] = useState<string | null>(null)
   const [reattachedFile, setReattachedFile] = useState<File | null>(null)
-  useEffect(() => save({ text }), [text])
+  useEffect(() => save({ text, intake: conversation ?? undefined }), [text, conversation])
+  useEffect(() => () => { request.current?.abort(); request.current = null }, [])
   const [badCover, setBadCover] = useState<string | null>(null)
   const intake = useRef<HTMLFormElement>(null)
   const box = useRef<HTMLElement>(null)
@@ -132,27 +51,6 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   const from = useRef<{ s: number; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
 
   const ghost = useRef<HTMLElement | null>(null)
-  const [fetched, setFetched] = useState<Fetched | null>(null)
-  const url = text.trim()
-  const link = release ? null : parseMusicLink(url)
-
-
-  useEffect(() => {
-    if (!link?.meta) return
-    const ctrl = new AbortController()
-    const t = setTimeout(() => {
-      fetchMeta(link, url, ctrl.signal)
-        .then((f) => !ctrl.signal.aborted && setFetched(f))
-        .catch(() => !ctrl.signal.aborted && setFetched({ url, status: 'error', meta: null, note: `Could not reach ${link.name}. Showing what the link itself proves.` }))
-    }, 400)
-    return () => {
-      clearTimeout(t)
-      ctrl.abort()
-    }
-
-  }, [url, release])
-  const current = fetched?.url === url ? fetched : null
-
   const take = (r: Release | string) => {
     if (typeof r === 'string') return setError(r)
     setError('')
@@ -262,15 +160,37 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     }
   }, [release])
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const t = text.trim()
-    if (!t) return
-    const r = fromUrl(t)
+  /** Analyze one task through the backend and commit only a completed model response. */
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault()
+    const message = text.trim()
+    if (!message || request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    const messages: IntakeMessage[] = [...(conversation?.messages ?? []), { role: 'user', content: message }]
+    setPending(true)
+    setError('')
+    try {
+      const result = await api.analyzeIntake(messages, controller.signal)
+      if (controller.signal.aborted) return
+      setConversation({ messages: [...messages, { role: 'assistant', content: result.reply }], result })
+      setText('')
+    } catch (failure: unknown) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Task analysis failed.')
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setPending(false)
+      }
+    }
+  }
 
-    const meta = current?.meta
-    if (typeof r !== 'string' && meta) Object.assign(r, { title: meta.title ?? r.title, cover: meta.cover, source: link?.name ?? null, artistHint: meta.artist })
-    take(r)
+  /** Continue with provider-observed track fields, leaving artist confirmation to the brief. */
+  function useTrack(): void {
+    const source = conversation?.result.source
+    if (!source || source.kind !== 'track' || !source.title || pending) return
+    take({ title: source.title, url: source.url, file: null, audioUrl: null,
+      cover: source.coverUrl, source: source.provider, artistHint: source.artist })
   }
   const reattach = (f: File) => {
     const r = fromFile(f)
@@ -315,20 +235,26 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   }
 
   return (
-    <form className="ask intake" onSubmit={submit} ref={intake}>
+    <form className={`ask intake${conversation || pending ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
       <h1 className="greet">Hi! What are we releasing?</h1>
 
+      {(conversation || pending) && <>
+        <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? text : null} />
+        <div className="intake-tools">
+          <button type="button" className="btn-ghost" disabled={pending} onClick={() => { setConversation(null); setError('') }}>New task</button>
+          {conversation?.result.source?.kind === 'track' && <button type="button" className="btn-primary" disabled={pending} onClick={useTrack}>Use this track</button>}
+        </div>
+      </>}
       <div className="ask-row">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a track link or attach WAV/MP3" aria-label="Track link" aria-invalid={!!error} autoFocus />
-        <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />
-        <button type="button" className="btn-ghost square" aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe your task or paste a track / TikTok profile link" aria-label="Release task" maxLength={2000} disabled={pending} aria-invalid={!!error} autoFocus />
+        <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden disabled={pending} onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />
+        <button type="button" className="btn-ghost square" disabled={pending} aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} />
         </button>
-        <button type="submit" className="btn-primary square" aria-label="Add track">
+        <button type="submit" className="btn-primary square" disabled={pending || !text.trim()} aria-label="Analyze task">
           <ArrowRight size={18} />
         </button>
       </div>
-      {link && <LinkPreview link={link} url={url} fetched={current} />}
       <p className="err" role="alert" aria-live="polite">
         {error}
       </p>

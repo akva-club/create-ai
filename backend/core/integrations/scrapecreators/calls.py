@@ -34,7 +34,7 @@ class AccountedCaller:
         self.keys = keys
 
     def call(
-        self, request: ProviderRequest, *, project: Project, operation_id: UUID
+        self, request: ProviderRequest, *, project: Project | None, operation_id: UUID
     ) -> ProviderResponse:
         """Pay with the first key able to and retry on the next key after a key refusal."""
         while True:

@@ -1,6 +1,7 @@
 """Cookie-aware HTTP transport for checks against an actual application server."""
 
 import json
+import math
 from dataclasses import dataclass
 from email.message import Message
 from http.cookiejar import CookieJar
@@ -24,9 +25,14 @@ class HttpClient:
 
     MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
-    def __init__(self, base_url: str, *, cookies: CookieJar | None = None) -> None:
+    def __init__(
+        self, base_url: str, *, cookies: CookieJar | None = None, timeout_seconds: float = 10
+    ) -> None:
         """Configure the target server without opening a connection."""
         self.base_url = base_url.rstrip("/")
+        if timeout_seconds <= 0 or not math.isfinite(timeout_seconds):
+            raise ValueError("HTTP timeout must be a positive finite duration.")
+        self.timeout_seconds = timeout_seconds
         self.cookies = cookies if cookies is not None else CookieJar()
         self.opener = build_opener(HTTPCookieProcessor(self.cookies))
 
@@ -55,7 +61,7 @@ class HttpClient:
             headers=request_headers,
         )
         try:
-            response = self.opener.open(request, timeout=10)
+            response = self.opener.open(request, timeout=self.timeout_seconds)
         except HTTPError as error:
             response = error
         with response:

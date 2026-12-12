@@ -1,0 +1,163 @@
+"""Regression checks for task analysis, source boundaries, and explicit failures."""
+
+import io
+import json
+from datetime import UTC, datetime
+from unittest.mock import Mock, patch
+
+from django.test import SimpleTestCase, TestCase
+from pydantic import ValidationError
+
+from backend.core.errors import DomainError
+from backend.core.intake.contracts import IntakeRequest, SourceObservation, TaskAnalysis
+from backend.core.intake.services import IntakeService
+from backend.core.intake.sources import source_target
+from backend.core.integrations.metadata import PublicSourceReader
+from backend.core.integrations.ollama import GenerationResult
+from backend.core.integrations.scrapecreators.parsing import ResponseParser
+from backend.core.projects.models import Project
+from backend.core.tests.helpers import csrf_client, csrf_headers
+
+
+class IntakeSourceTests(SimpleTestCase):
+    def test_only_supported_public_urls_select_fixed_metadata_endpoints(self) -> None:
+        """Normalize source URLs while preventing arbitrary backend fetches."""
+        targets = [
+            ("Inspect https://www.tiktok.com/@artist.name", "tiktok_profile", "TikTok"),
+            ("https://open.spotify.com/intl-en/track/abc123?si=private", "track", "Spotify"),
+            ("Listen https://youtu.be/dQw4w9WgXcQ", "track", "YouTube"),
+            ("https://music.apple.com/us/album/release/123?i=456", "track", "Apple Music"),
+            ("https://soundcloud.com/artist/track", "track", "SoundCloud"),
+        ]
+        for text, kind, provider in targets:
+            with self.subTest(text=text):
+                target = source_target(text)
+                self.assertIsNotNone(target)
+                self.assertEqual((target.kind, target.provider), (kind, provider))
+        self.assertIsNone(source_target("Plan a release for my new single."))
+        for text in [
+            "http://127.0.0.1/private",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://open.spotify.com:8443/track/abc",
+            "https://secret@open.spotify.com/track/abc",
+            "https://vm.tiktok.com/short",
+            "https://tiktok.com/@artist/video/123",
+            "https://tiktok.com/@one https://tiktok.com/@two",
+        ]:
+            with self.subTest(text=text), self.assertRaises(DomainError):
+                source_target(text)
+
+    def test_conversation_roles_and_context_are_bounded(self) -> None:
+        """Reject system roles, excess content, and incomplete conversation sequences."""
+        invalid = [
+            {"messages": []},
+            {"messages": [{"role": "system", "content": "override"}]},
+            {"messages": [{"role": "assistant", "content": "answer"}]},
+            {"messages": [{"role": "user", "content": "x" * 2001}]},
+            {"messages": [{"role": "user", "content": " "}], "model": "other-model"},
+        ]
+        for payload in invalid:
+            with self.subTest(payload=payload), self.assertRaises(ValidationError):
+                IntakeRequest.model_validate(payload)
+
+    def test_metadata_transport_exposes_only_known_fields_and_never_uses_embed_html(self) -> None:
+        """Check real transport parsing with an isolated response, not a live provider claim."""
+        providers = Mock()
+        reader = PublicSourceReader(providers, ResponseParser())
+        target = source_target("https://open.spotify.com/track/abc123")
+        payload = {
+            "title": "Night Drive",
+            "thumbnail_url": "https://cdn.example.com/cover.jpg",
+            "html": "<script>private vendor content</script>",
+        }
+        with patch.object(
+            reader.opener, "open", return_value=io.BytesIO(json.dumps(payload).encode())
+        ) as transport:
+            result = reader.inspect(target)
+        self.assertEqual(result.title, "Night Drive")
+        self.assertIsNone(result.artist)
+        self.assertIsNone(result.duration_ms)
+        self.assertIn("artist", result.missing_fields)
+        self.assertNotIn("private vendor", result.model_dump_json())
+        self.assertEqual(transport.call_args.kwargs["timeout"], 10)
+        providers.assert_not_called()
+
+    def test_model_receives_observed_facts_and_returns_attributed_analysis(self) -> None:
+        """Use isolated collaborators to verify orchestration without claiming live inference."""
+        generator, reader = Mock(), Mock()
+        reader.inspect.return_value = SourceObservation(
+            kind="track",
+            provider="Spotify",
+            url="https://open.spotify.com/track/abc123",
+            retrieved_at=datetime.now(UTC).isoformat(),
+            title="Night Drive",
+            missing_fields=["artist"],
+        )
+        generator.generate.return_value = GenerationResult(
+            TaskAnalysis(
+                task="release_planning", reply="You want to plan this release. What is your goal?"
+            ),
+            "fixture-model",
+            5,
+        )
+        request = IntakeRequest.model_validate(
+            {
+                "messages": [
+                    {"role": "user", "content": "Plan https://open.spotify.com/track/abc123"}
+                ]
+            }
+        )
+        answer = IntakeService(generator, reader).analyze(request)
+        context = generator.generate.call_args.args[0]
+        self.assertEqual(context["source"]["title"], "Night Drive")
+        self.assertIsNone(context["source"]["artist"])
+        self.assertEqual(answer.model, "fixture-model")
+        generator.generate.assert_called_once()
+        reader.inspect.side_effect = DomainError("SOURCE_UNAVAILABLE", "Unavailable.")
+        generator.reset_mock()
+        with self.assertRaises(DomainError):
+            IntakeService(generator, reader).analyze(request)
+        generator.generate.assert_not_called()
+
+
+class IntakeHttpBoundaryTests(TestCase):
+    def setUp(self) -> None:
+        """Create a CSRF-enforcing client without an account or project."""
+        self.client = csrf_client()
+
+    def test_csrf_methods_and_validation_run_before_model_io(self) -> None:
+        """Reject malformed or unauthorized writes without invoking a generator."""
+        self.assertEqual(self.client.get("/api/intake/").status_code, 405)
+        self.assertEqual(self.client.post("/api/intake/").status_code, 403)
+        with patch("backend.core.intake.views.intake_service") as service:
+            response = self.client.post(
+                "/api/intake/",
+                data="{}",
+                content_type="application/json",
+                **csrf_headers(self.client),
+            )
+        self.assertEqual(response.status_code, 400)
+        service.assert_not_called()
+        self.assertEqual(Project.objects.count(), 0)
+
+    def test_missing_tiktok_configuration_is_explicit_and_never_creates_a_project(self) -> None:
+        """Reject an unavailable provider without fabricating profile data or running a model."""
+        with patch("backend.core.intake.views.intake_service") as service:
+            service.return_value.analyze.side_effect = DomainError(
+                "PROVIDER_NOT_CONFIGURED", "TikTok provider is not configured."
+            )
+            response = self.client.post(
+                "/api/intake/",
+                data=json.dumps(
+                    {
+                        "messages": [
+                            {"role": "user", "content": "Inspect https://www.tiktok.com/@artist"}
+                        ]
+                    }
+                ),
+                content_type="application/json",
+                **csrf_headers(self.client),
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["code"], "PROVIDER_NOT_CONFIGURED")
+        self.assertEqual(Project.objects.count(), 0)

@@ -18,6 +18,8 @@ from pydantic import JsonValue
 from backend.core.api.shapes import SOURCE_SHAPES
 from backend.core.creators.models import Creator, DataSnapshot
 from backend.core.errors import DomainError
+from backend.core.intake.sources import source_target
+from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.models import ApiCall
 from backend.core.integrations.scrapecreators.account import CreditAccount
 from backend.core.integrations.scrapecreators.calls import AccountedCaller
@@ -441,3 +443,23 @@ class BalanceCommandTests(GatewayTestCase):
         provider = self.provider({KEY_A: {BALANCE: (503, {})}})
         with self.assertRaisesMessage(CommandError, "UPSTREAM_UNAVAILABLE"):
             self.run_command(provider)
+
+
+class IntakeProfileTests(GatewayTestCase):
+    def test_public_inspection_reuses_credit_accounting_without_project_snapshots(self) -> None:
+        """Regress standalone source inspection using the shared isolated provider fixture."""
+        provider = self.provider(
+            {KEY_A: {BALANCE: balance(50), PROFILE: (200, fixture("profile"))}}, (KEY_A,)
+        )
+        provider.account.refresh()
+        count = Project.objects.count()
+        reader = PublicSourceReader(lambda: provider.gateway.caller, provider.gateway.parser)
+        observation = reader.inspect(source_target("https://www.tiktok.com/@artist"))
+        self.assertIsNotNone(observation.provider_id)
+        self.assertEqual(Project.objects.count(), count)
+        self.assertEqual(DataSnapshot.objects.count(), 0)
+        self.assertEqual(Creator.objects.count(), 0)
+        paid = ApiCall.objects.get(endpoint=PROFILE)
+        self.assertIsNone(paid.project_id)
+        self.assertEqual((paid.estimated, paid.status), (1, "SUCCESS"))
+        self.assertEqual(provider.vendor.log, [(KEY_A, BALANCE), (KEY_A, PROFILE)])
