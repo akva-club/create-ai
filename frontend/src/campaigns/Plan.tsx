@@ -59,20 +59,22 @@ function PlanCalendar({ items, days }: { items: CalendarDay[]; days: number }) {
             <li key={date} className={`pl-cal-cell${it ? '' : ' is-free'}${date === today ? ' is-today' : ''}`}>
               <div className="pl-cal-head">
                 <span className="pl-cal-wd">{weekdayName(d)}</span>
-                <span className="pl-meta">
-                  {it?.scriptId && (
-                    <button type="button" className="pl-script-link" aria-label={`Go to script ${it.scriptId}`} onClick={() => scrollToScript(it.scriptId!)}>
-                      <Badge>{it.scriptId}</Badge>
-                    </button>
-                  )}
-                  <span className="pl-date">Day {i + 1}</span>
-                </span>
+                <span className="pl-date">Day {i + 1}</span>
               </div>
-              <span className="pl-cal-num">{d.getUTCDate()}</span>
+              <div className="pl-cal-head">
+                <span className="pl-cal-num">{d.getUTCDate()}</span>
+                {it?.scriptId && (
+                  <button type="button" className="pl-script-link" aria-label={`Go to script ${it.scriptId}`} onClick={() => scrollToScript(it.scriptId!)}>
+                    <Badge>{it.scriptId}</Badge>
+                  </button>
+                )}
+              </div>
               {it ? (
                 <>
                   <p className="pl-cal-task">{it.task}</p>
-                  <span className="pl-who">{it.handle}</span>
+                  <span className="pl-who" title={it.handle}>
+                    {it.handle}
+                  </span>
                 </>
               ) : (
                 <p className="pl-cal-task muted">No post planned.</p>
