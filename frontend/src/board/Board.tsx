@@ -147,8 +147,9 @@ export default function Board() {
   // Taken once per mount: StrictMode's rehearsal cleanup records this block before the effect runs again.
   // The block's own geometry is known only once the stage is: while the project loads the chat is in the wide brief layout,
   // which the board layout replaces if it has a brief. Until then the block stays at the previous chat's place, then slides.
+  // A brief already known (the saved conversation) fixes the stage: the project load must not hold the block under the board camera.
   const loading = !!release?.projectId && !project.project && !project.error
-  const settled = !loading && (!hasBrief || ready)
+  const settled = hasBrief ? ready : !loading
   const previous = useRef<{ ask: DOMRect | null; row: RowPlace | null } | null>(null)
   const pending = useRef<DOMRect | null>(null)
   const hold = useRef<Animation | null>(null)
