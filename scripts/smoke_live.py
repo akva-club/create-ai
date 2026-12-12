@@ -1,17 +1,23 @@
-"""Run the paid end-to-end smoke test of a running application over real HTTP.
+"""Run the paid end-to-end smoke test of every API operation over real HTTP.
 
-The smoke creates one project for the signed-in account, spends provider credits
-and runs model inference. It refuses to start without both confirmation flags.
+The smoke checks that anonymous requests are denied, then creates two projects and
+one audio upload for the signed-in account, spends provider credits, runs model
+inference and signs the session out. It refuses to start without both confirmation
+flags.
 """
 
 import argparse
+import io
 import json
+import struct
 import sys
+import wave
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from http.cookiejar import MozillaCookieJar
 from time import monotonic
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue
 
@@ -25,6 +31,84 @@ REFRESH_CREDITS = 2
 RESEARCH_CREDITS_PER_QUERY = 1
 HTTP_TIMEOUT_SECONDS = 150.0
 SEARCH_STATUSES = {"LIVE", "CACHED", "MIXED", "PARTIAL"}
+UNKNOWN_ID = "00000000-0000-4000-8000-000000000000"
+TONE_SAMPLE_RATE = 8000
+DENIED_OPERATIONS: tuple[tuple[str, str, JsonObject], ...] = (
+    ("projects", "{ projects { id } }", {}),
+    ("project", "query($p: ID!) { project(id: $p) { id } }", {"p": UNKNOWN_ID}),
+    ("projectHistory", "query($p: ID!) { projectHistory(projectId: $p) }", {"p": UNKNOWN_ID}),
+    (
+        "ideaResearchPlan",
+        "query($p: ID!) { ideaResearchPlan(projectId: $p, queries: [], days: 7)"
+        " { estimatedCredits } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "createProject",
+        'mutation { createProject(input: {title: "Denied", artist: "Denied", tags: []}) { id } }',
+        {},
+    ),
+    (
+        "saveBrief",
+        'mutation($p: ID!) { saveBrief(projectId: $p, input: {freeText: "Denied",'
+        ' genre: "pop", keywords: [], languages: ["en"], targetCountries: ["GB"],'
+        ' targetRegion: "Europe", budgetMinor: 1, reserveBps: 0,'
+        ' startDate: "2030-01-01"}) { version } }',
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "searchCreators",
+        'mutation($p: ID!) { searchCreators(projectId: $p, query: "denied") { id } }',
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "setShortlist",
+        "mutation($p: ID!) { setShortlist(projectId: $p, creatorIds: []) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "setCreatorRate",
+        "mutation($p: ID!) { setCreatorRate(projectId: $p, creatorId: $p, rateMinor: 1) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "verifyAudience",
+        "mutation($p: ID!) { verifyAudience(projectId: $p, creatorId: $p, refresh: false)"
+        " { verification } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "refreshCreatorMetrics",
+        "mutation($p: ID!) { refreshCreatorMetrics(projectId: $p, searchRunId: $p,"
+        " creatorId: $p) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "generateCampaign",
+        "mutation($p: ID!) { generateCampaign(projectId: $p, searchRunId: $p) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "saveOutreachDraft",
+        "mutation($p: ID!) { saveOutreachDraft(projectId: $p, creatorId: $p,"
+        ' body: "Denied") { id } }',
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "runIdeaResearch",
+        "mutation($p: ID!) { runIdeaResearch(projectId: $p, queries: [], days: 7) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+    (
+        "regroupIdeaResearch",
+        "mutation($p: ID!) { regroupIdeaResearch(projectId: $p, researchRunId: $p) { id } }",
+        {"p": UNKNOWN_ID},
+    ),
+)
+DENIED_PATHS = (
+    f"/api/uploads/{UNKNOWN_ID}/audio/",
+    f"/api/projects/{UNKNOWN_ID}/export?format=json",
+)
 
 
 class SmokeFailure(Exception):
@@ -36,6 +120,7 @@ class SmokeSettings:
     """Inputs of one smoke run."""
 
     source_url: str
+    intake_url: str
     search_query: str
     research_queries: list[str]
     days: int
@@ -58,6 +143,8 @@ class SmokeState:
     """Identifiers produced by earlier steps and consumed by later ones."""
 
     project_id: str = ""
+    upload_id: str = ""
+    upload_project_id: str = ""
     search_run_id: str = ""
     creator_ids: list[str] = field(default_factory=list)
     research_run_id: str = ""
@@ -83,6 +170,17 @@ class GraphQLClient:
             raise SmokeFailure(f"{field_name}: the response has no data.")
         return data[field_name]
 
+    def error_code(self, query: str, variables: JsonObject) -> str:
+        """Return the first GraphQL error code, or an empty string when none was returned."""
+        result = self.client.request(
+            "/api/graphql/", method="POST", payload={"query": query, "variables": variables}
+        )
+        errors = result.body.get("errors")
+        if not isinstance(errors, list) or not errors:
+            return ""
+        extensions = record(errors[0], "error").get("extensions")
+        return str(extensions.get("code", "")) if isinstance(extensions, dict) else ""
+
 
 def record(value: JsonValue, name: str) -> JsonObject:
     """Return a JSON object or raise SmokeFailure naming the step."""
@@ -97,12 +195,27 @@ def require(condition: bool, message: str) -> None:
         raise SmokeFailure(message)
 
 
+def tone_wav() -> bytes:
+    """Return a one-second mono 16-bit square-wave WAV file."""
+    frames = b"".join(
+        struct.pack("<h", 8000 if (index // 20) % 2 else -8000) for index in range(TONE_SAMPLE_RATE)
+    )
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(TONE_SAMPLE_RATE)
+        writer.writeframes(frames)
+    return buffer.getvalue()
+
+
 class LiveSmoke:
     """Walk one project through every backend operation in product order."""
 
-    def __init__(self, client: HttpClient, settings: SmokeSettings) -> None:
-        """Bind the authenticated client and the run inputs."""
+    def __init__(self, client: HttpClient, anonymous: HttpClient, settings: SmokeSettings) -> None:
+        """Bind the authenticated client, a cookie-less client and the run inputs."""
         self.client = client
+        self.anonymous = anonymous
         self.graphql = GraphQLClient(client)
         self.settings = settings
         self.state = SmokeState()
@@ -111,7 +224,13 @@ class LiveSmoke:
     def steps(self) -> list[tuple[str, Callable[[], tuple[int, str]]]]:
         """Return the steps in product order."""
         return [
+            ("health", self.health),
+            ("anonymousAccess", self.anonymous_access),
             ("session", self.session),
+            ("intake", self.intake),
+            ("uploadAudio", self.upload_audio),
+            ("uploadAudioFile", self.upload_audio_file),
+            ("createProject from upload", self.create_upload_project),
             ("createProject", self.create_project),
             ("saveBrief", self.save_brief),
             ("searchCreators", self.search),
@@ -126,6 +245,9 @@ class LiveSmoke:
             ("regroupIdeaResearch", self.regroup),
             ("project", self.project),
             ("export", self.export),
+            ("projects", self.projects),
+            ("projectHistory", self.project_history),
+            ("logout", self.logout),
         ]
 
     def run(self) -> bool:
@@ -141,11 +263,110 @@ class LiveSmoke:
             print(f"PASS {name}: {detail} ({credits} credits)", flush=True)
         return True
 
+    def health(self) -> tuple[int, str]:
+        """Require the REST and GraphQL health checks to report a connected database."""
+        rest = self.anonymous.request("/api/health/")
+        require(rest.status == 200 and rest.body.get("status") == "OK", "REST health failed.")
+        graphql = GraphQLClient(self.anonymous).execute("health", "{ health }", {})
+        require(graphql == "OK", f"GraphQL health returned {graphql}.")
+        return 0, "REST and GraphQL OK"
+
+    def anonymous_access(self) -> tuple[int, str]:
+        """Require every private operation to deny a request without a session."""
+        graphql = GraphQLClient(self.anonymous)
+        for name, query, variables in DENIED_OPERATIONS:
+            code = graphql.error_code(query, variables)
+            require(code == "AUTH_REQUIRED", f"anonymous {name}: returned {code or 'data'}.")
+        upload = self.anonymous.upload(
+            "/api/uploads/",
+            field="file",
+            filename="denied.wav",
+            content=tone_wav(),
+            content_type="audio/wav",
+        )
+        require(upload.status == 401, f"anonymous upload: HTTP {upload.status}.")
+        for path in DENIED_PATHS:
+            denied = self.anonymous.download(path)
+            require(denied.status == 401, f"anonymous {path}: HTTP {denied.status}.")
+        session = self.anonymous.request("/api/session/")
+        providers = record(session.body.get("providers"), "providers")
+        unconfigured = [name for name, ready in providers.items() if ready is False]
+        for provider in unconfigured:
+            login = self.anonymous.request(f"/api/session/{provider}/", method="POST")
+            require(
+                login.status == 503 and login.body.get("code") == "AUTH_NOT_CONFIGURED",
+                f"{provider} login: HTTP {login.status} {login.body.get('code')}.",
+            )
+        total = len(DENIED_OPERATIONS) + 1 + len(DENIED_PATHS)
+        return 0, f"{total} operations denied, {len(unconfigured)} unconfigured logins refused"
+
     def session(self) -> tuple[int, str]:
         """Require an authenticated session and a CSRF cookie."""
         session = self.client.request("/api/session/")
         require(session.body.get("authenticated") is True, "The session is not authenticated.")
         return 0, "authenticated"
+
+    def intake(self) -> tuple[int, str]:
+        """Analyze a public track link and require its observed source and a model reply."""
+        result = self.client.request(
+            "/api/intake/",
+            method="POST",
+            payload={
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"Plan a TikTok release for {self.settings.intake_url}",
+                    }
+                ]
+            },
+        )
+        require(result.status == 200, f"intake: HTTP {result.status} {result.body.get('code')}.")
+        source = record(result.body.get("source"), "source")
+        require(source.get("kind") == "track", f"intake: source kind {source.get('kind')}.")
+        require(bool(result.body.get("reply")), "intake: the reply is empty.")
+        return 0, f"{result.body['task']}, {source['provider']}, {result.body['model']}"
+
+    def upload_audio(self) -> tuple[int, str]:
+        """Upload a generated WAV file and keep its identifier."""
+        result = self.client.upload(
+            "/api/uploads/",
+            field="file",
+            filename="smoke-tone.wav",
+            content=tone_wav(),
+            content_type="audio/wav",
+        )
+        require(result.status == 200, f"uploadAudio: HTTP {result.status} {result.body}.")
+        self.state.upload_id = str(result.body["uploadId"])
+        return 0, f"upload {self.state.upload_id}, {result.body['duration']} seconds"
+
+    def upload_audio_file(self) -> tuple[int, str]:
+        """Download the uploaded audio and require the exact bytes back."""
+        audio = self.client.download(f"/api/uploads/{self.state.upload_id}/audio/")
+        require(audio.status == 200, f"uploadAudioFile: HTTP {audio.status}.")
+        require(audio.content == tone_wav(), "uploadAudioFile: the bytes differ from the upload.")
+        return 0, f"{len(audio.content)} bytes, {audio.headers.get('Content-Type')}"
+
+    def create_upload_project(self) -> tuple[int, str]:
+        """Create a project from the uploaded audio."""
+        project = record(
+            self.graphql.execute(
+                "createProject",
+                "mutation($i: CreateProjectInput!) { createProject(input: $i)"
+                " { id uploadId filename } }",
+                {
+                    "i": {
+                        "title": "Live smoke upload",
+                        "artist": "Smoke Artist",
+                        "tags": ["smoke"],
+                        "uploadId": self.state.upload_id,
+                    }
+                },
+            ),
+            "createProject",
+        )
+        require(project["uploadId"] == self.state.upload_id, "createProject: upload differs.")
+        self.state.upload_project_id = str(project["id"])
+        return 0, f"project {self.state.upload_project_id}"
 
     def create_project(self) -> tuple[int, str]:
         """Create the smoke project from the track URL."""
@@ -420,6 +641,43 @@ class LiveSmoke:
         require(markdown.status == 200 and bool(markdown.content), "export md failed.")
         return 0, f"json and md ({len(markdown.content)} bytes)"
 
+    def projects(self) -> tuple[int, str]:
+        """Require both smoke projects in the account's project list."""
+        listed = self.graphql.execute("projects", "{ projects { id } }", {})
+        ids = (
+            {str(record(item, "project")["id"]) for item in listed}
+            if isinstance(listed, list)
+            else set()
+        )
+        expected = {self.state.project_id, self.state.upload_project_id}
+        require(expected <= ids, "projects: a smoke project is missing.")
+        return 0, f"{len(ids)} projects"
+
+    def project_history(self) -> tuple[int, str]:
+        """Read the saved history and require each recorded collection."""
+        history = record(
+            self.graphql.execute(
+                "projectHistory",
+                "query($p: ID!) { projectHistory(projectId: $p) }",
+                {"p": self.state.project_id},
+            ),
+            "projectHistory",
+        )
+        counts = {
+            key: len(value) if isinstance(value, list) else 0 for key, value in history.items()
+        }
+        for key in ("briefs", "searches", "campaigns", "drafts", "audiences", "ideaResearchRuns"):
+            require(counts.get(key, 0) >= 1, f"projectHistory: {key} is empty.")
+        return 0, ", ".join(f"{key} {count}" for key, count in counts.items())
+
+    def logout(self) -> tuple[int, str]:
+        """End the session and require that private operations are denied afterwards."""
+        session = self.client.request("/api/session/", method="DELETE")
+        require(session.body.get("authenticated") is False, "logout: still authenticated.")
+        code = self.graphql.error_code("{ projects { id } }", {})
+        require(code == "AUTH_REQUIRED", f"logout: projects returned {code or 'data'}.")
+        return 0, "signed out, projects denied"
+
 
 def main() -> None:
     """Parse arguments, refuse without confirmations, run the smoke, print a summary."""
@@ -427,6 +685,7 @@ def main() -> None:
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--cookie-file", required=True, help="Netscape cookie file of a session")
     parser.add_argument("--source-url", required=True, help="Public track URL of the project")
+    parser.add_argument("--intake-url", required=True, help="Public track URL for intake")
     parser.add_argument("--search-query", required=True)
     parser.add_argument("--research-query", action="append", required=True, dest="research")
     parser.add_argument("--keyword", action="append", required=True, dest="keywords")
@@ -446,24 +705,29 @@ def main() -> None:
             f"Refusing to run: the smoke spends up to {bound} provider credits and calls the "
             "model. Pass --confirm-spend and --confirm-inference."
         )
+    if "tiktok" in (urlsplit(args.intake_url).hostname or ""):
+        raise SystemExit("Use a track URL for intake: a TikTok profile spends provider credits.")
     cookies = MozillaCookieJar(args.cookie_file)
     cookies.load(ignore_discard=True)
     client = HttpClient(args.base_url, cookies=cookies, timeout_seconds=HTTP_TIMEOUT_SECONDS)
+    anonymous = HttpClient(args.base_url, timeout_seconds=HTTP_TIMEOUT_SECONDS)
     settings = SmokeSettings(
         source_url=args.source_url,
+        intake_url=args.intake_url,
         search_query=args.search_query,
         research_queries=list(args.research),
         days=args.days,
         keywords=list(args.keywords),
         genre=args.genre,
     )
-    smoke = LiveSmoke(client, settings)
+    smoke = LiveSmoke(client, anonymous, settings)
     passed = smoke.run()
     total = sum(step.credits for step in smoke.results)
     print(f"Steps passed: {len(smoke.results)} of {len(smoke.steps())}.")
     print(f"Credits charged: {total} of at most {bound}.")
-    if smoke.state.project_id:
-        print(f"Smoke project: {smoke.state.project_id}")
+    for project_id in (smoke.state.project_id, smoke.state.upload_project_id):
+        if project_id:
+            print(f"Smoke project: {project_id}")
     if not passed:
         raise SystemExit(1)
 

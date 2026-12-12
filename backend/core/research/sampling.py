@@ -196,7 +196,9 @@ class ResearchSample:
     ) -> JsonObject:
         """Return track, brief and redacted descriptions; no handles, URLs, IDs or counters."""
         keywords = brief.get("keywords")
+        # Rules lead the context: after a long description list the model echoes templates.
         return {
+            "rules": MODEL_RULES,
             "track": {"title": track.get("title", ""), "artist": track.get("artist", "")},
             "brief": {
                 "genre": brief.get("genre", ""),
@@ -210,7 +212,6 @@ class ResearchSample:
                 }
                 for video in self.visible
             ],
-            "rules": MODEL_RULES,
         }
 
     def materialize(self, ideas: Sequence[ResearchIdeaCopy]) -> list[JsonObject]:

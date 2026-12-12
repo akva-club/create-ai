@@ -38,10 +38,19 @@ class CopyRulesTests(SimpleTestCase):
         """The model is told every word, stem and symbol validation rejects."""
         rules = CopyRules(extra_words=("audience",))
         instruction = rules.instruction()
-        for term in [*rules.words, *CopyRules.STEMS, *CopyRules.SYMBOLS]:
+        terms = [*rules.words, *CopyRules.STEMS, *CopyRules.SYMBOLS, *CopyRules.PLACEHOLDER_WORDS]
+        for term in terms:
             with self.subTest(term=term):
                 self.assertIn(term, instruction)
         self.assertEqual(rules.violations([instruction]), [UNSUPPORTED_CLAIM, PLACEHOLDER])
+
+    def test_placeholder_words_are_rejected(self) -> None:
+        """Every placeholder word the instruction names is rejected in any case."""
+        rules = CopyRules()
+        for word in CopyRules.PLACEHOLDER_WORDS:
+            with self.subTest(word=word):
+                self.assertEqual(rules.violations([f"Add a {word.upper()} here"]), [PLACEHOLDER])
+        self.assertEqual(rules.violations([rules.plain_text_instruction()]), [PLACEHOLDER])
 
 
 class SourceCaptionsTests(SimpleTestCase):

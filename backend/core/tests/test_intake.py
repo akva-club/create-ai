@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
+from backend.core.common.copy import CopyRules
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     IntakeRequest,
@@ -117,8 +118,17 @@ class IntakeSourceTests(SimpleTestCase):
         context = generator.generate.call_args.args[0]
         self.assertEqual(context["source"]["title"], "Night Drive")
         self.assertIsNone(context["source"]["artist"])
+        self.assertIn(CopyRules().plain_text_instruction(), context["instructions"])
         self.assertEqual(answer.model, "fixture-model")
         generator.generate.assert_called_once()
+        generator.generate.return_value = GenerationResult(
+            TaskAnalysis(task="release_planning", reply="Send a placeholder for the artist."),
+            "fixture-model",
+            5,
+        )
+        with self.assertRaises(DomainError) as rejected:
+            IntakeService(generator, reader).analyze(request)
+        self.assertEqual(rejected.exception.code, "LLM_UNAVAILABLE")
         reader.inspect.side_effect = DomainError("SOURCE_UNAVAILABLE", "Unavailable.")
         generator.reset_mock()
         with self.assertRaises(DomainError):
