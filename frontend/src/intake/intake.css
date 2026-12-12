@@ -215,5 +215,5 @@
 .intake-facts .fact-action { padding: 2px 6px; border-radius: 6px; }
 .intake-facts .fact-edit { display: flex; flex: 1; gap: 6px; }
 .intake-facts .fact-edit input { flex: 1; min-width: 0; }
-.intake-facts select { margin-top: 8px; }
+.intake-facts .select { margin-top: 8px; }
 .intake-facts .err { position: static; margin: 8px 0 0; }

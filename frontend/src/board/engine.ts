@@ -3,11 +3,13 @@ import { interpolateZoom } from 'd3-interpolate'
 // Board camera and card reveal. Animate only transform/opacity
 // with samples and linear easing, so everything runs on the compositor.
 
-// Card size on the board; CSS takes it from --cardW/--cardH (Board.tsx). CARD_H is the minimum height: the wide board stretches it (Geo.cardH).
+// Card size on the board; CSS takes it from --cardW/--cardH (Board.tsx). CARD_H is the minimum height: the wide board stretches it (Geo.cardH) up to CARD_MAX_H.
 export const CARD_W = 368
 /** Card padding in card px: the title and the status line keep it from the card edge (.peek uses the same value). */
 export const CARD_INSET = 30
 export const CARD_H = 380
+/** Tallest wide-board card: beyond it a card stops reading as a card, so a tall window leaves room around the pyramid. */
+const CARD_MAX_H = 480
 
 export interface Cam {
   x: number
@@ -131,10 +133,10 @@ export function askFrame(a: Geo, b: Geo, c: Cam, e: number): Record<'width' | 'h
   return { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px`, transform: `translate(${dx}px,${dy}px) scale(${q / c.s})` }
 }
 
-/** Wide board card height: the pyramid, scaled to fit the width beside the chat, fills the window height; never below CARD_H. */
+/** Wide board card height: the pyramid, scaled to fit the width beside the chat, fills the window height, between CARD_H and CARD_MAX_H. */
 function wideCardH(sb: number, vw: number, vh: number, side: number): number {
   const s = Math.min(1, (vw - side - BOARD_EDGE - BOARD_CHAT_W * sb - BOARD_GAP) / (3 * CARD_W + 2 * PYRAMID_GAP))
-  return Math.max(CARD_H, ((vh - 2 * EDGE_Y) / s - PYRAMID_GAP) / 2)
+  return Math.min(CARD_MAX_H, Math.max(CARD_H, ((vh - 2 * EDGE_Y) / s - PYRAMID_GAP) / 2))
 }
 
 /** Board stage: track field only → release and brief chat → cards after the brief. */

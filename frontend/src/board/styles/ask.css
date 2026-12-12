@@ -35,7 +35,8 @@
   left: -280px;
   width: 560px;
   height: auto;
-  top: 0;
+  /* The greeting hangs above the field (34px * 1.2 line + 20px gap); shift by half of it to centre the pair. */
+  top: calc((34px * 1.2 + 20px) / 2);
   padding: 0;
 
   transform: translateY(-50%);

@@ -145,35 +145,37 @@ export default function Board() {
   // Between a chat and the bare start field (a new release), either way, only the input row moves: from the chat's bottom to the
   // centred field or back. The chat's messages just appear; the field has no chat block to slide from.
   // Taken once per mount: StrictMode's rehearsal cleanup records this block before the effect runs again.
+  // The block's own geometry is known only once the stage is: while the project loads the chat is in the wide brief layout,
+  // which the board layout replaces if it has a brief. Until then the block stays at the previous chat's place, then slides.
+  const loading = !!release?.projectId && !project.project && !project.error
+  const settled = !loading && (!hasBrief || ready)
   const previous = useRef<{ ask: DOMRect | null; row: RowPlace | null } | null>(null)
+  const pending = useRef<DOMRect | null>(null)
+  const hold = useRef<Animation | null>(null)
+  const anims = useRef<Animation[]>([])
+  /** Keyframe that puts the block element el, now in its own place, at the on-screen box from under the current camera. */
+  const blockAt = (el: HTMLElement, from: DOMRect): Keyframe => {
+    const G = gRef.current
+    const to = el.getBoundingClientRect()
+    // Block size scales by camera zoom × askQ; its centre moves with the camera zoom only.
+    const f = to.width / G.ask[0]
+    const s = G.overview.s
+    const [dx, dy] = [(from.x + from.width / 2 - to.x - to.width / 2) / s, (from.y + from.height / 2 - to.y - to.height / 2) / s]
+    const [wp, hp] = [from.width / f, from.height / f]
+    return { width: `${wp}px`, height: `${hp}px`, left: `${dx - wp / 2}px`, top: `${dy - hp / 2}px` }
+  }
   useLayoutEffect(() => {
     const b = board.current!
     const el = b.querySelector<HTMLElement>('.ask')!
     previous.current ??= { ask: lastAsk, row: lastRow }
     const { ask: from, row: fromRow } = previous.current
-    const anims: Animation[] = []
     const bare = el.matches('form.intake')
     const row = el.querySelector<HTMLElement>('.ask-row')
     if (fromRow && (bare || !from) && row && !reduced()) {
-      anims.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
+      anims.current.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
     } else if (from && boot.release && !reduced()) {
-      const G = gRef.current
-      const to = el.getBoundingClientRect()
-      const [w, h] = G.ask
-      // Block size scales by camera zoom × askQ; its centre moves with the camera zoom only.
-      const f = to.width / w
-      const s = G.overview.s
-      const [dx, dy] = [(from.x + from.width / 2 - to.x - to.width / 2) / s, (from.y + from.height / 2 - to.y - to.height / 2) / s]
-      const [wp, hp] = [from.width / f, from.height / f]
-      if (Math.abs(from.width - to.width) > 1 || Math.abs(dx * s) > 1) {
-        anims.push(el.animate(
-          [
-            { width: `${wp}px`, height: `${hp}px`, left: `${dx - wp / 2}px`, top: `${dy - hp / 2}px` },
-            { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px` },
-          ],
-          CHAT_MOVE,
-        ))
-      }
+      pending.current = from
+      if (!settled) hold.current = el.animate([blockAt(el, from)], { duration: 0, fill: 'forwards' })
     }
     return () => {
       // The block on screen now: the one from mount may have been replaced (start field → release block).
@@ -182,9 +184,23 @@ export default function Board() {
       lastAsk = chat ? now.getBoundingClientRect() : null
       const nowRow = now?.querySelector('.ask-row')
       lastRow = nowRow ? rowPlace(nowRow) : null
-      anims.forEach((a) => a.cancel())
+      hold.current?.cancel()
+      anims.current.forEach((a) => a.cancel())
+      anims.current = []
     }
   }, [])
+  // Stage known: the block slides from the previous chat's place to its final one, never through the brief layout.
+  useLayoutEffect(() => {
+    const from = pending.current
+    if (!settled || !from) return
+    pending.current = null
+    hold.current?.cancel()
+    const el = board.current!.querySelector<HTMLElement>('.ask')!
+    const to = el.getBoundingClientRect()
+    if (Math.abs(from.width - to.width) <= 1 && Math.abs(from.x - to.x) <= 1 && Math.abs(from.y - to.y) <= 1) return
+    const [w, h] = gRef.current.ask
+    anims.current.push(el.animate([blockAt(el, from), { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px` }], CHAT_MOVE))
+  }, [settled])
 
   const stage = useRef<Stage>(boot.stage)
   const submitted = useRef<RowPlace | null>(null)
@@ -195,6 +211,12 @@ export default function Board() {
     stage.current = 'brief'
     setRelease(r)
     setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
+  }, [])
+  // The chat with the brief's progress fills the same block as the release that follows it; closing it returns to the bare field.
+  const talk = useCallback((open: boolean) => {
+    if (stage.current === 'board') return
+    stage.current = open ? 'brief' : 'intake'
+    setG(geometry(innerWidth, innerHeight, stage.current, side(), panel()))
   }, [])
   // Brief ready, or skipped for this page load (Skip brief): the section cards appear.
   const showBoard = useCallback(() => {
@@ -500,6 +522,7 @@ export default function Board() {
             chat={chat}
             brief={brief}
             onCreate={create}
+            onTalk={talk}
           />
           {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
         </div>

@@ -14,12 +14,14 @@ import {
   renameSection,
   sections,
   setArchived,
+  signedIn,
   started,
   subscribe,
   type ChatItem,
   type Section,
 } from '../sessions/persist'
 import { DomainError, getApiClient } from '../api/client'
+import CreditsUsage from '../integrations/CreditsUsage'
 
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
@@ -152,6 +154,8 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
             </details>
           )}
         </div>
+        {/* Credits are an account read: a guest request would fail and restart the session check. */}
+        {signedIn() && <CreditsUsage />}
       </aside>
       {menu && (
         <Menu at={menu} onClose={close}>

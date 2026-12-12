@@ -1,5 +1,5 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
-import { Check, CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
 import { STATUS_LABEL } from './format'
 import type { Notice } from './notices'
 
@@ -51,6 +51,17 @@ export function Button({ variant = 'ghost', icon, busy, className, disabled, chi
 }
 
 /** Error message announced to screen readers; renders nothing without text. */
+/** Text-line skeletons for content still loading from the server; the label is read to screen readers. */
+export function Loading({ label, lines = 3 }: { label: string; lines?: number }): ReactNode {
+  return (
+    <div className="skeleton-stack" role="status" aria-label={label}>
+      {Array.from({ length: lines }, (_, i) => (
+        <span key={i} className="skeleton" style={{ width: i === lines - 1 ? '60%' : '100%' }} />
+      ))}
+    </div>
+  )
+}
+
 export function ErrorText({ children }: { children?: ReactNode }) {
   return children ? (
     <p className="err" role="alert">
@@ -76,6 +87,106 @@ export function Field({ label, narrow, children }: { label: ReactNode; narrow?: 
       <span>{label}</span>
       {children}
     </label>
+  )
+}
+
+export type SelectOption = { value: string; label: ReactNode }
+
+type SelectProps = {
+  value: string
+  options: SelectOption[]
+  onChange: (value: string) => void
+  /** Shown when no option matches `value`. */
+  placeholder?: ReactNode
+  disabled?: boolean
+  'aria-label'?: string
+  className?: string
+}
+
+/** Dropdown in the house style: a button that opens a listbox. Keyboard: arrows, Home/End, Enter/Space to pick, Escape to close. */
+export function Select({ value, options, onChange, placeholder, disabled, className, 'aria-label': ariaLabel }: SelectProps) {
+  const id = useId()
+  const root = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const selected = options.findIndex((o) => o.value === value)
+  const [active, setActive] = useState(selected)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [open])
+
+  useEffect(() => {
+    if (open) root.current?.querySelector(`#${CSS.escape(`${id}-${active}`)}`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, active, id])
+
+  const show = () => {
+    setActive(Math.max(selected, 0))
+    setOpen(true)
+  }
+  const pick = (i: number) => {
+    setOpen(false)
+    if (options[i] && options[i].value !== value) onChange(options[i].value)
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const last = options.length - 1
+    const move: Record<string, number> = { ArrowDown: active + 1, ArrowUp: active - 1, Home: 0, End: last }
+    if (e.key in move) {
+      e.preventDefault()
+      if (!open) show()
+      else setActive(Math.min(Math.max(move[e.key], 0), last))
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      if (open) pick(active)
+      else show()
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault()
+      setOpen(false)
+    } else if (e.key === 'Tab') setOpen(false)
+  }
+
+  return (
+    <div ref={root} className={`select${open ? ' select-open' : ''}${className ? ` ${className}` : ''}`}>
+      <button
+        type="button"
+        className="select-btn"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={open ? `${id}-${active}` : undefined}
+        disabled={disabled}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={onKeyDown}
+      >
+        <span className={selected < 0 ? 'select-value muted' : 'select-value'}>{selected < 0 ? placeholder : options[selected].label}</span>
+        <ChevronDown size={15} aria-hidden className="select-chevron" />
+      </button>
+      {open && (
+        <ul id={`${id}-list`} role="listbox" className="select-list" aria-label={ariaLabel}>
+          {options.map((o, i) => (
+            <li
+              key={o.value}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={i === selected}
+              className={i === active ? 'select-opt select-active' : 'select-opt'}
+              onPointerEnter={() => setActive(i)}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => pick(i)}
+            >
+              <span>{o.label}</span>
+              {i === selected && <Check size={13} aria-hidden />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

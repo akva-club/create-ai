@@ -3,7 +3,7 @@ import { Copy, Save } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { Project } from '../api/types'
 import { errorText } from '../api/errors'
-import { Empty, Button, Section } from '../common/ui'
+import { Empty, Button, Section, Select } from '../common/ui'
 
 const MAX = 4000
 
@@ -19,13 +19,7 @@ export default function Draft({ project, reload }: { project: Project; reload():
         <>
           <label className="dr-to">
             To{' '}
-            <select value={recipient.creatorId} onChange={(e) => setTo(e.target.value)}>
-              {project.shortlist.map((x) => (
-                <option key={x.creatorId} value={x.creatorId}>
-                  @{x.handle}
-                </option>
-              ))}
-            </select>
+            <Select value={recipient.creatorId} onChange={setTo} options={project.shortlist.map((x) => ({ value: x.creatorId, label: `@${x.handle}` }))} />
           </label>
           {/* key: another recipient gets its own editor, without someone else's greeting. */}
           <Editor key={recipient.creatorId} project={project} creatorId={recipient.creatorId} reload={reload} />

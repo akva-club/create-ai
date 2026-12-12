@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
 import { COST, getApiClient } from '../api/client'
-import type { AudienceSnapshot, CreatorMatch, Project, ProviderQuota, SearchProgress, SearchRun } from '../api/types'
+import type { AudienceSnapshot, CreatorMatch, Project, SearchProgress, SearchRun } from '../api/types'
 import { STATUS_LABEL, compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Notices, Stats } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Notices, Select, Stats } from '../common/ui'
 import { humanize, notice, type Notice } from '../common/notices'
 import Draft from '../outreach/Draft'
 import AudienceCountries from './AudienceCountries'
-import CreditsBadge from '../integrations/CreditsBadge'
+import { refreshQuota } from '../integrations/quota'
 import SearchSteps from './SearchSteps'
 
 const DAY = 86_400_000
@@ -29,7 +29,6 @@ export default function Creators({ project, reload }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [savedOnly, setSavedOnly] = useState(false)
   const [api] = useState(getApiClient)
-  const [quota, setQuota] = useState<ProviderQuota | null>(null)
   const [progress, setProgress] = useState<SearchProgress | null>(null)
   // A search started elsewhere (another tab, or before a page reload) is followed until it ends.
   const [watching, setWatching] = useState(false)
@@ -41,13 +40,10 @@ export default function Creators({ project, reload }: Props) {
     reloadRef.current = reload
   }, [reload])
 
-  // Free ledger read; a failure leaves the last known value.
-  const loadQuota = useCallback(() => api.providerQuota().then(setQuota, () => undefined), [api])
-
   useEffect(() => {
-    loadQuota()
+    refreshQuota()
     api.searchProgress(project.id).then((p) => p && (setProgress(p), setWatching(true)), () => undefined)
-  }, [api, project.id, loadQuota])
+  }, [api, project.id])
 
   // While a search runs, read its counters and the credits once a second, one request pair at a time.
   useEffect(() => {
@@ -58,7 +54,7 @@ export default function Creators({ project, reload }: Props) {
     let live = true
     let timer = 0
     const tick = async () => {
-      const [p] = await Promise.all([api.searchProgress(project.id).catch(() => undefined), loadQuota()])
+      const [p] = await Promise.all([api.searchProgress(project.id).catch(() => undefined), refreshQuota()])
       if (!live) return
       setNow(Date.now())
       if (p !== undefined) setProgress(p)
@@ -74,7 +70,7 @@ export default function Creators({ project, reload }: Props) {
       live = false
       window.clearTimeout(timer)
     }
-  }, [searching, watching, busy, api, project.id, loadQuota])
+  }, [searching, watching, busy, api, project.id])
 
   // One action at a time (double-click guard); after any outcome reload the project, with no automatic retry.
   const act = async (key: string, f: () => Promise<unknown>) => {
@@ -87,7 +83,7 @@ export default function Creators({ project, reload }: Props) {
       setError(errorText(e))
     } finally {
       await reload()
-      await loadQuota()
+      await refreshQuota()
       setBusy(null)
     }
   }
@@ -146,17 +142,15 @@ export default function Creators({ project, reload }: Props) {
       ) : (
         <>
           <section className="cr-run" aria-label="Search run">
-            <label>
-              <span className="sr-only">Search history</span>
-              <select value={run.id} onChange={(e) => setRunId(e.target.value)}>
-                {project.searches.map((s, i) => (
-                  <option key={s.id} value={s.id}>
-                    {i ? 'Previous version · ' : ''}
-                    {when(s.createdAt)} · “{s.query}” · brief v{s.briefVersion} · {STATUS_LABEL[s.status] ?? s.status}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              aria-label="Search history"
+              value={run.id}
+              onChange={setRunId}
+              options={project.searches.map((s, i) => ({
+                value: s.id,
+                label: `${i ? 'Previous version · ' : ''}${when(s.createdAt)} · “${s.query}” · brief v${s.briefVersion} · ${STATUS_LABEL[s.status] ?? s.status}`,
+              }))}
+            />
             <Badge status={run.status} />
             <span className="muted">
               {run.creditsCharged} credits · {run.matches.length} creators
@@ -196,7 +190,6 @@ export default function Creators({ project, reload }: Props) {
       )}
 
       <Draft project={project} reload={reload} />
-      <CreditsBadge quota={quota} live={searching} />
     </div>
   )
 }

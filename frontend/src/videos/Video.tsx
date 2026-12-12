@@ -4,7 +4,7 @@ import { getApiClient, type Palette, type ReferenceOptions, type TemplateSource 
 import type { Project, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Field, Section } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Field, Section, Select } from '../common/ui'
 import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
@@ -110,24 +110,16 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
       </fieldset>
       {base === 'reference' && refs && refs.videos.length > 0 && (
         <Field label="Reference video">
-          <select value={refId ?? ''} onChange={(e) => setRefId(e.target.value)}>
-            {refs.videos.map((v) => (
-              <option key={v.providerVideoId} value={v.providerVideoId}>
-                {compact(v.views)} views · {v.caption.slice(0, 70)}
-              </option>
-            ))}
-          </select>
+          <Select
+            value={refId ?? ''}
+            onChange={setRefId}
+            options={refs.videos.map((v) => ({ value: v.providerVideoId, label: `${compact(v.views)} views · ${v.caption.slice(0, 70)}` }))}
+          />
         </Field>
       )}
       <div className="dr-bar">
         <Field narrow label="Template language">
-          <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-            {LANGS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
+          <Select value={language} onChange={setLanguage} options={LANGS.map(([value, label]) => ({ value, label }))} />
         </Field>
         <span className="cr-small">The local model sees the brief and the text of the base, never its frames or sound. 0 credits.</span>
         <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to a minute'} disabled={blocked} onClick={create}>
@@ -140,17 +132,12 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
       ) : (
         <>
           <div className="cr-run">
-            <label>
-              <span className="sr-only">Template history</span>
-              <select value={template.id} onChange={(e) => setTemplateId(e.target.value)}>
-                {project.videoTemplates.map((t, i) => (
-                  <option key={t.id} value={t.id}>
-                    {i ? 'Previous version · ' : ''}
-                    {when(t.createdAt)} · {t.data.name} · {t.data.language}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              aria-label="Template history"
+              value={template.id}
+              onChange={setTemplateId}
+              options={project.videoTemplates.map((t, i) => ({ value: t.id, label: `${i ? 'Previous version · ' : ''}${when(t.createdAt)} · ${t.data.name} · ${t.data.language}` }))}
+            />
             <Badge status={template.generationMode} />
             {template.model && <span className="cr-small">{template.model}</span>}
             {template.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
@@ -271,14 +258,12 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
         </fieldset>
         <div className="vd-audio">
           <Field label="Soundtrack">
-            <select value={uploadId ?? ''} onChange={(e) => setUploadId(e.target.value || null)}>
-              <option value="">Choose audio…</option>
-              {Object.entries(audios).map(([id, a]) => (
-                <option key={id} value={id}>
-                  {a.filename} · {a.duration == null ? 'length unknown' : `${a.duration.toFixed(1)} s`}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={uploadId ?? ''}
+              onChange={setUploadId}
+              placeholder="Choose audio…"
+              options={Object.entries(audios).map(([id, a]) => ({ value: id, label: `${a.filename} · ${a.duration == null ? 'length unknown' : `${a.duration.toFixed(1)} s`}` }))}
+            />
           </Field>
           <label className="btn-ghost cr-btn vd-file">
             <UploadIcon size={14} /> {busy === 'upload' ? 'Uploading…' : 'Upload WAV/MP3'}

@@ -26,7 +26,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 15px 8px 65px; /* 15 px at the top and bottom, matching the chat (section.ask, briefs/brief.css) */
+  /* 15 px at the top, matching the chat (section.ask, briefs/brief.css); the bottom clears the fixed account menu (--account-h, AccountSession.tsx). */
+  padding: 15px 8px calc(var(--account-h, 36px) + 29px);
   background: var(--card);
   border-right: 1px solid var(--surface);
 }
@@ -38,8 +39,6 @@
   flex-direction: column;
   gap: 1px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
 }
 .side-on .side {
   transform: none;
@@ -298,4 +297,40 @@
 .side-resizing body {
   cursor: col-resize;
   user-select: none;
+}
+/* Provider credits, pinned under the release list above the account control. */
+.side-usage {
+  padding-top: 4px;
+  border-top: 1px solid var(--surface);
+}
+.usage-row {
+  padding: 2px 8px 3px;
+}
+.usage-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font: 12px var(--f-text);
+  color: var(--muted);
+}
+.usage-top b {
+  font: 500 12px var(--f-mono);
+  color: var(--muted);
+}
+.usage-bar {
+  height: 3px;
+  margin: 3px 0 0;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.usage-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--info);
+}
+.usage-skeleton {
+  width: 40px;
+  height: 12px;
 }

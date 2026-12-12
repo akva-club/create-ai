@@ -25,7 +25,6 @@
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--surface);
-  border: 1px solid var(--line-2);
   font-size: 12.5px;
 }
 .cr-query {
@@ -36,6 +35,11 @@
 .cr-query input {
   flex: 1 1 260px;
   height: 42px;
+  border: 0;
+  box-shadow: none;
+}
+.cr-query input:focus {
+  box-shadow: 0 0 0 2px rgba(148, 29, 48, 0.6);
 }
 .cr-btn {
   display: inline-flex;
@@ -57,7 +61,6 @@
 }
 .cr-btn:focus-visible,
 .cr-star:focus-visible,
-.cr select:focus-visible,
 .dr-body:focus-visible,
 .cr a:focus-visible,
 .cr summary:focus-visible {
@@ -74,17 +77,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-}
-.cr select {
-  max-width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  font: inherit;
-  font-size: 13px;
 }
 .cr-filter {
   margin-left: auto;
@@ -110,7 +102,6 @@
   gap: 10px;
   padding: 16px;
   background: var(--card);
-  border: 1px solid var(--line-2);
   border-radius: 10px;
   min-width: 0;
 }
@@ -294,7 +285,6 @@
   padding: 4px 8px;
   border-radius: 4px;
   background: var(--surface-2);
-  border: 1px solid var(--line-2);
   color: var(--text);
   font: 12px var(--f-text);
   white-space: nowrap;
@@ -351,7 +341,7 @@
   padding: 12px 14px;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line-2);
+  border: 0;
   border-radius: 10px;
   font: inherit;
   font-size: 14px;
@@ -389,7 +379,6 @@
   display: grid;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--line-2);
   border-radius: 10px;
   background: var(--surface);
 }
@@ -447,33 +436,6 @@
   }
 }
 
-/* Provider credits circle, kept at the bottom edge of the page while it scrolls */
-.credits-badge {
-  position: sticky;
-  bottom: 16px;
-  justify-self: end;
-  z-index: 2;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  width: 64px;
-  height: 64px;
-  border: 2px solid var(--line-2);
-  border-radius: 50%;
-  background: var(--surface-2);
-  box-shadow: var(--lift-shadow);
-  line-height: 1.1;
-}
-.credits-badge b {
-  font: 600 16px var(--f-head);
-}
-.credits-badge span {
-  font-size: 10px;
-  color: var(--muted);
-}
-.credits-badge[data-live] {
-  border-color: var(--accent-hi);
-}
 @media (prefers-reduced-motion: reduce) {
   .cr-spin {
     animation: none;

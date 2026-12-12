@@ -9,6 +9,7 @@ import Plan from '../campaigns/Plan'
 import Budget from '../creators/Budget'
 import { BrowserResearch } from '../browser/BrowserResearch'
 import Video from '../videos/Video'
+import { Loading } from '../common/ui'
 
 /** Offer separate manual browser research only in the open Marketing section. */
 function Marketing({ project }: { project: Project }): ReactNode {
@@ -75,7 +76,7 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, chat, br
                 {project.error}
               </p>
             ) : !project.project && sec.Body ? (
-              <p className="muted">{chat?.conversation?.result?.projectId ? 'Loading the project…' : 'Sign in to use account tools for new releases.'}</p>
+              chat?.conversation?.result?.projectId ? <Loading label="Loading the project" /> : <p className="muted">Sign in to use account tools for new releases.</p>
             ) : null}
           </div>
         )}

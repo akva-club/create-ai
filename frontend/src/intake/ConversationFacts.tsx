@@ -3,6 +3,7 @@ import { Pencil, X } from 'lucide-react'
 import type { ConversationFact } from '../api/types'
 import { errorText } from '../api/errors'
 import { FACT_KEYS, FACT_LABELS } from './intake'
+import { Select } from '../common/ui'
 
 type FactKey = ConversationFact['key']
 type FactValue = Pick<ConversationFact, 'key' | 'value'>
@@ -56,10 +57,7 @@ export function ConversationFacts({ facts, disabled, onSave }: { facts: Conversa
       </div>
     })}</dl>
     {!facts.length && editing === null && <p className="muted">Nothing yet. Facts you state in the chat appear here.</p>}
-    {missing.length > 0 && editing === null && <select value="" disabled={locked} aria-label="Add a fact" onChange={(event) => { setEditing(event.target.value as FactKey); setDraft('') }}>
-      <option value="">Add a fact…</option>
-      {missing.map((key) => <option key={key} value={key}>{FACT_LABELS[key]}</option>)}
-    </select>}
+    {missing.length > 0 && editing === null && <Select value="" disabled={locked} aria-label="Add a fact" placeholder="Add a fact…" onChange={(key) => { setEditing(key as FactKey); setDraft('') }} options={missing.map((key) => ({ value: key, label: FACT_LABELS[key] }))} />}
     {error && <p role="alert" className="err">{error}</p>}
   </details>
 }

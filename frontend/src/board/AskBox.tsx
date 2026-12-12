@@ -4,6 +4,7 @@ import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
 import Brief from '../briefs/Brief'
+import { Loading } from '../common/ui'
 import { BriefProgress } from '../intake/BriefProgress'
 import { releaseFromResult } from '../intake/conversations'
 import { ReleaseChat, type ReleaseChatState } from '../intake/ReleaseChat'
@@ -15,12 +16,14 @@ import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 export type Release = SavedRelease
 
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
-export function AskBox({ release, project, chat, brief, onCreate }: {
+export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
   release: Release | null
   project: ProjectState
   chat: ReleaseChatState
   brief: ReleaseBrief | BriefRevision | null
   onCreate(release: Release): void
+  /** The chat opens (the board fits the full-size release block) or closes back to the bare field. */
+  onTalk(open: boolean): void
 }): ReactNode {
   const [text, setText] = useState((): string => load().text)
   const [pending, setPending] = useState(false)
@@ -47,10 +50,10 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     opened.current = null
     const row = form?.querySelector<HTMLElement>('.ask-row')
     if (!talking || !form || !row || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const { backgroundColor, boxShadow } = getComputedStyle(form)
+    const bg = form.querySelector('.ask-bg')
     const log = form.querySelector('.release-log')
     const anims = [
-      form.animate([{ backgroundColor: 'transparent', boxShadow: 'none' }, { backgroundColor, boxShadow }], CHAT_MOVE),
+      ...(bg ? [bg.animate([{ opacity: 0 }, { opacity: 1 }], CHAT_MOVE)] : []),
       ...morphRow(row, from, false, CHAT_MOVE),
       ...(log ? [log.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], CHAT_MOVE)] : []),
     ]
@@ -65,6 +68,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     if (!url || request.current) return
     const bare = talking ? null : event.currentTarget.querySelector('.ask-row')
     opened.current = bare ? rowPlace(bare) : null
+    if (!talking) onTalk(true)
     setDraft(null)
     void build({ messages: [{ role: 'user', content: url }], allowPaidSources: paid })
   }
@@ -87,6 +91,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
       setDraft(null)
       const release = releaseFromResult(step.result)
       if (release) onCreate(release)
+      else onTalk(false)
       chat.start(step.result)
     } catch (failure: unknown) {
       if (!controller.signal.aborted) setError(errorText(failure))
@@ -121,6 +126,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     request.current?.abort()
     setDraft(null)
     setError('')
+    onTalk(false)
   }
 
   const clip = <label className={`ask-attach${uploading || pending ? ' busy' : ''}`} title={uploading ? 'Uploading…' : 'Attach WAV/MP3'}>
@@ -139,7 +145,8 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
 
   // The link waits in the chat as the first message while the brief is built step by step under it. A failed step
   // keeps its progress for a retry, and the link stays in the field to start over.
-  if (talking) return <form className="ask intake has-result" onSubmit={submit} ref={panel}>
+  if (talking) return <form className="ask release-panel" onSubmit={submit} ref={panel}>
+    <div className="ask-bg" aria-hidden />
     <div className="release-chat opening">
       <div className="release-log" role="log" aria-label="Release conversation">
         <p className="user"><b>You</b> {text.trim()}</p>
@@ -185,7 +192,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     </div>
     <div className="intake-result">
       {brief ? <Brief brief={brief} source={result?.source} /> : !project.error && (
-        <p className="muted" role="status">{project.project ? 'This project has no saved brief.' : 'Loading the brief…'}</p>
+        project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
       )}
       {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
     </div>

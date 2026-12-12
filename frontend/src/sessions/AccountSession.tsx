@@ -1,9 +1,12 @@
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { getApiClient } from '../api/client'
 import type { SessionState } from '../api/types'
-import { scopeToUser } from './persist'
+import { load, scopeToUser } from './persist'
 import { syncConversations } from '../intake/conversations'
 import { callbackMessage, SESSION_EXPIRED_EVENT } from './contracts'
+
+// The last confirmed account: the board opens with its saved drafts before the session check returns.
+const LAST_ACCOUNT_KEY = 'akva:account'
 
 /** Remove account-specific board state when the authoritative server session changes. */
 function changeAccount(userId: string | null): void {
@@ -31,24 +34,36 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   const [signingIn, setSigningIn] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // Drafts shown on the board: the last account at first, then whatever the server confirms.
+  const [scope, setScope] = useState(() => {
+    const saved = localStorage.getItem(LAST_ACCOUNT_KEY)
+    changeAccount(saved)
+    return saved
+  })
+  // Bumped when the sync replaced the open draft, so the board reopens on it.
+  const [synced, setSynced] = useState(0)
 
   useEffect(() => {
     let active = true
     if (location.pathname === '/auth/callback') history.replaceState(null, '', '/')
     api.session().then(async (state) => {
       if (!active) return
-      changeAccount(state.user?.id ?? null)
-      // The board opens after the sync, so it shows the account's stored conversations.
-      if (state.user) {
-        try {
-          await syncConversations(api)
-        } catch (failure: unknown) {
-          if (active) setError(`Conversations were not synced with your account. ${failure instanceof Error ? failure.message : 'The request failed.'}`)
-        }
-      }
-      if (!active) return
+      const userId = state.user?.id ?? null
+      if (userId) localStorage.setItem(LAST_ACCOUNT_KEY, userId)
+      else localStorage.removeItem(LAST_ACCOUNT_KEY)
+      changeAccount(userId)
+      setScope(userId)
       setSession(state)
       setConnectionError('')
+      if (!state.user) return
+      // The board is already open; the sync adds the account's stored conversations in the background.
+      const open = load()
+      try {
+        await syncConversations(api)
+      } catch (failure: unknown) {
+        if (active) setError(`Conversations were not synced with your account. ${failure instanceof Error ? failure.message : 'The request failed.'}`)
+      }
+      if (active && load() !== open) setSynced((value) => value + 1)
     }).catch((failure: unknown) => {
       if (active) setConnectionError(failure instanceof Error ? failure.message : 'Session request failed.')
     })
@@ -59,6 +74,8 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     /** Clear private drafts while checking the session, retaining the public board. */
     function refresh(): void {
       changeAccount(null)
+      localStorage.removeItem(LAST_ACCOUNT_KEY)
+      setScope(null)
       setSession(null)
       setConnectionError('')
       setSigningIn(false)
@@ -102,6 +119,8 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     try {
       const state = await api.logout()
       changeAccount(null)
+      localStorage.removeItem(LAST_ACCOUNT_KEY)
+      setScope(null)
       setSession(state)
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : 'Sign out failed.')
@@ -110,19 +129,29 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     }
   }
 
+  const menu = useRef<HTMLElement>(null)
+  // The sidebar keeps its list clear of this fixed menu, which grows upward with status and error lines.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      document.documentElement.style.setProperty('--account-h', `${Math.ceil(entry.borderBoxSize[0].blockSize)}px`)
+    })
+    observer.observe(menu.current!)
+    return () => observer.disconnect()
+  }, [])
+
   return <>
-    {(session || connectionError) && <Fragment key={session?.user?.id ?? 'guest'}>{children}</Fragment>}
-    <aside className="account-menu" aria-label="Account">
+    <Fragment key={`${scope ?? 'guest'}:${synced}`}>{children}</Fragment>
+    <aside ref={menu} className="account-menu" aria-label="Account">
       {session?.user ? <>
         <span>{session.user.displayName || session.user.email}</span>
         <button className="btn-ghost" disabled={signingOut} onClick={signOut}>Sign out</button>
         {error && <p role="alert">{error}</p>}
-      </> : <>
+      </> : !session && !connectionError ? <span className="skeleton account-skeleton" role="status" aria-label="Checking your session" /> : <>
         <form action={session ? `${session.authOrigin}/api/session/google/` : undefined} method="POST" onSubmit={signIn}>
           <input type="hidden" name="csrfmiddlewaretoken" />
           <button className="btn-ghost account-provider" disabled={!session?.providers.google || signingIn} aria-describedby={session && !session.providers.google ? 'google-unavailable' : undefined}>
             <GoogleIcon />
-            {signingIn ? 'Connecting to Google…' : !session && !connectionError ? 'Checking your session…' : 'Sign in with Google'}
+            {signingIn ? 'Connecting to Google…' : 'Sign in with Google'}
           </button>
         </form>
         {connectionError && <>

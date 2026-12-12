@@ -4,7 +4,7 @@ import { getApiClient } from '../api/client'
 import type { IdeaResearchRun, Project, ResearchData } from '../api/types'
 import { STATUS_LABEL, compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Field, Notices, Section, Stats } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Field, Notices, Section, Select, Stats } from '../common/ui'
 import { notice } from '../common/notices'
 
 export const LANGS = [
@@ -110,18 +110,15 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
   return (
     <>
       <div className="cr-run">
-        <label>
-          <span className="sr-only">Research history</span>
-          <select value={run.id} onChange={(e) => setRunId(e.target.value)}>
-            {project.ideaResearchRuns.map((r, i) => (
-              <option key={r.id} value={r.id}>
-                {i ? 'Previous version · ' : ''}
-                {when(r.createdAt)} · {r.days} d · {STATUS_LABEL[r.status] ?? r.status}
-                {r.data?.parentResearchRunId ? ' · regrouped' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          aria-label="Research history"
+          value={run.id}
+          onChange={setRunId}
+          options={project.ideaResearchRuns.map((r, i) => ({
+            value: r.id,
+            label: `${i ? 'Previous version · ' : ''}${when(r.createdAt)} · ${r.days} d · ${STATUS_LABEL[r.status] ?? r.status}${r.data?.parentResearchRunId ? ' · regrouped' : ''}`,
+          }))}
+        />
         <Badge status={run.status} />
         <Badge status={run.generationMode} />
         <span className="cr-small">
