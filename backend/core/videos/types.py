@@ -41,3 +41,23 @@ class VideoRender:
     filename: str
     upload_id: str
     audio_duration: float | None
+    file_url: str | None
+
+
+@strawberry.type
+class ReferenceOptions:
+    videos: list[VideoSnapshot]
+    sample_size: int
+    ranked_sample_size: int
+    ranking_metric: str
+    scope: str
+    search_run_id: str | None
+
+
+@strawberry.input
+class TemplateSourceInput:
+    language: str
+    search_run_id: strawberry.ID | None = None
+    reference_video_id: str | None = None
+    research_run_id: strawberry.ID | None = None
+    idea_id: str | None = None

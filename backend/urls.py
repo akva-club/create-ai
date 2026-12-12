@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/session/", include("backend.core.sessions.urls")),
     path("api/uploads/", include("backend.core.uploads.urls")),
     path("api/projects/", include("backend.core.projects.urls")),
+    path("api/videos/", include("backend.core.videos.urls")),
     path("api/health/", health, name="health"),
     path(
         "api/graphql/",

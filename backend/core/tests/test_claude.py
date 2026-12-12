@@ -40,7 +40,19 @@ class ClaudeClientTests(SimpleTestCase):
         self.assertEqual((result.copy.text, result.model), ("ok", "claude-haiku-5-5"))
         kwargs = parse.call_args.kwargs
         self.assertEqual((kwargs["timeout"], kwargs["output_format"]), (5, Copy))
-        self.assertEqual(kwargs["thinking"], {"type": "disabled"})
+        self.assertEqual(kwargs["thinking"], {"type": "adaptive"})
+        self.assertEqual(kwargs["output_config"], {"effort": "medium"})
+        self.assertEqual(kwargs["max_tokens"], 4096 + ClaudeClient.THINKING_TOKENS)
+
+    def test_reserves_thinking_tokens_above_the_answer_limit(self) -> None:
+        """A caller's answer limit gets the reasoning reserve added to the request."""
+        with patch.object(
+            self.client.client.messages,
+            "parse",
+            return_value=self.respond("end_turn", Copy(text="ok")),
+        ) as parse:
+            self.client.generate({}, Copy, task="test", timeout_seconds=5, max_tokens=300)
+        self.assertEqual(parse.call_args.kwargs["max_tokens"], 300 + ClaudeClient.THINKING_TOKENS)
 
     def test_rejects_refusals_truncation_and_missing_output(self) -> None:
         """Refusals, output limits and empty parses are unavailable generations."""

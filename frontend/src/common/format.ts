@@ -53,6 +53,7 @@ export const STATUS_LABEL: Record<string, string> = {
   FAILED: 'Failed',
   SAVED_DATA: 'Saved data',
   OLLAMA: 'Ollama',
+  GENERATED: 'Generated',
   RENDERING: 'Rendering',
   READY: 'Ready',
   API: 'Fresh data',

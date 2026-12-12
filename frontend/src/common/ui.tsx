@@ -4,7 +4,7 @@ import { STATUS_LABEL } from './format'
 import type { Notice } from './notices'
 
 const TONE: Record<string, string> = {
-  LIVE: 'ok', READY: 'ok', OLLAMA: 'ok',
+  LIVE: 'ok', READY: 'ok', OLLAMA: 'ok', GENERATED: 'ok',
   FAILED: 'err',
   PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn', TEMPLATE_FALLBACK: 'warn',
   RENDERING: 'info',

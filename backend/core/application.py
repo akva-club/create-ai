@@ -31,6 +31,9 @@ from backend.core.research.planning import MAX_QUERIES
 from backend.core.research.runs import ResearchRunRecorder
 from backend.core.research.services import IdeaResearch
 from backend.core.uploads.services import AudioStorage
+from backend.core.videos.rendering import CardRenderer
+from backend.core.videos.renders import VideoRenders
+from backend.core.videos.templates import VideoTemplates
 
 
 @lru_cache(maxsize=1)
@@ -139,3 +142,19 @@ def idea_research() -> IdeaResearch:
         IdeaWriter(copy_generator()),
         ThreadedRunner(MAX_QUERIES),
     )
+
+
+@lru_cache(maxsize=1)
+def video_templates() -> VideoTemplates:
+    """Build template generation over the configured generation client."""
+    return VideoTemplates(copy_generator())
+
+
+@lru_cache(maxsize=1)
+def video_renders() -> VideoRenders:
+    """Build card rendering over ffmpeg, owned audio and the media root."""
+    renderer = CardRenderer(
+        settings.FFMPEG_PATH, Path(settings.VIDEO_FONT_PATH), settings.RENDER_TIMEOUT_SECONDS
+    )
+    root = Path(settings.MEDIA_ROOT)
+    return VideoRenders(renderer, audio_storage(root), root)

@@ -22,6 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 FROM application-base AS runtime
+# ffmpeg renders card videos; DejaVu covers Cyrillic and Romanian diacritics in scene text.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 COPY --chown=app:app manage.py ./
 COPY --chown=app:app backend ./backend
 COPY --chown=app:app contracts ./contracts

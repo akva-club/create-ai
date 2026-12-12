@@ -34,6 +34,24 @@ export interface VideoRender {
   filename: string;
   uploadId: string;
   audioDuration: number | null;
+  fileUrl: string | null;
+}
+
+export interface ReferenceOptions {
+  videos: VideoSnapshot[];
+  sampleSize: number;
+  rankedSampleSize: number;
+  rankingMetric: "VIEWS";
+  scope: "SAVED_SEARCH_SAMPLE";
+  searchRunId: string | null;
+}
+
+export interface TemplateSourceInput {
+  language: string;
+  searchRunId: string | null;
+  referenceVideoId: string | null;
+  researchRunId: string | null;
+  ideaId: string | null;
 }
 
 export interface TemplateInspiration {

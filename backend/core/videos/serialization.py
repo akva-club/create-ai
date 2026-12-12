@@ -1,6 +1,7 @@
 from backend.core.api.serialization import public, stamp
 from backend.core.common.types import JsonObject
 from backend.core.videos.models import VideoRender, VideoTemplate
+from backend.core.videos.renders import file_url
 
 
 def template_payload(template: VideoTemplate) -> JsonObject:
@@ -19,7 +20,7 @@ def template_payload(template: VideoTemplate) -> JsonObject:
 
 
 def render_payload(render: VideoRender) -> JsonObject:
-    """Expose stored render metadata without internal paths or unsupported download URLs."""
+    """Expose stored render metadata and the download path of a ready file, never disk paths."""
     return public(
         "VideoRender",
         {
@@ -31,5 +32,6 @@ def render_payload(render: VideoRender) -> JsonObject:
             "filename": render.upload.filename,
             "uploadId": str(render.upload_id),
             "audioDuration": render.upload.duration,
+            "fileUrl": file_url(render),
         },
     )

@@ -21,19 +21,14 @@ type Props = { project: Project; reload(): Promise<void> }
 
 /** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt, MP4 render and a browser clip editor. */
 export default function Video({ project, reload }: Props) {
-  const studio = getApiClient().video
   const [picked, setPicked] = useState<PickedIdea | null>(null)
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
   return (
     <div className="cr">
       {project.brief.actions?.video && <p>{project.brief.actions.video}</p>}
-      <Research project={project} reload={reload} onUse={studio ? setPicked : null} />
-      {studio && (
-        <>
-          <Templates project={project} reload={reload} picked={picked} />
-          {!!project.videoRenders.length && <Renders project={project} />}
-        </>
-      )}
+      <Research project={project} reload={reload} onUse={setPicked} />
+      <Templates project={project} reload={reload} picked={picked} />
+      {!!project.videoRenders.length && <Renders project={project} />}
       <ClipEditor key={project.id} draftKey={project.id} scenes={project.videoTemplates[0]?.data.scenes ?? []} />
     </div>
   )
@@ -51,7 +46,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const latestSearch = project.searches[0]?.id ?? null
-  const studio = getApiClient().video!
+  const studio = getApiClient().video
 
   // References are read from the DB (no HTTP); by default, the first one known by views.
   useEffect(() => {
@@ -122,7 +117,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
         <Field narrow label="Template language">
           <Select value={language} onChange={setLanguage} options={LANGS.map(([value, label]) => ({ value, label }))} />
         </Field>
-        <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to a minute'} disabled={blocked} onClick={create}>
+        <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to 90 s'} disabled={blocked} onClick={create}>
           Create video template
         </Button>
       </div>
@@ -224,7 +219,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     setBusy('render')
     setError(null)
     try {
-      await getApiClient().video!.renderVideo(project.id, template.id, uploadId, texts, start, palette)
+      await getApiClient().video.renderVideo(project.id, template.id, uploadId, texts, start, palette)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -319,9 +314,8 @@ function Renders({ project }: { project: Project }) {
                 </span>
               </p>
               <p className="cr-small">{r.config.texts.join(' / ')}</p>
-              {/* shortcut: VideoRender has no file URL in the contract yet, so a READY render shows no player; add it with the backend render operation. */}
-              {r.status === 'READY' ? (
-                <p className="cr-small">Rendered.</p>
+              {r.status === 'READY' && r.fileUrl ? (
+                <video className="vd-player" src={r.fileUrl} controls playsInline preload="metadata" />
               ) : r.status === 'FAILED' ? (
                 <p className="err">{r.error || 'Render failed.'}</p>
               ) : (

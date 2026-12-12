@@ -5,7 +5,7 @@ import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl, MarketingWorkspace, MarketingAction } from './types'
 import type {
   AudienceSnapshot, BudgetAdvice, BudgetEditInput, BriefDraftRequest, BriefSection, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
-  ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
+  ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoRender, VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
@@ -19,6 +19,9 @@ const RELEASE_TIMEOUT_MS = 80_000
 // Research writes up to three ideas, one model call of at most 60 s each, after reading the pages.
 const RESEARCH_TIMEOUT_MS = 230_000
 const REGROUP_TIMEOUT_MS = 200_000
+// A template is one model call of at most 90 s; a card render stops after 90 s.
+const TEMPLATE_TIMEOUT_MS = 120_000
+const RENDER_TIMEOUT_MS = 120_000
 const BRIEF = `id version promotion createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate
   actions { creators plan budget video marketing }
   estimate { postsPerMarket postCapMinor productionMinor promotionMinor rationale }`
@@ -35,6 +38,8 @@ const CAMPAIGN = `id createdAt status model error result { briefRevisionId searc
     planItems { dayOffset date creatorId task scriptId evidenceIds direction researchIdeaId metric status locked videoUrl
       observation { observedAt publishedAt views likes comments shares } }
     videoScripts { id hook alternateHook shots caption cta hypothesis evidenceIds } }`
+const TEMPLATE = 'id createdAt briefRevisionId generationMode model error data'
+const RENDER = 'id templateId createdAt status config error filename uploadId audioDuration fileUrl'
 const RESEARCH = 'id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data'
 const PROJECT = `id title artist sourceUrl uploadId filename duration tags createdAt
   brief { ${BRIEF} } briefs { ${BRIEF} }
@@ -44,8 +49,8 @@ const PROJECT = `id title artist sourceUrl uploadId filename duration tags creat
   drafts { id creatorId body createdAt }
   budget { version currency budgetMinor reserveMinor knownCostsMinor remainingMinor unknownRates withinKnownBudget
     plan { creators ads production promo adCpmMinor soundBps streamBps expenses { category title amountMinor status day } } }
-  videoTemplates { id createdAt briefRevisionId generationMode model error data }
-  videoRenders { id templateId createdAt status config error filename uploadId audioDuration }
+  videoTemplates { ${TEMPLATE} }
+  videoRenders { ${RENDER} }
   ideaResearchRuns { ${RESEARCH} }`
 
 
@@ -56,26 +61,9 @@ export type CampaignAction =
 
 export type Palette = VideoRenderConfig['palette']
 
-/** Saved search videos ranked by views for a template base. Not yet in the published backend contract. */
-export interface ReferenceOptions {
-  videos: VideoSnapshot[]
-  sampleSize: number
-  rankedSampleSize: number
-  rankingMetric: 'VIEWS'
-  scope: 'SAVED_SEARCH_SAMPLE'
-  searchRunId: string | null
-}
+export type { ReferenceOptions, TemplateSourceInput as TemplateSource } from './types'
 
-/** Template base: a research idea, a saved search reference, or neither (own idea); never both. */
-export interface TemplateSource {
-  language: string
-  searchRunId: string | null
-  referenceVideoId: string | null
-  researchRunId: string | null
-  ideaId: string | null
-}
-
-/** Video template and render operations; the published backend contract does not offer them yet. */
+/** Video template and card render operations. */
 export interface VideoStudioApi {
   videoReferenceOptions(projectId: string, searchRunId: string | null): Promise<ReferenceOptions>
   createVideoTemplate(projectId: string, source: TemplateSource): Promise<VideoTemplate>
@@ -84,8 +72,7 @@ export interface VideoStudioApi {
 
 /** Project operations used by release sections through the configured server. */
 export interface ProjectApi {
-  /** Null while the backend does not offer video templates and renders. */
-  readonly video: VideoStudioApi | null
+  readonly video: VideoStudioApi
   project(id: string): Promise<Project>
   uploadAudio(file: File): Promise<UploadReceipt>
   searchCreators(projectId: string, query: string): Promise<SearchRun>
@@ -111,7 +98,14 @@ function object(value: unknown): value is Record<string, unknown> {
 
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
 export class ApiClient implements ProjectApi {
-  readonly video: VideoStudioApi | null = null
+  readonly video: VideoStudioApi = {
+    videoReferenceOptions: async (projectId, searchRunId) =>
+      (await this.graphql<{ videoReferenceOptions: ReferenceOptions }>(`query($id:ID!,$search:ID){videoReferenceOptions(projectId:$id,searchRunId:$search){videos { ${VIDEO} } sampleSize rankedSampleSize rankingMetric scope searchRunId}}`, { id: projectId, search: searchRunId })).videoReferenceOptions,
+    createVideoTemplate: async (projectId, source) =>
+      (await this.graphql<{ createVideoTemplate: VideoTemplate }>(`mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`, { id: projectId, source }, TEMPLATE_TIMEOUT_MS)).createVideoTemplate,
+    renderVideo: async (projectId, templateId, uploadId, texts, startSeconds, palette) =>
+      (await this.graphql<{ renderVideo: VideoRender }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`, { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS)).renderVideo,
+  }
 
   constructor(private readonly baseUrl: string) {}
 

@@ -32,4 +32,38 @@ type VideoRender {
   filename: String!
   uploadId: String!
   audioDuration: Float
+  fileUrl: String
+}
+
+type ReferenceOptions {
+  videos: [VideoSnapshot!]!
+  sampleSize: Int!
+  rankedSampleSize: Int!
+  rankingMetric: String!
+  scope: String!
+  searchRunId: String
+}
+
+input TemplateSourceInput {
+  language: String!
+  searchRunId: ID = null
+  referenceVideoId: String = null
+  researchRunId: ID = null
+  ideaId: String = null
+}
+
+extend type Query {
+  videoReferenceOptions(projectId: ID!, searchRunId: ID = null): ReferenceOptions!
+}
+
+extend type Mutation {
+  createVideoTemplate(projectId: ID!, source: TemplateSourceInput!): VideoTemplate!
+  renderVideo(
+    projectId: ID!
+    templateId: ID!
+    uploadId: ID!
+    texts: [String!]!
+    startSeconds: Float!
+    palette: String!
+  ): VideoRender!
 }

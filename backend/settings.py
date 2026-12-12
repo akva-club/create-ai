@@ -141,6 +141,11 @@ if LLM_PROVIDER not in {"ollama", "claude"}:
     raise ImproperlyConfigured("LLM_PROVIDER must be ollama or claude.")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
+FFMPEG_PATH = os.environ.get("FFMPEG_PATH", "ffmpeg")
+VIDEO_FONT_PATH = os.environ.get(
+    "VIDEO_FONT_PATH", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+)
+RENDER_TIMEOUT_SECONDS = 90.0
 
 SCRAPECREATORS_API_KEYS = tuple(
     key for key in re.split(r"[\s,;]+", os.environ.get("SCRAPECREATORS_API_KEYS", "")) if key
