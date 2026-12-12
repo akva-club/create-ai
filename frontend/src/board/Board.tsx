@@ -197,6 +197,7 @@ export default function Board() {
     const p = poses.current[i]
     page.current!.style.setProperty('--heroExt', `${p.ext}px`)
     document.body.classList.add('flying')
+    el.classList.add('open') // над сусідами й зі скругленням через border-radius (styles.css)
 
     if (snap || reduced()) {
       setOpenInline(c, G)
@@ -250,6 +251,7 @@ export default function Board() {
       tint.current!.style.opacity = '0'
       place(G.overview)
       document.body.classList.remove('flying')
+      el.classList.remove('open')
       openRef.current = null
       setOpen(null)
       flying.current = false

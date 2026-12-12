@@ -78,10 +78,19 @@ export interface Chat {
   /** Час створення, мс: порядок у списку. */
   at: number
   session: Session
+  /** Id секції бічної панелі; немає або секцію видалено — без секції. */
+  section?: string
+  /** Прихований зі списку, лежить у «Archived». */
+  archived?: boolean
+}
+export interface Section {
+  id: string
+  name: string
 }
 export interface Store {
   cur: string
   chats: Chat[]
+  sections: Section[]
 }
 
 const HKEY = 'akva:history:v1'
@@ -92,15 +101,20 @@ export function parseStore(raw: string | null, legacy: string | null): Store {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
     if (obj(d) && str(d.cur) && Array.isArray(d.chats)) {
-      const chats = d.chats.filter((c): c is Chat => obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session))
-      if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats }
-      if (chats.length) return { cur: chats[0].id, chats }
+      const chats = d.chats.filter(
+        (c): c is Chat =>
+          obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session) && (c.section === undefined || str(c.section)) && (c.archived === undefined || typeof c.archived === 'boolean'),
+      )
+      // Секцій не було до v1 з секціями — порожній список.
+      const sections = Array.isArray(d.sections) ? d.sections.filter((x): x is Section => obj(x) && str(x.id) && str(x.name)) : []
+      if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats, sections }
+      if (chats.length) return { cur: chats[0].id, chats, sections }
     }
   } catch {
     // битий JSON — як порожня історія
   }
   const c = fresh(parse(legacy))
-  return { cur: c.id, chats: [c] }
+  return { cur: c.id, chats: [c], sections: [] }
 }
 
 let store: Store | null = null
@@ -146,6 +160,60 @@ export function openChat(id: string) {
   write()
 }
 
+const chat = (id: string) => db().chats.find((c) => c.id === id)
+
+/** Видаляє реліз назавжди. Видалено поточний — відкривається найновіший неархівний, або нова чернетка. */
+export function deleteChat(id: string) {
+  const d = db()
+  d.chats = d.chats.filter((c) => c.id !== id)
+  if (d.cur === id) {
+    const next = d.chats.filter((c) => !c.archived).sort((a, b) => b.at - a.at)[0]
+    if (next) d.cur = next.id
+    else {
+      const c = fresh()
+      d.chats.push(c)
+      d.cur = c.id
+    }
+  }
+  write()
+}
+
+export function setArchived(id: string, archived: boolean) {
+  const c = chat(id)
+  if (c) c.archived = archived || undefined
+  write()
+}
+
+/** section null — прибрати з секції. */
+export function moveToSection(id: string, section: string | null) {
+  const c = chat(id)
+  if (c) c.section = section ?? undefined
+  write()
+}
+
+export function addSection(name: string) {
+  const s = { id: crypto.randomUUID(), name }
+  db().sections.push(s)
+  write()
+  return s.id
+}
+
+export function renameSection(id: string, name: string) {
+  const s = db().sections.find((x) => x.id === id)
+  if (s) s.name = name
+  write()
+}
+
+/** Секція зникає, її релізи повертаються в загальний список. */
+export function deleteSection(id: string) {
+  const d = db()
+  d.sections = d.sections.filter((x) => x.id !== id)
+  d.chats.forEach((c) => c.section === id && delete c.section)
+  write()
+}
+
+export const sections = () => db().sections
+
 /** Для useSyncExternalStore у бічній панелі. */
 export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
 export const getVersion = () => version
@@ -155,4 +223,11 @@ export const chats = () =>
   db()
     .chats.filter((c) => c.session.release)
     .sort((a, b) => b.at - a.at)
-    .map((c) => ({ id: c.id, title: c.session.release!.title, active: c.id === db().cur }))
+    .map((c) => ({
+      id: c.id,
+      title: c.session.release!.title,
+      active: c.id === db().cur,
+      archived: !!c.archived,
+      section: db().sections.some((x) => x.id === c.section) ? c.section! : null,
+    }))
+export type ChatItem = ReturnType<typeof chats>[number]

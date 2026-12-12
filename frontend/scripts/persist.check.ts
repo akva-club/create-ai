@@ -29,7 +29,15 @@ for (const d of bad) assert.equal(parse(JSON.stringify(d)), EMPTY, JSON.stringif
 
 // Історія: битий запис відкидається, cur на неіснуючий — перший; без історії — сесія зі старого ключа.
 const a = { id: 'a', at: 1, session: ok }
-assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, { id: 'b', at: 2, session: bad[0] }] }), null), { cur: 'a', chats: [a] })
+assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, { id: 'b', at: 2, session: bad[0] }] }), null), { cur: 'a', chats: [a], sections: [] })
+// Секції й архів: биті секції відкидаються, битий прапорець — запис відкидається.
+const sec = { id: 's', name: 'EPs' }
+const a2 = { ...a, id: 'c', section: 's', archived: true }
+assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, a2, { ...a, id: 'd', archived: 'yes' }], sections: [sec, { id: 1 }] }), null), {
+  cur: 'a',
+  chats: [a, a2],
+  sections: [sec],
+})
 assert.equal(parseStore(JSON.stringify({ cur: 'zz', chats: [a] }), null).cur, 'a')
 const m = parseStore('{', JSON.stringify(ok))
 assert.equal(m.chats.length, 1)

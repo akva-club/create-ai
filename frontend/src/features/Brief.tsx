@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, mockBriefTurn, parseBrief, type BriefForm } from '../lib/brief'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, mockBriefTurn, parseBrief, splitList, type BriefForm } from '../lib/brief'
 import { load, save, type Msg } from '../lib/persist'
 import { MockTag } from '../ui'
 
@@ -53,27 +53,18 @@ function Calendar({ onPick }: { onPick(date: string): void }) {
   )
 }
 
-/** Варіанти-чипи: один вибір одразу відповідає; кілька — відповідь «a, b» кнопкою Send. */
-function Chips({ options, multi, onPick }: { options: [string, string][]; multi?: boolean; onPick(a: string): void }) {
-  const [on, setOn] = useState<string[]>([])
+/** Варіанти-чипи: один вибір одразу відповідає; кілька (multi) — збираються в поле відповіді «a, b», відправка кнопкою поля. */
+function Chips({ options, multi, onPick }: { options: [string, string][]; multi?: { text: string; setText(t: string): void }; onPick(a: string): void }) {
+  const on = multi ? splitList(multi.text) : []
+  const has = (v: string) => on.some((x) => x.toLowerCase() === v.toLowerCase())
+  const toggle = (v: string) => multi!.setText((has(v) ? on.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...on, v]).join(', '))
   return (
     <div className="chips">
       {options.map(([v, label]) => (
-        <button
-          key={v}
-          type="button"
-          className="chip"
-          aria-pressed={multi ? on.includes(v) : undefined}
-          onClick={() => (multi ? setOn((o) => (o.includes(v) ? o.filter((x) => x !== v) : [...o, v])) : onPick(v))}
-        >
+        <button key={v} type="button" className="chip" aria-pressed={multi ? has(v) : undefined} onClick={() => (multi ? toggle(v) : onPick(v))}>
           {label}
         </button>
       ))}
-      {multi && (
-        <button type="button" className="btn-primary chip-send" disabled={!on.length} onClick={() => onPick(on.join(', '))}>
-          Send{on.length ? ` ${on.length}` : ''}
-        </button>
-      )}
     </div>
   )
 }
@@ -100,10 +91,10 @@ const langName = new Intl.DisplayNames(['en'], { type: 'language' })
 const named = (codes: string[], name: (c: string) => string | undefined): [string, string][] => codes.map((c) => [c, name(c) ?? c])
 
 // Популярні варіанти — підказки для швидкої відповіді; власний варіант завжди можна написати в полі.
-const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void) => ReactNode>> = {
+const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field: { text: string; setText(t: string): void }) => ReactNode>> = {
   genre: (p) => <Chips options={['Pop', 'Hip-hop', 'Rap', 'Drill', 'R&B', 'Indie', 'Rock', 'Electronic', 'House', 'Techno', 'Phonk', 'Folk'].map((g) => [g, g])} onPick={p} />,
-  languages: (p) => <Chips multi options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} onPick={p} />,
-  countries: (p) => <Chips multi options={named(['UA', 'PL', 'RO', 'MD', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'CZ', 'LT'], countryName)} onPick={p} />,
+  languages: (p, f) => <Chips multi={f} options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} onPick={p} />,
+  countries: (p, f) => <Chips multi={f} options={named(['UA', 'PL', 'RO', 'MD', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'CZ', 'LT'], countryName)} onPick={p} />,
   region: (p) => (
     <Chips options={[...['Eastern Europe', 'Western Europe', 'Central Europe', 'Baltics', 'Balkans', 'North America', 'Latin America', 'Worldwide'].map((r): [string, string] => [r, r]), ['skip', 'Skip']]} onPick={p} />
   ),
@@ -159,7 +150,7 @@ export default function Brief({ onDone }: { onDone(): void }) {
         ))}
         {picker && (
           <li key={`pick-${step}`} className="msg ai pick">
-            {picker(answer)}
+            {picker(answer, { text, setText })}
           </li>
         )}
         {input && (

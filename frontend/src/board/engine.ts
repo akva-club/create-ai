@@ -29,11 +29,12 @@ export interface Geo {
 }
 
 // Центральний блок релізу (.ask у styles.css), центр у (0,0). Ширина стала; висота — майже весь екран на етапі брифу
-// (EDGE px згори й знизу), у межах [мін, макс] px дошки. Від розміру блоку стоять картки.
-const EDGE = 48
+// (EDGE px від кожного краю екрана), у межах [мін, макс] px дошки. Від розміру блоку стоять картки.
+// EDGE — загальне поле: блок ніколи не підходить до краю вікна ближче.
+const EDGE = 32
 function askSize(vw: number, vh: number, wide: boolean): [number, number] {
-  const [w, min, max] = wide ? [920, 520, 1000] : [600, 760, 1400]
-  const s = Math.min(1, (vw - 32) / w)
+  const [w, min, max] = wide ? [920, 560, 1400] : [600, 760, 1400]
+  const s = Math.min(1, (vw - 2 * EDGE) / w)
   return [w, Math.round(Math.min(max, Math.max(min, (vh - 2 * EDGE) / s)))]
 }
 
@@ -69,8 +70,8 @@ export function geometry(vw: number, vh: number, stage: Stage, side = 0): Geo {
     stage === 'board'
       ? { x: 0, y: (y0 + y1) / 2, s: Math.min(fw / W, vh / (y1 - y0 + 80), 1) }
       : stage === 'brief'
-        ? { x: 0, y: 0, s: Math.min(1, (fw - 32) / ask[0], (vh - 2 * EDGE) / ask[1]) }
-        : { x: 0, y: 0, s: Math.min(1, (fw - 32) / Math.min(ask[0], 640)) }
+        ? { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / ask[0], (vh - 2 * EDGE) / ask[1]) }
+        : { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / Math.min(ask[0], 640)) }
   return { vw, vh, k, miniW: vw * k, miniH: vh * k, centers, overview, ask, side }
 }
 

@@ -83,10 +83,10 @@ function LinkPreview({ link, url, fetched }: { link: MusicLink; url: string; fet
         <div className="link-tags">
           <span className={`badge ${link.source === 'unknown' ? 'badge-muted' : 'badge-accent'}`}>{link.name}</span>
           <span className="badge badge-muted">{link.kind}</span>
+          {link.id && link.source !== 'file' && <span className="label link-id">ID {link.id}</span>}
         </div>
         <h2>{meta?.title ?? (loading ? 'Reading…' : link.source === 'file' ? link.id!.replace(/\.[^.]+$/, '') : 'Title unavailable')}</h2>
         <p className="muted">{meta?.artist ?? (loading ? '\u00a0' : meta ? `Artist not provided by ${link.name}` : 'Artist unavailable')}</p>
-        {link.id && link.source !== 'file' && <p className="label link-id">ID {link.id}</p>}
       </div>
       {playable && (
         <button type="button" className="btn-ghost link-listen" aria-pressed={open} onClick={() => setListen(open ? null : url)}>
@@ -223,16 +223,21 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const late = (node: Element | null, delay: number): Animation[] =>
       node ? [node.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 450, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })] : []
     const label = q('.ask-title .label')
+    // Назва з прев'ю ≠ назві релізу (напр. «Title unavailable» → хост): стара гасне в привиді, нова проявляється в польоті.
+    const oldTitle = g?.querySelector<HTMLElement>('.link-card h2')
+    const retitle = !!oldTitle && oldTitle.textContent !== q('.ask-title h1')?.textContent
+    if (retitle) oldTitle.style.visibility = 'visible'
     const anims = [
       ...(g ? [g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' })] : []),
       bg.animate(frames, { duration: D, easing: 'linear' }),
       ...flip(q('.ask-head .cover'), f.cover, byW(f.cover)),
-      ...flip(q('.ask-title h1'), f.title, byH(f.title)),
-      // Рядок артиста з прев'ю → підпис джерела/артиста в шапці: зсув і поява.
+      ...flip(q('.ask-title h1'), f.title, byH(f.title), retitle),
+      // Рядок артиста з прев'ю → підпис джерела/артиста в шапці: зсув і поява; старий рядок гасне в привиді.
       ...(f.artist ? flip(label, f.artist, () => [1, 1], true) : late(label, D * 0.6)),
       ...flip(q('.brief .ask-row input'), f.input, (e) => [f.input!.width / e.width, f.input!.height / e.height]),
       ...flip(q('.brief .ask-row button'), f.send, () => [1, 1]),
-      ...late(q('.ask-url') ?? q('.player'), D * 0.6),
+      // Після посадки підпису: інакше він ще їде через цей рядок і тексти накладаються.
+      ...late(q('.ask-url') ?? q('.player'), D * 0.85),
       ...late(q('.chat-head'), D * 0.85),
       ...late(q('.chat-log'), D * 0.95),
     ]
