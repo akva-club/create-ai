@@ -16,7 +16,7 @@ const VIDEO = `providerVideoId creatorId url caption publishedAt views likes com
 const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds
-    profile { providerId handle displayName bio profileUrl followerCount provenance { ${PROVENANCE} } }
+    profile { providerId handle displayName bio profileUrl followerCount avatarUrl provenance { ${PROVENANCE} } }
     videos { ${VIDEO} } videoProvenance { ${PROVENANCE} } }
   references { ${VIDEO} }`
 const AUDIENCE = `creatorId countries { countryCode share } measurementWindow coverage completeness verification provenance { ${PROVENANCE} }`

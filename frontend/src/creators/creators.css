@@ -140,6 +140,13 @@
   border-radius: 50%;
   font-weight: 600;
   font-size: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.cr-ava img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .cr-star {
   display: grid;
@@ -188,11 +195,6 @@
 .cr-card details p {
   margin-top: 4px;
 }
-.cr-warn {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 .cr-aud {
   display: grid;
   gap: 6px;
@@ -209,11 +211,95 @@
 .cr-aud .cr-btn {
   justify-self: start;
 }
-.cr-countries {
+.aud {
+  display: grid;
+  gap: 6px;
+}
+.aud-top {
+  display: grid;
+  gap: 4px;
+}
+.aud-top li {
+  display: grid;
+  grid-template-columns: 26px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+}
+.aud-top b {
+  font: 500 12.5px var(--f-mono);
+  text-align: right;
+}
+.aud-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.aud-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--info);
+}
+.aud-flag {
+  position: relative;
+  display: inline-flex;
+  cursor: default;
+  border-radius: 3px;
+}
+.aud-flag img {
+  display: block;
+  width: 24px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.aud-rest .aud-flag img {
+  width: 20px;
+  height: 15px;
+}
+.aud-flag:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+.aud-flag:hover::after,
+.aud-flag:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  color: var(--text);
+  font: 12px var(--f-text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.aud-more {
+  justify-self: start;
+  padding: 2px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.aud-more:hover {
+  color: var(--text);
+}
+.aud-rest {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  font: 13px var(--f-mono);
+  gap: 6px 14px;
+}
+.aud-rest li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 12px var(--f-mono);
+  color: var(--muted);
 }
 .cr-foot {
   display: flex;

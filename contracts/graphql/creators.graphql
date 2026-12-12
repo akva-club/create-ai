@@ -5,6 +5,7 @@ type CreatorSnapshot {
   bio: String!
   profileUrl: String!
   followerCount: String
+  avatarUrl: String
   provenance: Provenance!
 }
 

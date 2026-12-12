@@ -405,6 +405,8 @@ class ResponseParserTests(SimpleTestCase):
         self.assertEqual((second["followerCount"], second["displayName"]), ("0", "fixture_two"))
         self.assertEqual(second["missingFields"], ["displayName"])
         self.assertIsNone(third["followerCount"])
+        self.assertEqual(first["avatarUrl"], "https://cdn.invalid/thumb.jpeg")
+        self.assertIsNone(second["avatarUrl"])
 
     def test_users_branches(self) -> None:
         """Accept both documented envelopes and reject unknown ones."""
@@ -421,6 +423,7 @@ class ResponseParserTests(SimpleTestCase):
         self.assertEqual(creator["providerId"], "6659752019493208069")
         self.assertEqual(creator["followerCount"], "4100000")
         self.assertEqual(creator["missingFields"], [])
+        self.assertEqual(creator["avatarUrl"], "https://cdn.invalid/medium.jpeg")
         no_stats: JsonObject = {
             "user": {"id": "1", "uniqueId": "x", "nickname": "X", "signature": ""}
         }

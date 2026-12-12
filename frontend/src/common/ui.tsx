@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { CircleAlert, Info, TriangleAlert } from 'lucide-react'
 import { STATUS_LABEL } from './format'
+import type { Notice } from './notices'
 
 const TONE: Record<string, string> = {
   LIVE: 'ok', READY: 'ok', OLLAMA: 'ok',
@@ -85,16 +87,25 @@ export function Stats({ items, className = 'cr-stats', label }: { items: [ReactN
   )
 }
 
-/** Warning badges with optional trailing note; renders nothing without warnings. */
-export function Warnings({ items, children }: { items: string[]; children?: ReactNode }) {
-  return items.length ? (
-    <p className="cr-warn">
-      {items.map((w) => (
-        <Badge key={w} tone="warn">
-          {w}
-        </Badge>
-      ))}
-      {children}
-    </p>
+const NOTICE_ICON = { warn: TriangleAlert, info: Info, err: CircleAlert }
+
+/** Readable warnings: icon, short title and one-line explanation; renders nothing without items. */
+export function Notices({ items, children }: { items: Notice[]; children?: ReactNode }) {
+  return items.length || children ? (
+    <ul className="notices">
+      {items.map((n) => {
+        const Icon = NOTICE_ICON[n.tone]
+        return (
+          <li key={n.code} className={`notice notice-${n.tone}`}>
+            <Icon size={15} aria-hidden />
+            <div>
+              <b>{n.title}</b>
+              {n.detail && <span>{n.detail}</span>}
+            </div>
+          </li>
+        )
+      })}
+      {children && <li className="notice-note">{children}</li>}
+    </ul>
   ) : null
 }

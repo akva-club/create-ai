@@ -13,6 +13,7 @@ class CreatorSnapshot:
     bio: str
     profile_url: str
     follower_count: str | None
+    avatar_url: str | None
     provenance: Provenance
 
 

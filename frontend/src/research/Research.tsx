@@ -4,7 +4,8 @@ import { getApiClient } from '../api/client'
 import type { IdeaResearchRun, Project, ResearchData } from '../api/types'
 import { compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Field, Section, Stats, Warnings } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Field, Notices, Section, Stats } from '../common/ui'
+import { notice } from '../common/notices'
 
 export const LANGS = [
   ['uk', 'Ukrainian'],
@@ -172,7 +173,7 @@ function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: Research
         ))}
         {d.partialErrors.map((e, i) => (
           <li key={`e${i}`}>
-            <Badge tone="warn">{e.code}</Badge> {e.query ? `“${e.query}”: ` : ''}
+            <Badge tone="warn">{notice(e.code).title}</Badge> {e.query ? `“${e.query}”: ` : ''}
             {e.message}
           </li>
         ))}
@@ -197,9 +198,13 @@ function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: Research
                   ['ER', pct(idea.medianEr)],
                 ]}
               />
-              <Warnings items={idea.warnings}>
-                <span className="cr-small">ER from {idea.validErSampleSize} videos</span>
-              </Warnings>
+              <Notices
+                items={idea.warnings.map((code) =>
+                  code === 'INSUFFICIENT_SAMPLE'
+                    ? notice(code, { title: 'Not enough videos for ER', detail: `${idea.validErSampleSize} ${idea.validErSampleSize === 1 ? 'video has' : 'videos have'} full stats; ER needs at least 3.` })
+                    : notice(code),
+                )}
+              />
               <details className="cr-small">
                 <summary>Reference videos ({idea.referenceVideos.length})</summary>
                 <ul className="pl-list">

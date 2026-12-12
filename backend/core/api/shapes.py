@@ -25,7 +25,7 @@ VIDEO = fields("providerVideoId creatorId url caption publishedAt views likes co
 }
 
 
-PROFILE = fields("providerId handle displayName bio profileUrl followerCount") | {
+PROFILE = fields("providerId handle displayName bio profileUrl followerCount avatarUrl") | {
     "provenance": PROVENANCE
 }
 
