@@ -159,7 +159,6 @@ function Avatar({ url, handle, name }: { url: string | null; handle: string; nam
   )
 }
 
-const AUDIENCE_LABEL: Record<string, string> = { PROVIDER_ESTIMATE: 'Provider estimate' }
 const COMPLETENESS_LABEL: Record<string, string> = { PARTIAL: 'Incomplete report', COMPLETE: 'Complete report' }
 
 /** Card warnings in plain words; the audience warning is shown in the audience section instead. */
@@ -237,7 +236,7 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
 
       <section className="cr-aud" aria-label={`Audience of @${p.handle}`}>
         <p>
-          <b>Audience</b> {audience && <Badge tone="info">{AUDIENCE_LABEL[audience.verification] ?? humanize(audience.verification)}</Badge>}
+          <b>Audience</b>
           {stale && <Badge tone="warn">Older than 24 h</Badge>}
         </p>
         {audience ? (
@@ -249,7 +248,7 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
             </p>
           </>
         ) : (
-          <Notices items={[notice('AUDIENCE_UNVERIFIED', { detail: 'Where the followers live is unknown. Content fit says nothing about the audience’s countries.' })]} />
+          <Notices items={[notice('AUDIENCE_UNVERIFIED', { title: 'Not checked', detail: '' })]} />
         )}
         <Button busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
           {audience ? 'Refresh' : 'Check'} audience · {COST.audience} credits
