@@ -2,7 +2,11 @@ import strawberry
 from strawberry.types import Info
 
 from backend.core.api.graphql import domain_resolver, to_api
+from backend.core.api.serialization import presentation
+from backend.core.application import creator_discovery
 from backend.core.creators import services
+from backend.core.creators.serialization import audience_payload, search_payload
+from backend.core.creators.types import AudienceSnapshot, SearchRun
 from backend.core.projects.serialization import read_project
 from backend.core.projects.types import Project
 
@@ -32,3 +36,36 @@ class CreatorsMutation:
         user = info.context.request.user
         services.set_creator_rate(user, project_id, creator_id, rate_minor)
         return to_api(Project, read_project(user, project_id))
+
+    @strawberry.mutation
+    @domain_resolver
+    def search_creators(self, info: Info, project_id: strawberry.ID, query: str) -> SearchRun:
+        """Search, enrich and score creators for the project's latest brief."""
+        run = creator_discovery().search(info.context.request.user, project_id, query)
+        return to_api(SearchRun, presentation(search_payload(run)))
+
+    @strawberry.mutation
+    @domain_resolver
+    def verify_audience(
+        self, info: Info, project_id: strawberry.ID, creator_id: strawberry.ID, refresh: bool
+    ) -> AudienceSnapshot:
+        """Return a result creator's audience estimate, buying one when needed or refreshed."""
+        snapshot = creator_discovery().verify_audience(
+            info.context.request.user, project_id, creator_id, refresh
+        )
+        return to_api(AudienceSnapshot, presentation(audience_payload(snapshot)))
+
+    @strawberry.mutation
+    @domain_resolver
+    def refresh_creator_metrics(
+        self,
+        info: Info,
+        project_id: strawberry.ID,
+        search_run_id: strawberry.ID,
+        creator_id: strawberry.ID,
+    ) -> SearchRun:
+        """Save a copy of a search with one creator's profile and videos refetched."""
+        run = creator_discovery().refresh_metrics(
+            info.context.request.user, project_id, search_run_id, creator_id
+        )
+        return to_api(SearchRun, presentation(search_payload(run)))

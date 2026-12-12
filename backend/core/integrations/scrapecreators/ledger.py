@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from backend.core.errors import DomainError
@@ -51,6 +52,11 @@ class CreditLedger:
             for call in ApiCall.objects.order_by("created_at", "id")
         ]
         return self.calculator.status(rows, self.keys.key_ids)
+
+    def charged(self, operation_id: UUID) -> int:
+        """Return the credits known to be charged for one operation."""
+        total = ApiCall.objects.filter(operation_id=operation_id).aggregate(total=Sum("charged"))
+        return total["total"] or 0
 
     def reserve(
         self,

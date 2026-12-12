@@ -25,8 +25,8 @@ type Parse = Callable[[JsonObject], ParsedPayload]
 class ProviderGateway:
     """Serve provider data from the project cache or a single accounted call.
 
-    Cache hits never touch the provider or the ledger. Audience estimates are bought
-    only on ``refresh``; otherwise the latest one of any age is served.
+    Cache hits never touch the provider or the ledger. The latest audience estimate of
+    any age is reused; a new one is bought only when none is saved or on ``refresh``.
     """
 
     def __init__(
@@ -115,7 +115,7 @@ class ProviderGateway:
     def audience(
         self, project: Project, creator: Creator, *, refresh: bool, operation_id: UUID
     ) -> FetchedSnapshot:
-        """Return the latest audience estimate; only ``refresh`` buys a new one (26 credits)."""
+        """Return the latest audience estimate, buying one (26 credits) when none is saved."""
         return self._fetch(
             project,
             ProviderRequest.audience(creator.handle),

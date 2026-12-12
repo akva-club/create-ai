@@ -74,4 +74,7 @@ type Budget {
 extend type Mutation {
   setShortlist(projectId: ID!, creatorIds: [ID!]!): Project!
   setCreatorRate(projectId: ID!, creatorId: ID!, rateMinor: Int): Project!
+  searchCreators(projectId: ID!, query: String!): SearchRun!
+  verifyAudience(projectId: ID!, creatorId: ID!, refresh: Boolean!): AudienceSnapshot!
+  refreshCreatorMetrics(projectId: ID!, searchRunId: ID!, creatorId: ID!): SearchRun!
 }
