@@ -301,6 +301,35 @@ class IdeaValidatorTests(SimpleTestCase):
         )
         self.assertEqual(names, {"paris", "bucharest"})
 
+    def test_common_words_are_not_names(self) -> None:
+        """Ignore words also written in lowercase, after emoji or line breaks, and contractions."""
+        names = IdeaValidator.foreign_names(
+            [
+                "Live at Newcastle 🎸 Comment below\nSave this #guitar",
+                "Song by Royston, Play it loud. I'll play the guitar #Guitar",
+                "A Dragonette's cover with Martin",
+            ],
+            [],
+        )
+        self.assertEqual(names, {"newcastle", "royston", "dragonette", "martin"})
+
+    def test_names_count_only_where_the_idea_writes_them_as_names(self) -> None:
+        """Flag a borrowed name only when the idea capitalizes it mid-sentence."""
+        sample = self.sample()
+        alias = str(sample.visible[0]["evidenceAlias"])
+        validator = IdeaValidator(sample, [])
+        validator.foreign = {"play", "newcastle"}
+        cases = [
+            (idea(proposal="Friends play the chorus on a rooftop at dusk.", video_ids=[alias]), []),
+            (
+                idea(proposal="Friends sing the chorus in Newcastle.", video_ids=[alias]),
+                ["FOREIGN_ENTITY"],
+            ),
+        ]
+        for case, expected in cases:
+            with self.subTest(proposal=case.proposal):
+                self.assertEqual(validator.issues(case), expected)
+
 
 class MaterializeTests(SimpleTestCase):
     def test_materialize(self) -> None:

@@ -31,7 +31,7 @@ class OllamaClientTests(SimpleTestCase):
         }
         self.open.return_value = io.BytesIO(json.dumps(envelope).encode())
         result = self.client.generate(
-            {"rules": "Use saved evidence."}, CampaignCopy, task="campaign"
+            {"rules": "Use saved evidence."}, CampaignCopy, task="campaign", timeout_seconds=42
         )
         self.assertEqual(result.copy, valid_copy())
         self.assertEqual(result.model, "fixture-model")
@@ -40,7 +40,7 @@ class OllamaClientTests(SimpleTestCase):
         request = self.open.call_args.args[0]
         payload = json.loads(request.data)
         self.assertEqual(request.full_url, "http://generator.test/api/chat")
-        self.assertEqual(self.open.call_args.kwargs, {"timeout": 60})
+        self.assertEqual(self.open.call_args.kwargs, {"timeout": 42})
         self.assertEqual(payload["format"], CampaignCopy.model_json_schema())
         self.assertFalse(payload["stream"])
         self.assertFalse(payload["think"])
@@ -73,7 +73,7 @@ class OllamaClientTests(SimpleTestCase):
                 self.open.reset_mock()
                 self.open.return_value = io.BytesIO(body)
                 with self.assertRaises(DomainError) as caught:
-                    self.client.generate({}, CampaignCopy, task="campaign")
+                    self.client.generate({}, CampaignCopy, task="campaign", timeout_seconds=60)
                 self.assertEqual(caught.exception.code, "LLM_UNAVAILABLE")
                 self.open.assert_called_once()
 
@@ -90,7 +90,7 @@ class OllamaClientTests(SimpleTestCase):
                 self.open.reset_mock()
                 self.open.side_effect = failure
                 with self.assertRaises(DomainError) as caught:
-                    self.client.generate({}, CampaignCopy, task="campaign")
+                    self.client.generate({}, CampaignCopy, task="campaign", timeout_seconds=60)
                 self.assertEqual(caught.exception.code, "LLM_UNAVAILABLE")
                 self.assertIs(caught.exception.__cause__, failure)
                 self.assertNotIn("private", caught.exception.message)
@@ -100,7 +100,7 @@ class OllamaClientTests(SimpleTestCase):
         """Refuse a context that would not fit the model window without calling it."""
         context = {"rules": "x" * self.client.MAX_PROMPT_CHARS}
         with self.assertRaises(DomainError) as caught:
-            self.client.generate(context, CampaignCopy, task="campaign")
+            self.client.generate(context, CampaignCopy, task="campaign", timeout_seconds=60)
         self.assertEqual(caught.exception.code, "LLM_UNAVAILABLE")
         self.open.assert_not_called()
 
@@ -108,20 +108,22 @@ class OllamaClientTests(SimpleTestCase):
         """Enforce the response limit before attempting JSON decoding."""
         self.open.return_value = io.BytesIO(b"x" * (self.client.MAX_RESPONSE_BYTES + 1))
         with self.assertRaises(DomainError) as caught:
-            self.client.generate({}, CampaignCopy, task="campaign")
+            self.client.generate({}, CampaignCopy, task="campaign", timeout_seconds=60)
         self.assertEqual(caught.exception.code, "LLM_UNAVAILABLE")
         self.open.assert_called_once()
 
     def test_invalid_configuration_is_rejected_before_io(self) -> None:
         """Reject missing models, invalid endpoints, and unbounded timeouts immediately."""
-        for url, model, timeout in [
-            ("file:///tmp/model", "fixture-model", 60),
-            ("http://user:password@generator.test", "fixture-model", 60),
-            ("http://generator.test", "", 60),
-            ("http://generator.test", "fixture-model", 0),
-            ("http://generator.test", "fixture-model", float("inf")),
+        for url, model in [
+            ("file:///tmp/model", "fixture-model"),
+            ("http://user:password@generator.test", "fixture-model"),
+            ("http://generator.test", ""),
         ]:
-            with self.subTest(url=url, timeout=timeout), self.assertRaises(DomainError) as caught:
-                OllamaClient(url, model, timeout)
+            with self.subTest(url=url, model=model), self.assertRaises(DomainError) as caught:
+                OllamaClient(url, model)
+            self.assertEqual(caught.exception.code, "CONFIGURATION_ERROR")
+        for timeout in [0, -1, float("inf"), float("nan")]:
+            with self.subTest(timeout=timeout), self.assertRaises(DomainError) as caught:
+                self.client.generate({}, CampaignCopy, task="campaign", timeout_seconds=timeout)
             self.assertEqual(caught.exception.code, "CONFIGURATION_ERROR")
         self.open.assert_not_called()

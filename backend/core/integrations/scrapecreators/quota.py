@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Protocol
 
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
@@ -58,6 +58,13 @@ class QuotaStatus:
         """Return True when ``credits`` fit into the available amount."""
         return credits <= self.available_to_spend
 
+    def require(self, credits: int) -> None:
+        """Raise QUOTA_EXCEEDED unless an operation's upper credit bound is spendable."""
+        if not self.can_spend(credits):
+            raise DomainError(
+                QUOTA_EXCEEDED, f"This operation may need up to {credits} provider credits."
+            )
+
     def payer(self, key_ids: Sequence[str], cost: int) -> str:
         """Return the first of ``key_ids`` able to pay ``cost``; raise QUOTA_EXCEEDED otherwise."""
         remaining = [(key_id, self.remaining_by_key.get(key_id)) for key_id in key_ids]
@@ -83,6 +90,14 @@ class QuotaStatus:
             "availableToSpend": self.available_to_spend,
             "unresolvedCalls": self.unresolved_calls,
         }
+
+
+class QuotaReader(Protocol):
+    """Spendable provider credits."""
+
+    def status(self) -> QuotaStatus:
+        """Return the current quota."""
+        ...
 
 
 class QuotaCalculator:

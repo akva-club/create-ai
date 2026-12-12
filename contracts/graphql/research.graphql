@@ -14,3 +14,20 @@ type IdeaResearchRun {
   creditsCharged: Int!
   data: JSON!
 }
+
+type IdeaResearchPlan {
+  queries: [String!]!
+  maxQueries: Int!
+  estimatedCredits: Int!
+  maxVideos: Int!
+  availableToSpend: Int!
+}
+
+extend type Query {
+  ideaResearchPlan(projectId: ID!, queries: [String!]!, days: Int!): IdeaResearchPlan!
+}
+
+extend type Mutation {
+  runIdeaResearch(projectId: ID!, queries: [String!]!, days: Int!): IdeaResearchRun!
+  regroupIdeaResearch(projectId: ID!, researchRunId: ID!): IdeaResearchRun!
+}

@@ -10,13 +10,15 @@ database transaction. It validates semantic constraints before assembling and sa
 the result. Failed operations persist `FAILED` with no substituted result and raise
 a domain error. Unexpected bugs propagate with their original cause.
 
-The client sends `POST /api/chat` with streaming and thinking disabled, the Pydantic output
-schema, an explicit context window (`num_ctx` 12288), a bounded output-token budget
-(`num_predict` 900), and instructions to produce English JSON. A context longer than
-22776 characters, two per token of the window left after output, is refused before
-the request, so the model never sees a silently truncated prompt. It checks response size, completion, model identity, JSON structure,
-and the output model; output cut at the token limit (`done_reason` `length`) is
-rejected. Network, protocol, and schema failures become sanitized `LLM_UNAVAILABLE`
+The client sends `POST /api/chat` with streaming and thinking disabled, the Pydantic
+output schema, an explicit context window (`num_ctx` 12288), a bounded output-token
+budget (`num_predict` 900), and instructions to produce English JSON. A context
+longer than 22776 characters, two per token of the window left after output, is
+refused before the request, so the model never sees a silently truncated prompt. It
+checks response size, completion, model identity, JSON structure, and the output
+model; output cut at the token limit (`done_reason` `length`) is rejected. Each call
+carries its caller's timeout: 60 seconds for campaigns, at most 45 for idea
+research. Network, protocol, and schema failures become sanitized `LLM_UNAVAILABLE`
 errors with the original diagnostic cause retained.
 
 | Module | Responsibility |

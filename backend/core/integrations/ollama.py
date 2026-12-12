@@ -28,9 +28,9 @@ class CopyGenerator(Protocol):
     """Generate one validated structured result, or raise a domain error."""
 
     def generate[T: BaseModel](
-        self, context: JsonObject, output_model: type[T], *, task: str
+        self, context: JsonObject, output_model: type[T], *, task: str, timeout_seconds: float
     ) -> GenerationResult[T]:
-        """Produce English copy for the requested task without retries or substitutions."""
+        """Produce English copy within ``timeout_seconds``, without retries or substitutions."""
         ...
 
 
@@ -43,7 +43,7 @@ class OllamaClient:
     CHARS_PER_TOKEN = 2
     MAX_PROMPT_CHARS = (CONTEXT_TOKENS - OUTPUT_TOKENS) * CHARS_PER_TOKEN
 
-    def __init__(self, base_url: str, model: str, timeout_seconds: float = 60) -> None:
+    def __init__(self, base_url: str, model: str) -> None:
         """Validate configuration and construct a client without performing network I/O."""
         parsed = urlsplit(base_url)
         if (
@@ -55,19 +55,22 @@ class OllamaClient:
             or parsed.fragment
             or not model.strip()
             or len(model) > 200
-            or timeout_seconds <= 0
-            or not math.isfinite(timeout_seconds)
         ):
             raise DomainError("CONFIGURATION_ERROR", "Invalid Ollama configuration.")
         self.endpoint = base_url.rstrip("/") + "/api/chat"
         self.model = model
-        self.timeout_seconds = timeout_seconds
         self.opener = build_opener()
 
     def generate[T: BaseModel](
-        self, context: JsonObject, output_model: type[T], *, task: str
+        self, context: JsonObject, output_model: type[T], *, task: str, timeout_seconds: float
     ) -> GenerationResult[T]:
-        """Request structured English output; reject transport and schema failures."""
+        """Request structured English output; reject transport and schema failures.
+
+        Raises CONFIGURATION_ERROR for a non-positive timeout and LLM_UNAVAILABLE for an
+        oversized context before any request.
+        """
+        if timeout_seconds <= 0 or not math.isfinite(timeout_seconds):
+            raise DomainError("CONFIGURATION_ERROR", "Invalid generation timeout.")
         prompt = json.dumps(context)
         if len(prompt) > self.MAX_PROMPT_CHARS:
             raise DomainError("LLM_UNAVAILABLE", "Generation context exceeds the prompt limit.")
@@ -101,7 +104,7 @@ class OllamaClient:
         )
         started = monotonic()
         try:
-            with self.opener.open(request, timeout=self.timeout_seconds) as response:
+            with self.opener.open(request, timeout=timeout_seconds) as response:
                 body = response.read(self.MAX_RESPONSE_BYTES + 1)
                 if len(body) > self.MAX_RESPONSE_BYTES:
                     raise DomainError("LLM_UNAVAILABLE", "Generation response exceeds the limit.")

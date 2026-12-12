@@ -25,8 +25,7 @@ from backend.core.creators.models import Creator, DataSnapshot, SearchRun
 from backend.core.creators.runs import Outcome, SearchRunRecorder
 from backend.core.creators.services import result_creator
 from backend.core.errors import DomainError
-from backend.core.integrations.scrapecreators.errors import QUOTA_EXCEEDED
-from backend.core.integrations.scrapecreators.quota import QuotaStatus
+from backend.core.integrations.scrapecreators.quota import QuotaReader
 from backend.core.integrations.scrapecreators.requests import OperationCosts, ProviderRequest
 from backend.core.integrations.scrapecreators.snapshots import FetchedSnapshot
 from backend.core.projects.models import Project
@@ -67,14 +66,6 @@ class CreatorSource(Protocol):
         self, project: Project, creator: Creator, *, refresh: bool, operation_id: UUID
     ) -> FetchedSnapshot:
         """Return the latest audience estimate, buying one when needed."""
-        ...
-
-
-class QuotaReader(Protocol):
-    """Spendable provider credits."""
-
-    def status(self) -> QuotaStatus:
-        """Return the current quota."""
         ...
 
 
@@ -128,7 +119,7 @@ class CreatorDiscovery:
         if brief is None:
             invalid("Confirm a brief before searching for creators.")
         with operation(project) as operation_id:
-            self._require_credits(OperationCosts.SEARCH)
+            self.quota.status().require(OperationCosts.SEARCH)
             run = self.runs.start(project, brief, query, operation_id)
             return self.runs.complete(
                 run, lambda: self._search(project, brief, query, operation_id)
@@ -168,7 +159,7 @@ class CreatorDiscovery:
             invalid("The creator is absent from this search.")
         creator = Creator.objects.get(pk=creator_key)
         with operation(project) as operation_id:
-            self._require_credits(OperationCosts.REFRESH_CREATOR)
+            self.quota.status().require(OperationCosts.REFRESH_CREATOR)
             run = self.runs.start(project, source.brief, source.query, operation_id)
             return self.runs.complete(
                 run, lambda: self._refreshed(project, source, saved, creator, operation_id)
@@ -269,13 +260,6 @@ class CreatorDiscovery:
             now=self._clock(),
         )
         return SearchStatus.MIXED, saved.replacing(refreshed)
-
-    def _require_credits(self, cost: int) -> None:
-        """Raise QUOTA_EXCEEDED unless the operation's upper credit bound is spendable."""
-        if not self.quota.status().can_spend(cost):
-            raise DomainError(
-                QUOTA_EXCEEDED, f"This operation may need up to {cost} provider credits."
-            )
 
     def _expired(self, started: float) -> bool:
         """Return True once the enrichment time budget has run out."""

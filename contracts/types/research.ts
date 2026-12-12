@@ -18,6 +18,13 @@ export interface IdeaResearchRun {
   data: ResearchData;
 }
 
+export interface IdeaResearchPlan {
+  queries: string[];
+  maxQueries: number;
+  estimatedCredits: number;
+  maxVideos: number;
+  availableToSpend: number;
+}
 
 export interface ResearchVideo extends VideoSnapshot {
   provenance: Provenance;

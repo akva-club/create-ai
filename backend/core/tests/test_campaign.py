@@ -237,9 +237,7 @@ class CampaignTests(TestCase):
         self.assertIs(output_model, campaign_contracts.CampaignCopy)
         self.assertEqual(
             generate.call_args.kwargs,
-            {
-                "task": "campaign",
-            },
+            {"task": "campaign", "timeout_seconds": CampaignService.GENERATION_TIMEOUT_SECONDS},
         )
         self.assertIn("PB-HOOK", context["allowed_evidence_ids"])
         generate.assert_called_once()

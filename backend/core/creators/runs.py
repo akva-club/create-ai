@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Protocol
 from uuid import UUID
 
 from django.utils import timezone
@@ -12,17 +11,10 @@ from backend.core.common.types import JsonObject
 from backend.core.creators.matches import SearchStatus
 from backend.core.creators.models import SearchRun
 from backend.core.errors import DomainError
+from backend.core.integrations.scrapecreators.ledger import ChargeReader
 from backend.core.projects.models import Project
 
 type Outcome = tuple[str, JsonObject]
-
-
-class ChargeReader(Protocol):
-    """Credits charged for one operation."""
-
-    def charged(self, operation_id: UUID) -> int:
-        """Return the credits charged for ``operation_id``."""
-        ...
 
 
 class SearchRunRecorder:

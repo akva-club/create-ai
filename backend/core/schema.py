@@ -8,10 +8,11 @@ from backend.core.creators.schema import CreatorsMutation
 from backend.core.health import HealthQuery
 from backend.core.outreach.schema import OutreachMutation
 from backend.core.projects.schema import ProjectsMutation, ProjectsQuery
+from backend.core.research.schema import ResearchMutation, ResearchQuery
 
 
 @strawberry.type
-class Query(HealthQuery, ProjectsQuery):
+class Query(HealthQuery, ProjectsQuery, ResearchQuery):
     pass
 
 
@@ -22,6 +23,7 @@ class Mutation(
     CreatorsMutation,
     CampaignsMutation,
     OutreachMutation,
+    ResearchMutation,
 ):
     pass
 

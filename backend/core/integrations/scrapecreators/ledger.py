@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
 from django.db import connection, transaction
@@ -16,6 +17,14 @@ from backend.core.integrations.scrapecreators.keys import KeyPool
 from backend.core.integrations.scrapecreators.quota import LedgerRow, QuotaCalculator, QuotaStatus
 from backend.core.integrations.scrapecreators.requests import ProviderRequest
 from backend.core.projects.models import Project
+
+
+class ChargeReader(Protocol):
+    """Credits charged for one operation."""
+
+    def charged(self, operation_id: UUID) -> int:
+        """Return the credits charged for ``operation_id``."""
+        ...
 
 
 class CreditLedger:

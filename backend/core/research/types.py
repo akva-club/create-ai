@@ -18,3 +18,12 @@ class IdeaResearchRun:
     error: str
     credits_charged: int
     data: JSON
+
+
+@strawberry.type
+class IdeaResearchPlan:
+    queries: list[str]
+    max_queries: int
+    estimated_credits: int
+    max_videos: int
+    available_to_spend: int
