@@ -103,19 +103,15 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   const sec = menu?.section
   return (
     <>
-      {!open && (
-        <button type="button" className="btn-ghost side-toggle" aria-label="Open sidebar" onClick={() => toggle(true)}>
-          <PanelLeftOpen size={18} />
-        </button>
-      )}
+      {/* One button for both states: it slides with the panel between the panel header and the window corner. */}
+      <button type="button" className="btn-ghost side-toggle" aria-label={open ? 'Close sidebar' : 'Open sidebar'} aria-expanded={open} onClick={() => toggle(!open)}>
+        {open ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+      </button>
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={startResize} />
       <aside className="side" aria-label="Releases">
         <div className="side-brand">
           <span className="logo">A</span>
           <b>AKVA CLUB</b>
-          <button type="button" className="btn-ghost side-close" aria-label="Close sidebar" onClick={() => toggle(false)}>
-            <PanelLeftClose size={18} />
-          </button>
         </div>
         <button type="button" className="side-item side-new" aria-current={!started(load()) || undefined} onClick={() => go(newChat)}>
           <SquarePen size={16} /> New release
@@ -168,7 +164,6 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
                 </Item>
               )}
               <Item
-                sub
                 onClick={() => {
                   const name = prompt('Section name')?.trim()
                   if (name) moveToSection(c.id, addSection(name))

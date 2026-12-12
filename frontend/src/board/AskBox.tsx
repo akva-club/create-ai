@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { DomainError, getApiClient } from '../api/client'
-import type { Conversation, ConversationFact, IntakeMessage, IntakeResponse } from '../api/types'
+import type { Conversation, ConversationFact, IntakeMessage } from '../api/types'
 import { IntakeAnalysis } from '../intake/IntakeAnalysis'
 import { ConversationFacts } from '../intake/ConversationFacts'
 import { conversationSession, importable } from '../intake/conversations'
-import { conversationResult } from '../intake/intake'
 import Brief from '../briefs/Brief'
-import { load, save, signedIn, type Msg } from '../sessions/persist'
-import { EASE_UI, ease3, finished } from './engine'
+import { load, save, signedIn, type Msg, type Session } from '../sessions/persist'
+import { EASE_UI, finished } from './engine'
 
 export interface Release {
   title: string
@@ -27,10 +26,14 @@ export interface Release {
 
 const MAX = 20 * 1024 * 1024
 
-/** The element's box in its parent's layout units (computed left/top/width/height), as a keyframe. */
-function frame(el: HTMLElement): Keyframe {
-  const { left, top, width, height } = getComputedStyle(el)
-  return { left, top, width, height }
+/** Where the input row sits on the board, in layout units (camera-independent): the form's computed position and own shift
+ * (the bare field is centred with translateY(-50%)) plus the row's offset in it. */
+function rowBox(form: HTMLElement): { x: number; y: number; w: number; h: number } | null {
+  const row = form.querySelector<HTMLElement>('.ask-row')
+  if (!row) return null
+  const { left, top, transform } = getComputedStyle(form)
+  const m = new DOMMatrix(transform === 'none' ? undefined : transform)
+  return { x: parseFloat(left) + m.e + row.offsetLeft, y: parseFloat(top) + m.f + row.offsetTop, w: row.offsetWidth, h: row.offsetHeight }
 }
 
 
@@ -49,24 +52,32 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
   const [pending, setPending] = useState(false)
   const [asked, setAsked] = useState('')
   const launch = useRef<DOMRect | null>(null)
-  const opened = useRef<Keyframe | null>(null)
-  const talking = !!conversation || pending
+  const opened = useRef<ReturnType<typeof rowBox>>(null)
+  // The chat opens only with the first reply: while it is pending the bare field waits with its stop button, so a failed request
+  // returns the text to the field without opening and closing the chat.
+  const talking = !!conversation
   useLayoutEffect(() => { if (!release) onTalking(talking) }, [release, talking, onTalking])
-  // The chat panel grows out of the bare input box: the input stays in place and slides down instead of jumping to the panel top.
-  // The bare field has no backdrop, so the panel's fades in while it grows; the chat inside is clipped to it until it is open.
+  // The chat panel opens at its full size and its backdrop fades in; the input slides from the bare field's place to the panel bottom.
+  // The slide eases the panel's side and bottom padding from the field's edges to its own.
   useLayoutEffect(() => {
     const f = intake.current
-    const from = opened.current
+    const r = opened.current
     opened.current = null
-    if (!talking || !f || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const { backgroundColor, boxShadow } = getComputedStyle(f)
-    f.animate(
+    if (!talking || !f || !r || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const s = getComputedStyle(f)
+    const [l, t, w, h] = [s.left, s.top, s.width, s.height].map(parseFloat)
+    // The row is width: 100% of the panel content plus its own padding and border.
+    const row = f.querySelector<HTMLElement>('.ask-row')
+    const extra = row ? row.offsetWidth - parseFloat(getComputedStyle(row).width) : 0
+    const a = f.animate(
       [
-        { ...from, backgroundColor: 'transparent', boxShadow: 'none', overflow: 'clip' },
-        { ...frame(f), backgroundColor, boxShadow, overflow: 'clip' },
+        { paddingLeft: `${r.x - l}px`, paddingRight: `${l + w - r.x - r.w + extra}px`, paddingBottom: `${t + h - r.y - r.h}px`, backgroundColor: 'transparent', boxShadow: 'none' },
+        { paddingLeft: s.paddingLeft, paddingRight: s.paddingRight, paddingBottom: s.paddingBottom, backgroundColor: s.backgroundColor, boxShadow: s.boxShadow },
       ],
       { duration: 280, easing: EASE_UI },
     )
+    // A chat that closes again before it is open (a failed request) drops the slide: the bare field keeps its own padding.
+    return () => a.cancel()
   }, [talking])
   const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
@@ -93,7 +104,7 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
   const from = useRef<{ s: number; chat?: DOMRect; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
 
   const ghost = useRef<HTMLElement | null>(null)
-  const take = (r: Release | string, history: IntakeMessage[] = conversation?.messages ?? []) => {
+  const take = (r: Release | string, history: Session['intake'] | null = conversation) => {
     if (typeof r === 'string') return setError(r)
     setError('')
     setText('')
@@ -111,7 +122,8 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
         title: rect('.link-card h2'),
         artist: rect('.link-body > .muted'),
         input,
-        send: rect('.ask-row [type=submit]'),
+        // Submit or, while the reply is pending, Stop: the same square in the same place.
+        send: rect('.ask-row .btn-primary'),
       }
     // The open conversation carries on in the brief: nothing of it fades out, so it needs no ghost copy.
     if (f && !open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -124,7 +136,7 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
       f.after(g)
       ghost.current = g
     }
-    onCreate(r, history.map((m): Msg => ({ from: m.role === 'user' ? 'me' : 'ai', text: m.content })))
+    onCreate(r, (history?.messages ?? []).map((m, i): Msg => ({ from: m.role === 'user' ? 'me' : 'ai', text: m.content, at: history?.times?.[i] })))
   }
 
 
@@ -157,17 +169,8 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     const byW = (S?: DOMRect) => (E: DOMRect): [number, number] => [S!.width / E.width, S!.width / E.width]
 
 
-    const bg = q('.ask-bg')!
-    const E = bg.getBoundingClientRect()
-    const S = f.card ?? f.chat ?? f.input!
-    const r0 = 10
-    const frames = Array.from({ length: 25 }, (_, n): Keyframe => {
-      const p = ease3(n / 24)
-      const [w, h] = [S.width + (E.width - S.width) * p, S.height + (E.height - S.height) * p]
-      const [x, y] = [S.left + (E.left - S.left) * p, S.top + (E.top - S.top) * p]
-      const [sx, sy, r] = [w / E.width, h / E.height, r0 + (14 - r0) * p]
-      return { transformOrigin: '0 0', transform: `translate(${(x - E.left) / f.s}px,${(y - E.top) / f.s}px) scale(${sx},${sy})`, borderRadius: `${r / sx}px / ${r / sy}px` }
-    })
+    // The release block's backdrop fades in at its own size; after an open chat it is already there, in the same place.
+    const bg = f.chat ? [] : [q('.ask-bg')!.animate([{ opacity: 0 }, { opacity: 1 }], ui)]
     const late = (node: Element | null, delay: number): Animation[] =>
       node ? [node.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 450, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })] : []
     const label = q('.ask-title .label')
@@ -177,7 +180,7 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     if (retitle) oldTitle.style.visibility = 'visible'
     const anims = [
       ...(g ? [g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' })] : []),
-      bg.animate(frames, { duration: D, easing: 'linear' }),
+      ...bg,
       ...flip(q('.ask-head .cover'), f.cover, byW(f.cover)),
       ...flip(q('.ask-title h1'), f.title, byH(f.title), retitle),
 
@@ -238,16 +241,17 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     const controller = new AbortController()
     request.current = controller
     const messages: IntakeMessage[] = [...(conversation?.messages ?? []), { role: 'user', content: message }]
-    opened.current = intake.current ? frame(intake.current) : null
-    launch.current = intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null
+    const sentAt = Date.now()
+    opened.current = intake.current ? rowBox(intake.current) : null
+    launch.current = talking ? (intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null) : null
     setAsked(message)
-    setText('')
+    // The bare field keeps the text in view while the first reply is pending.
+    if (talking) setText('')
     setPending(true)
     setError('')
     let id = memory?.id
     try {
-      let history: IntakeMessage[]
-      let result: IntakeResponse | null
+      let history: NonNullable<Session['intake']>
       if (signedIn()) {
         // Accounts store each turn; the server reads recent turns and the facts it keeps.
         if (!id) {
@@ -260,16 +264,21 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
         show(stored)
         // Saved now, not by the effect: a track opens the brief in this render, and it continues this conversation.
         save({ conversation: { id: stored.id, facts: stored.facts } })
-        history = conversationSession(stored).intake?.messages ?? []
-        result = conversationResult(stored)
+        history = conversationSession(stored).intake ?? { messages: [], result: null }
       } else {
-        result = await api.analyzeIntake(messages, controller.signal)
+        const result = await api.analyzeIntake(messages, controller.signal)
         if (controller.signal.aborted) return
-        history = [...messages, { role: 'assistant', content: result.reply }]
-        setConversation({ messages: history, result })
+        // A conversation saved before send times were kept stays untimed rather than guessing its earlier times.
+        const times = conversation && !conversation.times ? undefined : [...(conversation?.times ?? []), sentAt, Date.now()]
+        history = { messages: [...messages, { role: 'assistant', content: result.reply }], result, times }
+        setConversation(history)
       }
       // A recognized track continues straight into the brief, carrying this conversation along.
-      const source = result?.source
+      const source = history.result?.source
+      const track = source?.kind === 'track' && !!source.title
+      // In the same render as the chat opening: its slide-in reads the chat block's final board geometry.
+      if (!track) onTalking(true)
+      setText('')
       if (source?.kind === 'track' && source.title)
         take({ title: source.title, url: source.url, file: null, audioUrl: null,
           cover: source.coverUrl, source: source.provider, artistHint: source.artist }, history)

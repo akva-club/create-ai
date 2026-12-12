@@ -50,16 +50,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 0 8px 6px;
-}
-.side-close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-left: auto;
-  padding: 0;
-  border-radius: 8px;
+  min-height: 30px; /* the row the panel toggle sits at the right end of (.side-toggle) */
+  padding: 0 38px 8px 6px;
 }
 .side-brand .logo {
   width: 26px;
@@ -159,6 +151,12 @@
   color: var(--text);
   background: var(--surface-2);
 }
+.side-more:active {
+  transform: translateY(-50%) scale(0.97);
+}
+.side-sec .side-more:active {
+  transform: scale(0.97);
+}
 .side-more:focus-visible {
   outline: 2px solid var(--accent);
   opacity: 1;
@@ -250,7 +248,8 @@
 .menu-i.danger {
   color: var(--err);
 }
-/* Button that expands the collapsed panel; above the release block, which has 16 px at the top (EDGE in engine.ts). */
+/* Panel toggle. Collapsed: in the window corner, above the release block, which has 16 px at the top (EDGE in engine.ts).
+   Open: at the right end of the brand row (panel top padding 15 px, right padding 8 px + 1 px border); it slides between the two with the panel. */
 .side-toggle {
   position: fixed;
   top: 6px;
@@ -262,6 +261,13 @@
   height: 34px;
   padding: 0;
   border-radius: 8px;
+  transition: left 0.3s cubic-bezier(0.65, 0, 0.35, 1), top 0.3s cubic-bezier(0.65, 0, 0.35, 1), width 0.3s cubic-bezier(0.65, 0, 0.35, 1), height 0.3s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.side-on .side-toggle {
+  top: 15px;
+  left: calc(var(--sideW) - 39px);
+  width: 30px;
+  height: 30px;
 }
 /* Narrow window: the panel is a drawer over the board, the board has no margin (--side 0). */
 @media (max-width: 1099px) {
@@ -293,7 +299,7 @@
 }
 .side-resize:hover,
 .side-resize:active {
-  background: var(--line-2);
+  background: linear-gradient(to right, transparent 2.5px, #3b82f6 2.5px 3.5px, transparent 3.5px);
 }
 @media (max-width: 1099px) {
   .side-on .side-resize {
@@ -302,6 +308,7 @@
 }
 /* While dragging, the panel and the board follow the pointer without easing. */
 .side-resizing .side,
+.side-resizing .side-toggle,
 .side-resizing .account-menu {
   transition: none;
 }

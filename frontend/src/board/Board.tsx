@@ -20,6 +20,10 @@ const panel = () => (document.documentElement.classList.contains('side-on') ? si
 const SIDE_MS = 300
 // On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
 let lastAsk: DOMRect | null = null
+// Its input row (also of a bare start field): the input slides from it between a chat and a new release.
+let lastRow: DOMRect | null = null
+// And its square send button.
+let lastSend: DOMRect | null = null
 
 const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
@@ -73,7 +77,8 @@ export default function Board() {
     const s = load()
     const release: Release | null = s.release && { ...s.release, file: null, audioUrl: null }
     const ready = !!release && savedDone(s)
-    return { release, ready, stage: (ready ? 'board' : release ? 'brief' : 'intake') as Stage }
+    // A saved intake conversation reopens in the brief chat block, so mounting it is no stage change and moves no camera.
+    return { release, ready, stage: (ready ? 'board' : release || s.intake ? 'brief' : 'intake') as Stage }
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side(), panel()))
@@ -127,8 +132,12 @@ export default function Board() {
   }, [g])
 
   const stage = useRef<Stage>(boot.stage)
-  /** Switch the board to a stage, moving the camera smoothly from where it is now; a camera already in place does not move. */
+  const camFlight = useRef<Animation[]>([])
+  /** Switch the board to a stage, moving the camera smoothly from where it is now; a camera already in place does not move.
+   * A flight still running (a chat that closed again at once, e.g. on a failed request) is cancelled, so it cannot hold the old stage's camera. */
   const enter = useCallback((next: Stage, duration: number) => {
+    camFlight.current.forEach((x) => x.cancel())
+    camFlight.current = []
     const a = gRef.current.overview
     const G = geometry(innerWidth, innerHeight, next, side(), panel())
     stage.current = next
@@ -136,16 +145,56 @@ export default function Board() {
     const b = G.overview
     if (!duration || reduced() || (a.x === b.x && a.y === b.y && a.s === b.s)) return
     const o = { duration, easing: EASE_UI }
-    board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, b) }], o)
-    far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, b) }], o)
+    camFlight.current = [
+      board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, b) }], o),
+      far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, b) }], o),
+    ]
   }, [])
 
   // Chat switch into a chat with a release: the chat block slides from the previous chat's place and width to its own.
+  // Between a chat and the bare start field (a new release), either way, only the input row moves: from the chat's bottom to the
+  // centred field or back. The chat's messages just appear; the field has no chat block to slide from.
+  // Taken once per mount: StrictMode's rehearsal cleanup records this block before the effect runs again.
+  const previous = useRef<{ ask: DOMRect | null; row: DOMRect | null; send: DOMRect | null } | null>(null)
   useLayoutEffect(() => {
-    const el = board.current!.querySelector<HTMLElement>('.ask')!
-    const from = lastAsk
-    let anim: Animation | undefined
-    if (from && boot.release && !reduced()) {
+    const b = board.current!
+    const el = b.querySelector<HTMLElement>('.ask')!
+    previous.current ??= { ask: lastAsk, row: lastRow, send: lastSend }
+    const { ask: from, row: fromRow, send: fromSend } = previous.current
+    const anims: Animation[] = []
+    const bare = el.matches('.intake:not(.talking)')
+    const row = el.querySelector<HTMLElement>('.ask-row')
+    if (fromRow && (bare || !from) && row && !reduced()) {
+      const o = { duration: 450, easing: EASE_UI }
+      // Screen px per layout px of the row (camera zoom × block scale); its width is content-box, so padding and border come off.
+      const k = row.getBoundingClientRect().width / row.offsetWidth
+      const width = getComputedStyle(row).width
+      const extra = row.offsetWidth - parseFloat(width)
+      anims.push(row.animate([{ width: `${fromRow.width / k - extra}px` }, { width }], o))
+      // The row's height follows its field: the field grows or shrinks so the row starts at the previous row's height.
+      // The button is never taller than that field, or it would stretch the row.
+      const field = row.querySelector<HTMLElement>('input:not([type=file])')
+      const fieldFrom = field ? fromRow.height / k - (row.offsetHeight - field.offsetHeight) : Infinity
+      if (field) anims.push(field.animate([{ height: `${fieldFrom}px` }, { height: getComputedStyle(field).height }], o))
+      const send = row.querySelector<HTMLElement>('.btn-primary')
+      if (send && fromSend) {
+        const { width: w, height: h } = getComputedStyle(send)
+        const side = Math.min(fromSend.height / k, fieldFrom)
+        anims.push(send.animate([{ width: `${side}px`, height: `${side}px` }, { width: w, height: h }], o))
+      }
+      // The start field's frame glow and paperclip exist only there: they fade in with it.
+      if (bare) {
+        anims.push(row.animate([{ boxShadow: 'none' }, { boxShadow: getComputedStyle(row).boxShadow }], o))
+        const clip = row.querySelector<HTMLElement>('.btn-ghost')
+        if (clip) {
+          const h = getComputedStyle(clip).height
+          anims.push(clip.animate([{ opacity: 0, height: `${Math.min(fieldFrom, parseFloat(h))}px` }, { opacity: 1, height: h }], o))
+        }
+      }
+      // Measured with those start sizes applied: a row anchored at its bottom or centred moves when its height changes.
+      const to = row.getBoundingClientRect()
+      anims.push(row.animate([{ transform: `translate(${(fromRow.left - to.left) / k}px,${(fromRow.top - to.top) / k}px)` }, { transform: 'none' }], o))
+    } else if (from && boot.release && !reduced()) {
       const G = gRef.current
       const to = el.getBoundingClientRect()
       const [w, h] = G.ask
@@ -155,18 +204,23 @@ export default function Board() {
       const [dx, dy] = [(from.x + from.width / 2 - to.x - to.width / 2) / s, (from.y + from.height / 2 - to.y - to.height / 2) / s]
       const [wp, hp] = [from.width / f, from.height / f]
       if (Math.abs(from.width - to.width) > 1 || Math.abs(dx * s) > 1) {
-        anim = el.animate(
+        anims.push(el.animate(
           [
             { width: `${wp}px`, height: `${hp}px`, left: `${dx - wp / 2}px`, top: `${dy - hp / 2}px` },
             { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px` },
           ],
           { duration: 450, easing: EASE_UI },
-        )
+        ))
       }
     }
     return () => {
-      lastAsk = el.getBoundingClientRect()
-      anim?.cancel()
+      // The block on screen now: the one from mount may have been replaced (start field → release block).
+      const now = b.querySelector<HTMLElement>('.ask')
+      const chat = now && !now.matches('.intake:not(.talking)')
+      lastAsk = chat ? now.getBoundingClientRect() : null
+      lastRow = now?.querySelector('.ask-row')?.getBoundingClientRect() ?? null
+      lastSend = now?.querySelector('.ask-row .btn-primary')?.getBoundingClientRect() ?? null
+      anims.forEach((a) => a.cancel())
     }
   }, [])
 

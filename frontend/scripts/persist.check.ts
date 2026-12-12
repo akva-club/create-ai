@@ -28,6 +28,11 @@ const bad = [
 ]
 for (const d of bad) assert.equal(parse(JSON.stringify(d)), EMPTY, JSON.stringify(d))
 
+const intake = { messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }], result: { task: 'clarification', reply: 'Hello', model: 'm', source: null } }
+assert.deepEqual(parse(JSON.stringify({ ...ok, intake })).intake, intake)
+assert.deepEqual(parse(JSON.stringify({ ...ok, intake: { ...intake, times: [1, 2] } })).intake?.times, [1, 2])
+for (const times of [[1], [1, 'x'], 'now']) assert.equal(parse(JSON.stringify({ ...ok, intake: { ...intake, times } })), EMPTY, JSON.stringify(times))
+
 
 const a = { id: 'a', at: 1, session: ok }
 assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, { id: 'b', at: 2, session: bad[0] }] }), null), { cur: 'a', chats: [a], sections: [] })

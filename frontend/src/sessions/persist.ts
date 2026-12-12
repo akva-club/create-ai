@@ -39,8 +39,9 @@ export interface Session {
   text: string
   release: SavedRelease | null
   brief: SavedBrief | null
-  /** Confirmed turns; result is null when the server holds turns it has not answered here. */
-  intake?: { messages: IntakeMessage[]; result: IntakeResponse | null }
+  /** Confirmed turns; result is null when the server holds turns it has not answered here. `times[i]` is when `messages[i]`
+   * was sent, in epoch milliseconds; account conversations and ones saved before times were kept lack it. */
+  intake?: { messages: IntakeMessage[]; result: IntakeResponse | null; times?: number[] }
   /** The account conversation that stores these turns, with the facts it keeps. */
   conversation?: { id: string; facts: ConversationFact[] }
 }
@@ -61,7 +62,8 @@ function valid(d: unknown): d is Session {
     !obj(d.intake) || !Array.isArray(d.intake.messages) ||
     d.intake.messages.length < 2 || d.intake.messages.length > MAX_MESSAGES || d.intake.messages.length % 2 !== 0 ||
     !d.intake.messages.every((m, index) => obj(m) && m.role === (index % 2 === 0 ? 'user' : 'assistant') && str(m.content) && m.content.length > 0 && m.content.length <= 2000) ||
-    (d.intake.result !== null && !isIntakeResponse(d.intake.result))
+    (d.intake.result !== null && !isIntakeResponse(d.intake.result)) ||
+    (d.intake.times !== undefined && !(Array.isArray(d.intake.times) && d.intake.times.length === d.intake.messages.length && d.intake.times.every(Number.isFinite)))
   )) return false
   if (d.conversation !== undefined && (
     !obj(d.conversation) || !str(d.conversation.id) || !Array.isArray(d.conversation.facts) || !d.conversation.facts.every(isFact)

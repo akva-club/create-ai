@@ -37,7 +37,7 @@
 }
 .ask.ghost .link-card .cover,
 .ask.ghost .link-card h2,
-.ask.ghost .ask-row [type='submit'] {
+.ask.ghost .ask-row .btn-primary {
   visibility: hidden;
 }
 .ask.ghost .ask-row,
@@ -295,6 +295,7 @@ input:focus {
   box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35);
 }
 button {
+  border: 0;
   font: inherit;
   cursor: pointer;
   transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
@@ -323,9 +324,7 @@ button:active {
 .btn-ghost {
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line-2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .btn-ghost:hover {
-  border-color: rgba(255, 255, 255, 0.28);
+  background: var(--surface-2);
 }
