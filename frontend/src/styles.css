@@ -1,0 +1,694 @@
+/* Tailwind v4 без Preflight: лише theme + utilities, щоб не зламати власні стилі. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Напрям: каталог лейбла — графітовий «студійний» фон, плакатна вузька типографіка,
+   картки як фізичні конверти платівок: стопка, багатошарова тінь, світлий край, відблиск. */
+:root {
+  --bg: #0a0a09;
+  --well: #0e0e0d;
+  --card: #151514;
+  --surface: #1c1c1a;
+  --surface-2: #252522;
+  --page: #111110;
+  --text: #efebe3;
+  --muted: #8d887e;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --accent: #ff5b24;
+  --accent-hi: #ff7848;
+  --on-accent: #1c0900;
+  --ok: #8fd9a8;
+  --warn: #f2c46b;
+  --err: #ff8a7a;
+  --info: #a9b8e0;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Один нейтральний тон шапки для всіх розділів: світло падає згори зліва. */
+  --tone: linear-gradient(158deg, #2e2d2a 0%, #1b1b19 48%, #121211 100%);
+  /* Шари тіні «предмета на столі»: контакт, ближня, розсіяна, далека. */
+  --lift-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.5),
+    0 3px 6px rgba(0, 0, 0, 0.35),
+    0 14px 28px -6px rgba(0, 0, 0, 0.55),
+    0 38px 70px -18px rgba(0, 0, 0, 0.75);
+  --f-head: 'Oswald', 'Arial Narrow', system-ui, sans-serif;
+  --f-text: 'Onest', system-ui, sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 var(--f-text);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+h1,
+p {
+  margin: 0;
+}
+.muted {
+  color: var(--muted);
+}
+.label {
+  font: 500 11px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.small a {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  word-break: break-all;
+}
+
+/* ---------- Доска: шари ---------- */
+.viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.far,
+.board {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.far::before {
+  content: '';
+  position: absolute;
+  left: -3000px;
+  top: -2000px;
+  width: 6000px;
+  height: 5000px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.03) 1px, transparent 1.5px) 0 0 / 90px 90px;
+}
+.tint {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: var(--tone);
+  pointer-events: none;
+}
+/* Сценічне світло згори й віньєтка — поза .board, тож не раструються при польоті. */
+.vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 45% at 50% -5%, rgba(255, 244, 228, 0.07), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.6) 100%);
+}
+.grid {
+  position: absolute;
+  left: -3000px;
+  top: -2000px;
+  width: 6000px;
+  height: 5000px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0.5px, transparent 1px) 0 0 / 28px 28px;
+}
+.links {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.links path {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 1;
+  stroke-dasharray: 1;
+}
+
+/* ---------- Центральний блок ---------- */
+.ask {
+  position: absolute;
+  left: -300px;
+  top: -112px;
+  width: 600px;
+  min-height: 224px;
+  box-sizing: border-box;
+  padding: 22px 22px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(180deg, #1b1b19, #131312);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    var(--lift-shadow);
+}
+.ask.intake {
+  min-height: 0;
+  top: 0;
+  transform: translateY(-50%);
+}
+.ask h1 {
+  font: 600 28px/1 var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.ask-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ask-head .label {
+  margin-top: 6px;
+}
+/* Обкладинка-платівка: статичний дрібний елемент, не анімується. */
+.cover {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex: none;
+  border-radius: 6px;
+  background: linear-gradient(150deg, #2a2a27, #161615);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 14px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.disc {
+  position: absolute;
+  left: 22px;
+  top: 6px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--accent) 0 17%, #0b0b0a 18% 21%, transparent 22%),
+    repeating-radial-gradient(circle, #121211 0 1.5px, #1d1d1b 1.5px 3px);
+  box-shadow: -4px 0 10px rgba(0, 0, 0, 0.6);
+}
+.player {
+  width: 100%;
+  height: 34px;
+}
+.ask-row {
+  display: flex;
+  gap: 8px;
+}
+.ask-row input {
+  flex: 1;
+  min-width: 0;
+}
+.err {
+  min-height: 1em;
+  font-size: 12.5px;
+  color: var(--err);
+}
+
+input {
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+  font: inherit;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+input::placeholder {
+  color: #67635b;
+}
+input:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(255, 91, 36, 0.16);
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
+}
+button:active {
+  transform: scale(0.97);
+}
+.square {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 0;
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.btn-primary:hover {
+  background: var(--accent-hi);
+}
+.btn-ghost {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.btn-ghost:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------- Картка = конверт платівки ---------- */
+.bcard {
+  position: absolute;
+  width: 360px;
+  height: 225px;
+  cursor: pointer;
+  border-radius: 12px;
+}
+.bcard:focus-visible {
+  outline-offset: 6px;
+}
+/* Контактна тінь на «столі»: не нахиляється разом із карткою. */
+.bfloor {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: -26px;
+  height: 46px;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.7), transparent);
+  transition: transform 0.35s var(--ease), opacity 0.35s var(--ease);
+}
+.bcard:hover .bfloor {
+  transform: scale(0.9, 0.8);
+  opacity: 0.6;
+}
+.tilt {
+  width: 100%;
+  height: 100%;
+  transform: perspective(900px) rotateX(var(--ty, 0deg)) rotateY(var(--tx, 0deg)) translateY(var(--lift, 0px)) scale(var(--press, 1));
+  transition: transform 0.3s var(--ease);
+}
+.bcard:hover .tilt {
+  --lift: -8px;
+}
+.bcard:active .tilt {
+  --press: 0.97;
+}
+body.flying .tilt {
+  transform: none;
+  transition: none;
+}
+/* Тінь і стопка конвертів позаду: окремий блок без filter, перемальовується лише при hover. */
+.bshadow {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  box-shadow: var(--lift-shadow);
+}
+.bshadow::before,
+.bshadow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #22221f, #141413);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 18px rgba(0, 0, 0, 0.5);
+  transition: transform 0.35s var(--ease);
+}
+.bshadow::before {
+  transform: translate(10px, -9px) rotate(2.2deg) scale(0.96);
+  opacity: 0.55;
+}
+.bshadow::after {
+  transform: translate(5px, -5px) rotate(1.1deg) scale(0.98);
+}
+body:not(.flying) .bcard:hover .bshadow::before {
+  transform: translate(18px, -16px) rotate(4deg) scale(0.96);
+}
+body:not(.flying) .bcard:hover .bshadow::after {
+  transform: translate(9px, -9px) rotate(2deg) scale(0.98);
+}
+/* Світлий край (фаска) і відблиск за курсором — поверх обкладинки. */
+.bedge {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+.bedge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 250, 240, 0.09), transparent 70%);
+  transition: opacity 0.3s var(--ease);
+}
+body:not(.flying) .bcard:hover .bedge::after {
+  opacity: 1;
+}
+.clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--miniW);
+  height: var(--miniH);
+  overflow: hidden;
+  contain: strict;
+  transform-origin: 0 0;
+  transform: scale(var(--sx0), var(--sy0));
+  border-radius: var(--r0);
+  background: var(--page);
+}
+.pg {
+  width: var(--vw);
+  height: var(--vh);
+  transform-origin: 0 0;
+  transform: scale(var(--pgx0), var(--pgy0));
+}
+.bcard .sec-h1 {
+  transform: var(--h1);
+}
+.bcard .tiles {
+  transform: var(--tl);
+}
+.bcard .page-main {
+  transform: var(--pm);
+}
+.bcard .mini-hide {
+  opacity: 0;
+}
+
+/* ---------- Сторінка розділу ---------- */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  overflow: auto;
+  scrollbar-width: none;
+  background: var(--page);
+  transform-origin: 0 0;
+  outline: none;
+}
+.page::-webkit-scrollbar {
+  display: none;
+}
+.sec {
+  position: relative;
+  min-height: 100%;
+  background: var(--page);
+}
+.hero {
+  position: relative;
+  background: var(--tone);
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 50%, rgba(0, 0, 0, 0.3));
+}
+.hero-body {
+  position: relative;
+  box-sizing: border-box;
+  min-height: max(230px, 34vh);
+  /* верх лишає місце під кнопку «Board» (top 72 + 34) */
+  padding: 118px 48px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* Великий каталожний номер: декор, не анімується; правий край — по межі видимої в картці ширини (360/k). */
+.num {
+  position: absolute;
+  left: calc(360px * var(--ck) - 40px);
+  bottom: 0;
+  transform: translateX(-100%);
+  font: 700 calc(max(230px, 34vh) * 0.82) / 0.8 var(--f-head);
+  letter-spacing: -0.03em;
+  color: rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+  user-select: none;
+}
+.cat {
+  position: absolute;
+  top: 36px;
+  left: calc(360px * var(--ck) - 40px);
+  transform: translateX(-100%);
+  font: 500 12px var(--f-mono);
+  letter-spacing: 0.14em;
+  color: rgba(239, 235, 227, 0.55);
+  white-space: nowrap;
+}
+.ext {
+  position: relative;
+  height: var(--heroExt, 0px);
+}
+.back {
+  position: absolute;
+  top: 72px;
+  left: 48px;
+  height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  background: rgba(10, 10, 9, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  font: 500 12px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.kicker {
+  position: relative;
+  font: 500 12px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgba(239, 235, 227, 0.7);
+}
+.kicker b {
+  color: var(--accent);
+  font-weight: 500;
+}
+.sec-h1 {
+  position: relative;
+  z-index: 2;
+  width: fit-content;
+  margin: 10px 0 10px;
+  font: 600 clamp(52px, 7.5vw, 112px) / 0.9 var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: -0.005em;
+  transform-origin: 0 0;
+}
+.desc {
+  position: relative;
+  font-size: 15px;
+  color: rgba(239, 235, 227, 0.72);
+  max-width: 560px;
+}
+.tiles {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  margin: 22px 0 0;
+  transform-origin: 0 0;
+}
+.tiles > div {
+  padding: 0 24px;
+  border-left: 1px solid var(--line-2);
+}
+.tiles > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.tiles dt {
+  font: 500 10.5px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.tiles dd {
+  margin: 4px 0 0;
+  font: 500 24px/1.1 var(--f-head);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* Превʼю в смузі шапки під заголовком; розміри в px картки через zoom 1/k. */
+.peek {
+  position: absolute;
+  left: 0;
+  top: 0;
+  zoom: var(--ck);
+  width: 360px;
+  height: calc(var(--heroExt) / var(--ck));
+  box-sizing: border-box;
+  padding: 0 22px 10px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+.peek::before {
+  content: '';
+  position: absolute;
+  left: 22px;
+  top: 32%;
+  bottom: 32%;
+  width: 2px;
+  background: var(--accent);
+}
+.peek strong {
+  font: 500 11px var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.peek span {
+  font: 400 7px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(239, 235, 227, 0.55);
+}
+/* Тіло малює лише фон: під час польоту це шар суцільного кольору без растру. */
+.page-main {
+  position: relative;
+  z-index: 1;
+  margin-top: calc(-1 * var(--heroExt, 0px));
+  min-height: calc(var(--heroExt, 0px) + 50vh);
+  background: var(--page);
+  transform-origin: 0 0;
+}
+.page-content {
+  padding: 32px 48px;
+  animation: fade-up 0.35s var(--ease) both;
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------- Верхня панель ---------- */
+.chrome {
+  position: fixed;
+  top: 18px;
+  left: 22px;
+  z-index: 45;
+}
+.chrome-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+}
+.chrome-left b {
+  font: 600 17px var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.logo {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 14px var(--f-head);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+body.flying .chrome-left {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+}
+
+/* ---------- Примітиви ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font: 500 10.5px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.badge-ok { color: var(--ok); background: rgba(143, 217, 168, 0.12); }
+.badge-warn { color: var(--warn); background: rgba(242, 196, 107, 0.12); }
+.badge-err { color: var(--err); background: rgba(255, 110, 90, 0.12); }
+.badge-info { color: var(--info); background: rgba(169, 184, 224, 0.12); }
+.badge-muted { color: var(--muted); background: var(--surface); }
+.badge-mock { color: var(--muted); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.empty {
+  padding: 28px;
+  text-align: center;
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+}
+.empty p {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+@media (max-width: 759px) {
+  .back {
+    top: 64px;
+    left: 18px;
+  }
+  .hero-body {
+    padding: 110px 18px 24px;
+    min-height: 260px;
+  }
+  .num,
+  .cat {
+    left: calc(360px * var(--ck) - 18px);
+  }
+  .tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .tiles dd {
+    font-size: 17px;
+  }
+  .page-content {
+    padding: 24px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,63 @@
+// Форматування без втрати точності: лічильники — decimal strings через BigInt, гроші — центи.
+
+const UNITS: [bigint, string][] = [
+  [1_000_000_000n, 'B'],
+  [1_000_000n, 'M'],
+  [1_000n, 'K'],
+]
+
+/** "1900000" → "1.9M"; null → "—". */
+export function compact(v: string | null): string {
+  if (v == null) return '—'
+  const n = BigInt(v.split('.')[0])
+  for (const [base, label] of UNITS) {
+    if (n >= base) {
+      const tenths = (n * 10n) / base
+      const whole = tenths / 10n
+      const frac = tenths % 10n
+      return `${whole}${frac ? '.' + frac : ''}${label}`
+    }
+  }
+  return v
+}
+
+/** Cents → "450.00 EUR". */
+export function euro(minor: number | null): string {
+  if (minor == null) return '—'
+  return (minor / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' EUR'
+}
+
+/** 0.053 → "5.3%". */
+export function pct(share: number | null): string {
+  if (share == null) return '—'
+  return (share * 100).toLocaleString('en-GB', { maximumFractionDigits: 1 }) + '%'
+}
+
+export function shortDate(iso: string | null): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+export const STATUS_LABEL: Record<string, string> = {
+  RUNNING: 'Running',
+  LIVE: 'Fresh data',
+  CACHED: 'Cached',
+  EMPTY: 'Empty',
+  PARTIAL: 'Partial',
+  MIXED: 'Mixed',
+  FAILED: 'Failed',
+  SAVED_DATA: 'Saved data',
+  OLLAMA: 'Ollama',
+  TEMPLATE_FALLBACK: 'Template',
+  RENDERING: 'Rendering',
+  READY: 'Ready',
+}
+
+/** Детермінований відтінок із рядка — для обкладинок та аватарів. */
+export function hue(s: string): number {
+  let h = 0
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360
+  return h
+}
+
+export const initials = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
