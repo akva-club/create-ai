@@ -1,10 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Clapperboard, Upload as UploadIcon, Wand2 } from 'lucide-react'
-import { getProjectApi, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
+import { getApiClient, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
 import type { Project, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag, Button, ErrorText, Field, Section } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Field, Section } from '../common/ui'
 import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
@@ -25,7 +25,7 @@ export default function Video({ project, reload }: Props) {
   return (
     <div className="cr">
       <Research project={project} reload={reload} onUse={setPicked} />
-      {getProjectApi().video ? (
+      {getApiClient().video ? (
         <>
           <Templates project={project} reload={reload} picked={picked} />
           <Renders project={project} />
@@ -48,7 +48,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const latestSearch = project.searches[0]?.id ?? null
-  const studio = getProjectApi().video!
+  const studio = getApiClient().video!
 
   // References are read from the DB (no HTTP); by default, the first one known by views.
   useEffect(() => {
@@ -153,7 +153,6 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
             </label>
             <Badge status={template.generationMode} />
             {template.model && <span className="cr-small">{template.model}</span>}
-            {getProjectApi().mode === 'mock' && <MockTag />}
             {template.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
           </div>
           {template.error && <p className="cr-small">{template.error}</p>}
@@ -228,7 +227,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     setBusy('upload')
     setError(null)
     try {
-      const u = await getProjectApi().uploadAudio(file)
+      const u = await getApiClient().uploadAudio(file)
       setAdded((a) => ({ ...a, [u.uploadId]: { filename: u.filename, duration: u.duration } }))
       setUploadId(u.uploadId)
     } catch (e) {
@@ -242,7 +241,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     setBusy('render')
     setError(null)
     try {
-      await getProjectApi().video!.renderVideo(project.id, template.id, uploadId, texts, start, palette)
+      await getApiClient().video!.renderVideo(project.id, template.id, uploadId, texts, start, palette)
     } catch (e) {
       setError(errorText(e))
     } finally {

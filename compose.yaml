@@ -1,13 +1,20 @@
 name: akva-club
 
+x-job-environment: &job-environment
+  DATABASE_URL: postgresql://${POSTGRES_USER:?Run ./setup.sh first}:${POSTGRES_PASSWORD:?Run ./setup.sh first}@postgres:5432/${POSTGRES_DB:?Run ./setup.sh first}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run ./setup.sh first}
+  CELERY_BROKER_URL: redis://redis:6379/0
+  BROWSER_STREAM_REDIS_URL: redis://redis-stream:6379/0
+
 services:
   web:
-    build: .
+    build:
+      context: .
+      target: runtime
     pull_policy: never
     user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Run ./setup.sh first}:${POSTGRES_PASSWORD:?Run ./setup.sh first}@postgres:5432/${POSTGRES_DB:?Run ./setup.sh first}
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run ./setup.sh first}
+      <<: *job-environment
       DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
       DJANGO_COOKIE_SECURE: ${DJANGO_COOKIE_SECURE:-0}
       DJANGO_TRUST_PROXY: ${DJANGO_TRUST_PROXY:-0}
@@ -35,6 +42,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks: [default, research]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3).close()"]
       interval: 5s
@@ -60,3 +68,83 @@ services:
       retries: 20
       start_period: 5s
     stop_grace_period: 15s
+    networks: [default, research]
+
+  redis:
+    image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+    command: [redis-server, --appendonly, 'yes', --appendfsync, everysec, --maxmemory, 128mb, --maxmemory-policy, noeviction]
+    volumes: [broker-data:/data]
+    networks: [research]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  redis-stream:
+    image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+    command: [redis-server, --maxmemory, 64mb, --maxmemory-policy, allkeys-lru, --save, '']
+    networks: [research]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  dispatcher:
+    image: akva-club-web
+    pull_policy: never
+    command: [python, manage.py, run_dispatcher]
+    environment: *job-environment
+    networks: [research]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+
+  egress:
+    image: akva-club-web
+    pull_policy: never
+    command: [python, -m, backend.core.browser.egress]
+    networks: [default, research]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+
+  browser:
+    build:
+      context: .
+      target: browser
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      <<: *job-environment
+      BROWSER_EGRESS_PROXY: http://egress:8080
+    volumes: [./data/browser:/app/data/browser]
+    networks: [research]
+    init: true
+    shm_size: 256mb
+    mem_limit: 1536m
+    cpus: 1.5
+    pids_limit: 192
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./infrastructure/chromium-seccomp.json
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      redis-stream: {condition: service_healthy}
+      egress: {condition: service_started}
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+networks:
+  default: {}
+  research:
+    internal: true
+
+volumes:
+  broker-data:

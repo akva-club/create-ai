@@ -7,16 +7,34 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS application-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH"
 WORKDIR /app
 RUN groupadd --gid 1000 app && useradd --uid 1000 --gid app --create-home app \
     && mkdir -p /app/data/uploads && chown -R app:app /app
 COPY --from=dependencies /app/.venv /app/.venv
+
+FROM application-base AS chromium
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps chromium && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM application-base AS runtime
 COPY --chown=app:app manage.py ./
 COPY --chown=app:app backend ./backend
 COPY --chown=app:app contracts ./contracts
 COPY --chown=app:app scripts ./scripts
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "backend.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120", "--access-logfile", "-", "--access-logformat", "%(h)s %(t)s \"%(m)s %(U)s %(H)s\" %(s)s %(b)s", "--error-logfile", "-"]
+CMD ["uvicorn", "backend.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--ws-max-size", "16384", "--ws-max-queue", "2", "--timeout-graceful-shutdown", "15", "--no-proxy-headers"]
+
+
+FROM chromium AS browser
+COPY --chown=app:app manage.py ./
+COPY --chown=app:app backend ./backend
+COPY --chown=app:app contracts ./contracts
+COPY --chown=app:app scripts ./scripts
+USER app
+CMD ["celery", "-A", "backend.queue:app", "worker", "--queues", "browser", "--concurrency", "1", "--loglevel", "INFO", "--without-gossip", "--without-mingle"]

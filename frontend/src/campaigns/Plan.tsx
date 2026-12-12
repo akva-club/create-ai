@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import { getProjectApi } from '../api/client'
+import { getApiClient } from '../api/client'
 import type { CampaignRun, Project, VideoSnapshot } from '../api/types'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag, Button, ErrorText, Section } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Section } from '../common/ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' })
@@ -30,7 +30,7 @@ export default function Plan({ project, reload }: { project: Project; reload(): 
     setBusy(true)
     setError(null)
     try {
-      setRunId((await getProjectApi().generateCampaign(project.id, search.id)).id)
+      setRunId((await getApiClient().generateCampaign(project.id, search.id)).id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -118,7 +118,6 @@ function Campaign({ project, run, setRunId }: { project: Project; run: CampaignR
         </label>
         <Badge status={run.status} />
         {run.model && <span className="cr-small">{run.model}</span>}
-        {getProjectApi().mode === 'mock' && <MockTag />}
         {!latest && <Badge tone="warn">Previous version</Badge>}
         {r && r.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
         {r && latest && project.searches[0] && r.searchRunId !== project.searches[0].id && <Badge tone="warn">Newer search exists</Badge>}

@@ -5,6 +5,7 @@ from backend.core.health import health
 from backend.core.schema import schema
 
 urlpatterns = [
+    path("api/browser/", include("backend.core.browser.urls")),
     path("api/intake/", include("backend.core.intake.urls")),
     path("api/session/", include("backend.core.sessions.urls")),
     path("api/uploads/", include("backend.core.uploads.urls")),

@@ -1,11 +1,11 @@
 import { DomainError } from './errors'
 import { parseIntakeResponse } from '../intake/intake'
+import { parseBrowserJob } from '../browser/contracts'
+import type { BrowserJob, BrowserControl } from './types'
 import type {
   AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
   SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
-import { guestProjects, mockApi } from './mock'
-import { signedIn } from '../sessions/persist'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
 export { DomainError } from './errors'
@@ -63,9 +63,8 @@ export interface VideoStudioApi {
   renderVideo(projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number, palette: Palette): Promise<VideoRender>
 }
 
-/** Project operations the release sections use; the live client and the in-browser mock both implement it. */
+/** Project operations used by release sections through the configured server. */
 export interface ProjectApi {
-  readonly mode: 'live' | 'guest' | 'mock'
   /** Null while the backend does not offer video templates and renders. */
   readonly video: VideoStudioApi | null
   project(id: string): Promise<Project>
@@ -91,8 +90,7 @@ function object(value: unknown): value is Record<string, unknown> {
 
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
 export class ApiClient implements ProjectApi {
-  readonly mode = 'live'
-  readonly video = null
+  readonly video: VideoStudioApi | null = null
 
   constructor(private readonly baseUrl: string) {}
 
@@ -153,6 +151,22 @@ export class ApiClient implements ProjectApi {
 
   /** Read database-backed service health. */
   health(): Promise<Health> { return this.request('/health/') }
+
+  /** Admit one real, account-owned browser operation with a stable retry identity. */
+  async startBrowser(target: string, key: string): Promise<BrowserJob> {
+    await this.session()
+    return parseBrowserJob(await this.request('/browser/', 'POST', { target, key }))
+  }
+
+  /** Restore authoritative state after reload or stream disconnection. */
+  async browserJob(id: string): Promise<BrowserJob> {
+    return parseBrowserJob(await this.request(`/browser/${encodeURIComponent(id)}/`))
+  }
+
+  /** Submit one CSRF-protected, epoch-checked browser command. */
+  async controlBrowser(id: string, command: BrowserControl): Promise<BrowserJob> {
+    return parseBrowserJob(await this.request(`/browser/${encodeURIComponent(id)}/`, 'POST', command))
+  }
 
   /** Inspect explicit sources and analyze a task through the configured backend model. */
   async analyzeIntake(messages: IntakeMessage[], signal: AbortSignal): Promise<IntakeResponse> {
@@ -243,34 +257,4 @@ let client: ApiClient | undefined
 /** Construct the browser's API dependency once at its first application use. */
 export function getApiClient(): ApiClient {
   return client ??= new ApiClient('/api')
-}
-
-/** Reject a server-only operation for a guest and open the sign-in menu. */
-function signInRequired(): Promise<never> {
-  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-  return Promise.reject(new DomainError('AUTH_REQUIRED', 'Sign in to run this.'))
-}
-
-/** Guest drafts: project and brief stay in this browser; provider, upload and model operations need an account. */
-const guestApi: ProjectApi = {
-  mode: 'guest',
-  video: null,
-  ...guestProjects,
-  uploadAudio: signInRequired,
-  searchCreators: signInRequired,
-  refreshCreatorMetrics: signInRequired,
-  verifyAudience: signInRequired,
-  setShortlist: signInRequired,
-  setCreatorRate: signInRequired,
-  generateCampaign: signInRequired,
-  saveOutreachDraft: signInRequired,
-  ideaResearchPlan: signInRequired,
-  runIdeaResearch: signInRequired,
-  regroupIdeaResearch: signInRequired,
-}
-
-/** Project operations for the sections: the in-browser mock with VITE_API=mock, else the live client or guest drafts. */
-export function getProjectApi(): ProjectApi {
-  if (import.meta.env.VITE_API === 'mock') return mockApi
-  return signedIn() ? getApiClient() : guestApi
 }

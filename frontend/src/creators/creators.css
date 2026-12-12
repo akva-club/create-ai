@@ -7,14 +7,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.mock-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 18px;
-  color: var(--muted);
-  font-size: 13px;
-}
 .cr {
   display: grid;
   gap: 18px;

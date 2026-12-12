@@ -32,7 +32,18 @@ def main() -> None:
     gql = client.request("/api/graphql/", method="POST", payload={"query": "{ health }"})
     if gql.body != {"data": {"health": "OK"}}:
         raise SystemExit("The live GraphQL health check failed.")
-    print("Live HTTP checks passed: database, session, CSRF, GraphQL, and access control.")
+    intake = client.request("/api/intake/", method="POST", payload={"messages": []})
+    if intake.status != 400 or intake.body.get("code") != "VALIDATION_ERROR":
+        raise SystemExit("Guest analysis must reach input validation without requiring sign-in.")
+    intake_csrf = client.request(
+        "/api/intake/", method="POST", payload={"messages": []}, csrf=False
+    )
+    if intake_csrf.status != 403 or intake_csrf.body.get("code") != "CSRF_FAILED":
+        raise SystemExit("Guest analysis must enforce CSRF.")
+    print(
+        "Live HTTP checks passed: database, session, CSRF, GraphQL, access control, "
+        "and guest analysis validation without inference."
+    )
     removed = client.request(
         "/api/session/", method="POST", payload={"username": "rejected", "password": "rejected"}
     )

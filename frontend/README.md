@@ -37,14 +37,7 @@ actions: Creators (search, metrics refresh, audience check, shortlist, invitatio
 draft), Plan (campaign generation), Budget (creator rates against the brief budget)
 and Video (idea research and regrouping). Paid actions show their credit cost on
 the button. Video templates and renders are not in the published backend contract
-yet, so in live mode the Video section offers research only.
-
-`VITE_API=mock npm --prefix frontend run dev` runs the project operations
-(`ProjectApi` in `src/api/client.ts`) against an in-browser mock stored in
-localStorage under `akva:mock:v1`. It makes no provider or model calls, marks its
-results as mock, always reports `TEMPLATE_FALLBACK` generation, and saves every
-render as `FAILED` because it has no video encoder. Session and intake requests
-still go to the backend.
+yet, so the Video section offers research only.
 
 | Module | Responsibility |
 | --- | --- |
@@ -52,12 +45,12 @@ still go to the backend.
 | `src/sessions/contracts.ts` | Session response validation and safe callback messages |
 | `src/api/client.ts` | Actual HTTP/GraphQL requests and cookie/CSRF handling |
 | `src/api/types.ts` | Re-exports of the published contracts |
-| `src/api/mock.ts` | In-browser `ProjectApi` for `VITE_API=mock` |
 | `src/projects/useProject.ts` | Loads the release's saved project for the sections |
 | `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
 | `src/briefs/briefForm.ts` | Guided field validation and minor-unit conversion |
 | `src/sessions/persist.ts` | Account-scoped browser draft state |
-| `src/board/` | Release intake, source previews, board navigation, and card figures (`summary.ts`) |
+| `src/board/` | Release intake, source previews, and board navigation |
+| `src/browser/` | Live Chromium frames, controls, source captures, and response validation |
 | `src/intake/` | Model replies and provider-observed source fields |
 | `src/briefs/Brief.tsx` | Guided input and server-acknowledged brief persistence |
 | `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
@@ -80,8 +73,6 @@ npm --prefix frontend run check:session
 npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
 npm --prefix frontend run check:persist
-npm --prefix frontend run check:mock
-npm --prefix frontend run check:summary
 ```
 
 Real Google and Apple authorization still requires configured credentials and user

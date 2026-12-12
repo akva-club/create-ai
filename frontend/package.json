@@ -15,7 +15,6 @@
     "check:persist": "node scripts/persist.check.ts",
     "check:session": "node scripts/session.check.ts",
     "check:intake": "node scripts/intake.check.ts",
-    "check:mock": "node scripts/mock.check.ts",
     "check:summary": "node scripts/summary.check.ts"
   },
   "dependencies": {

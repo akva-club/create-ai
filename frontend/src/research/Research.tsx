@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Search, Shuffle } from 'lucide-react'
-import { getProjectApi } from '../api/client'
+import { getApiClient } from '../api/client'
 import type { IdeaResearchRun, Project } from '../api/types'
 import { compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag, Button, ErrorText, Field, Section, Stats, Warnings } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Field, Section, Stats, Warnings } from '../common/ui'
 
 export const LANGS = [
   ['uk', 'Ukrainian'],
@@ -31,7 +31,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
   // Query suggestions are read from the API once per brief version; this is not a paid action.
   useEffect(() => {
     let alive = true
-    getProjectApi().ideaResearchPlan(project.id, [], 7).then(
+    getApiClient().ideaResearchPlan(project.id, [], 7).then(
       (p) => alive && setQueries([0, 1, 2].map((i) => p.queries[i] ?? '')),
       (e) => alive && setError(errorText(e)),
     )
@@ -66,7 +66,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
         className="vd-form"
         onSubmit={(e) => {
           e.preventDefault()
-          act('run', () => getProjectApi().runIdeaResearch(project.id, filled, days))
+          act('run', () => getApiClient().runIdeaResearch(project.id, filled, days))
         }}
       >
         {queries.map((q, i) => (
@@ -97,7 +97,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
       {!run ? (
         <Empty title="No research yet">Check the queries and press Research.</Empty>
       ) : (
-        <Run project={project} run={run} busy={busy} setRunId={setRunId} onUse={onUse} onRegroup={() => act('regroup', () => getProjectApi().regroupIdeaResearch(project.id, run.id))} />
+        <Run project={project} run={run} busy={busy} setRunId={setRunId} onUse={onUse} onRegroup={() => act('regroup', () => getApiClient().regroupIdeaResearch(project.id, run.id))} />
       )}
     </Section>
   )
@@ -123,7 +123,6 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
         </label>
         <Badge status={run.status} />
         <Badge status={run.generationMode} />
-        {getProjectApi().mode === 'mock' && <MockTag />}
         <span className="cr-small">
           {run.creditsCharged} credits
         </span>

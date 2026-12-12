@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getProjectApi } from '../api/client'
+import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { Project } from '../api/types'
 
@@ -20,7 +20,7 @@ export function useProject(projectId: string | null): ProjectState {
     const want = current.current
     if (!want) return
     try {
-      const p = await getProjectApi().project(want)
+      const p = await getApiClient().project(want)
       if (current.current === want) {
         setProject(p)
         setError(null)

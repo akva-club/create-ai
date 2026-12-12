@@ -17,7 +17,7 @@ establish acceptable patterns. Apply the same rules when reviewing or refactorin
 ## Project structure
 
 - Keep code in the domain that owns its behavior: projects, briefs, creators,
-  campaigns, outreach, research, videos, uploads, sessions, or integrations.
+  campaigns, outreach, research, videos, uploads, sessions, browser, jobs, or integrations.
 - Each domain owns its models, services, input/output contracts, serialization,
   and API operations. Shared infrastructure belongs in `common` or `api` only
   when it has actual consumers across domains.
@@ -27,8 +27,11 @@ establish acceptable patterns. Apply the same rules when reviewing or refactorin
   declarations organized by domain in `contracts/graphql/` and `contracts/types/`.
 - Transport entrypoints map requests and responses. Domain services own business
   rules. Persistence and external integrations own their respective I/O.
-- The supported runtime is Docker Compose with a separate web container and
-  PostgreSQL. Do not reintroduce a parallel native runtime or alternate launcher.
+- The supported runtime is Docker Compose with an ASGI web container, PostgreSQL,
+  separate broker/frame Redis instances, an outbox dispatcher, a sandboxed Chromium
+  worker, and its public-only egress service. Do not reintroduce a parallel native
+  runtime or alternate launcher. Keep Chromium sandboxing enabled and browser
+  traffic confined to the validated egress boundary.
 
 ## Object-oriented design and SOLID
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getProjectApi } from '../api/client'
+import { getApiClient } from '../api/client'
 import type { Project, ShortlistItem } from '../api/types'
 import { hundredths } from '../briefs/briefForm'
 import { euro } from '../common/format'
@@ -57,7 +57,7 @@ function Rate({ projectId, item, reload }: { projectId: string; item: ShortlistI
     setBusy(true)
     setError(null)
     try {
-      await getProjectApi().setCreatorRate(projectId, item.creatorId, minor)
+      await getApiClient().setCreatorRate(projectId, item.creatorId, minor)
     } catch (e) {
       setError(errorText(e))
       setBusy(false)

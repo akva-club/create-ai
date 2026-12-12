@@ -1,8 +1,15 @@
 # AKVA CLUB
 
 A modular Django API for music campaign projects, saved creator evidence, budgets,
-outreach drafts, and campaign generation. The web service runs with Gunicorn in its
-own Docker container alongside PostgreSQL 17.
+outreach drafts, and campaign generation. The ASGI web service runs with Uvicorn in
+its own Docker container alongside PostgreSQL 17 and isolated browser infrastructure.
+
+The proposed [creator growth architecture and migration plan](docs/architecture-migration-plan.md)
+describes the staged transition to evidence-based dialogue, Chromium sessions,
+durable jobs, reusable source storage, scheduled collection, Redis, and RAG. It is
+a staged plan. The first browser collection block is implemented; see
+[Chromium collection and live guidance](docs/browser-collection.md) for its API,
+limits, setup, and real acceptance checks. Remaining blocks are planned.
 
 ## Run
 
@@ -61,15 +68,17 @@ for callback, CSRF, account isolation, and logout behavior.
 
 Local frontend and Qwen setup is documented in [local testing](docs/local-testing.md).
 
-The public home input uses Qwen for task analysis and supported source inspection.
+The public home input remains available without sign-in and uses Qwen for task
+analysis and supported source inspection.
 See [intake behavior and parsing limits](docs/intake.md). It never fabricates source
 fields or creates a project implicitly.
 
 ## Supported API
 
-Queries: `health`, `projects`, `project`, and `projectHistory`.
+Queries: `health`, `projects`, `project`, `projectHistory`, and `ideaResearchPlan`.
 Mutations: `createProject`, `saveBrief`, `setShortlist`, `setCreatorRate`,
-`saveOutreachDraft`, and `generateCampaign`.
+`saveOutreachDraft`, `generateCampaign`, `searchCreators`, `verifyAudience`,
+`refreshCreatorMetrics`, `runIdeaResearch`, and `regroupIdeaResearch`.
 
 Campaign generation requires an available Ollama model configured through
 `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. For Ollama running on the host, use
@@ -81,11 +90,10 @@ and unavailable dependencies fail explicitly and leave a `FAILED` run without a
 fabricated result. Successful results retain the selected brief and evidence even
 when a new brief is saved during inference.
 
-Discovery, audience refresh, research execution, and video generation have no
-implementation in this repository and are not exposed as callable operations.
-Existing searches, audience snapshots, research runs, templates, and renders remain
-readable through project history and exports. Project/shortlist edits can use saved
-creator evidence already present in the database.
+Creator discovery, audience refresh, and research use the configured ScrapeCreators
+integration with persisted credit accounting. Video generation is not implemented.
+Existing searches, snapshots, research runs, templates, and renders remain readable
+through project history and exports. Project/shortlist edits can use saved evidence.
 
 All authored project content and application errors use English. Coding rules are
 in [AGENTS.md](AGENTS.md).

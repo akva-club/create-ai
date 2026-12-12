@@ -10,8 +10,11 @@ dependencies = [
     "dj-database-url>=3.1,<4",
     "pydantic>=2.12,<3",
     "mutagen>=1.47,<2",
-    "gunicorn>=27.0.1,<28",
     "django-allauth[headless,socialaccount]>=65.23,<66",
+    "channels>=4.3,<5",
+    "uvicorn[standard]>=0.38,<1",
+    "celery[redis]>=5.6,<6",
+    "playwright>=1.56,<2",
 ]
 
 [dependency-groups]

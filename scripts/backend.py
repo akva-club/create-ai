@@ -52,6 +52,7 @@ def create_environment() -> None:
         )
     path.write_text(contents)
     (ROOT / "data/uploads").mkdir(parents=True, exist_ok=True)
+    (ROOT / "data/browser").mkdir(parents=True, exist_ok=True)
 
 
 def main() -> None:
@@ -61,7 +62,7 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.command == "setup":
         create_environment()
-        compose("build", "--pull", "web")
+        compose("build", "--pull", "web", "browser")
         compose("up", "-d", "--wait", "postgres")
         compose("run", "--rm", "--no-deps", "web", "python", "manage.py", "check")
         compose("run", "--rm", "--no-deps", "web", "python", "manage.py", "migrate", "--noinput")
@@ -80,7 +81,20 @@ def main() -> None:
             "migrate",
             "--check",
         )
-        compose("up", "-d", "--wait", "--no-build", "--pull", "never", "web")
+        compose(
+            "up",
+            "-d",
+            "--wait",
+            "--no-build",
+            "--pull",
+            "never",
+            "web",
+            "redis",
+            "redis-stream",
+            "egress",
+            "dispatcher",
+            "browser",
+        )
         print("AKVA CLUB: http://127.0.0.1:8000/api/health/\nStop: docker compose stop", flush=True)
 
 

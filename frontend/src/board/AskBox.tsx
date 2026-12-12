@@ -3,6 +3,7 @@ import { ArrowUp, Paperclip } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IntakeMessage } from '../api/types'
 import { IntakeAnalysis } from '../intake/IntakeAnalysis'
+import { BrowserResearch } from '../browser/BrowserResearch'
 import Brief from '../briefs/Brief'
 import { load, save } from '../sessions/persist'
 import { EASE_UI, ease3, finished } from './engine'
@@ -253,7 +254,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   }
 
   return (
-    <form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
+    <><form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
       <h1 className="greet">Hi! What are we releasing?</h1>
 
       {talking && <>
@@ -292,6 +293,6 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       <p className="err" role="alert" aria-live="polite">
         {error}
       </p>
-    </form>
+    </form><BrowserResearch target={text} /></>
   )
 }

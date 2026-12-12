@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
-import { COST, getProjectApi } from '../api/client'
+import { COST, getApiClient } from '../api/client'
 import type { AudienceSnapshot, CreatorMatch, Project, SearchRun } from '../api/types'
 import { compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag, Button, ErrorText, Stats, Warnings } from '../common/ui'
+import { Badge, Empty, Button, ErrorText, Stats, Warnings } from '../common/ui'
 import Draft from '../outreach/Draft'
 
 const DAY = 86_400_000
@@ -23,7 +23,7 @@ export default function Creators({ project, reload }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [savedOnly, setSavedOnly] = useState(false)
-  const [api] = useState(getProjectApi)
+  const [api] = useState(getApiClient)
 
   // One action at a time (double-click guard); after any outcome reload the project, with no automatic retry.
   const act = async (key: string, f: () => Promise<unknown>) => {
@@ -105,7 +105,6 @@ export default function Creators({ project, reload }: Props) {
               </select>
             </label>
             <Badge status={run.status} />
-            {api.mode === 'mock' && <MockTag />}
             <span className="muted">
               {run.creditsCharged} credits · {run.matches.length} creators
             </span>

@@ -9,12 +9,18 @@ from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.core.errors import DomainError
-from backend.core.intake.contracts import IntakeRequest, SourceObservation, TaskAnalysis
+from backend.core.intake.contracts import (
+    IntakeRequest,
+    IntakeResponse,
+    SourceObservation,
+    TaskAnalysis,
+)
 from backend.core.intake.services import IntakeService
 from backend.core.intake.sources import source_target
 from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.ollama import GenerationResult
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
+from backend.core.jobs.models import Job
 from backend.core.projects.models import Project
 from backend.core.tests.helpers import csrf_client, csrf_headers
 
@@ -124,6 +130,31 @@ class IntakeHttpBoundaryTests(TestCase):
     def setUp(self) -> None:
         """Create a CSRF-enforcing client without an account or project."""
         self.client = csrf_client()
+
+    def test_guest_analysis_remains_public_and_does_not_submit_browser_work(self) -> None:
+        """Keep the public task flow separate from account-owned Chromium admission."""
+        answer = IntakeResponse(
+            task="clarification",
+            reply="What would you like to learn about your content?",
+            model="fixture-model",
+            source=None,
+        )
+        with patch("backend.core.intake.views.intake_service") as service:
+            service.return_value.analyze.return_value = answer
+            response = self.client.post(
+                "/api/intake/",
+                data=json.dumps(
+                    {"messages": [{"role": "user", "content": "Help plan my content."}]}
+                ),
+                content_type="application/json",
+                **csrf_headers(self.client),
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), answer.model_dump(mode="json", by_alias=True))
+        service.return_value.analyze.assert_called_once()
+        self.assertFalse(self.client.get("/api/session/").json()["authenticated"])
+        self.assertFalse(Project.objects.exists())
+        self.assertFalse(Job.objects.exists())
 
     def test_csrf_methods_and_validation_run_before_model_io(self) -> None:
         """Reject malformed or unauthorized writes without invoking a generator."""

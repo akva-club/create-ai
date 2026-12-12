@@ -1,9 +1,7 @@
 import type { ComponentType } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { Project } from '../api/types'
-import { getProjectApi } from '../api/client'
 import type { ProjectState } from '../projects/useProject'
-import { MockTag } from '../common/ui'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
 import Plan from '../campaigns/Plan'
@@ -71,11 +69,6 @@ export function SectionPage({ sec, index, mini, landed, onBack, project, data }:
       <main className="page-main">
         {landed && project && (
           <div className="page-content">
-            {getProjectApi().mode === 'mock' && (
-              <p className="mock-note">
-                <MockTag /> Mock mode: data is generated in this browser, nothing is sent to TikTok or the backend.
-              </p>
-            )}
             {project.project ? (
               <sec.Body project={project.project} reload={project.reload} />
             ) : project.error ? (

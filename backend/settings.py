@@ -1,4 +1,4 @@
-"""Local, PostgreSQL-only settings."""
+"""Docker runtime configuration with PostgreSQL-owned durable operation state."""
 
 import os
 import re
@@ -52,7 +52,6 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 ROOT_URLCONF = "backend.urls"
-WSGI_APPLICATION = "backend.wsgi.application"
 ASGI_APPLICATION = "backend.asgi.application"
 APPEND_SLASH = False
 
@@ -115,6 +114,22 @@ SOCIALACCOUNT_ADAPTER = "backend.core.sessions.adapter.SocialAccountAdapter"
 SOCIALACCOUNT_PROVIDERS = SOCIAL_AUTH.provider_settings()
 
 CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "300"))
+BROWSER_STREAM_REDIS_URL = os.environ.get("BROWSER_STREAM_REDIS_URL", "redis://redis-stream:6379/0")
+BROWSER_EGRESS_PROXY = os.environ.get("BROWSER_EGRESS_PROXY", "http://egress:8080")
+BROWSER_QUEUE = os.environ.get("BROWSER_QUEUE", "browser")
+BROWSER_SESSION_SECONDS = 180
+BROWSER_MAX_PENDING = 20
+BROWSER_MAX_RUNNING = 2
+BROWSER_ARTIFACT_ROOT = Path(os.environ.get("BROWSER_ARTIFACT_ROOT", BASE_DIR / "data/browser"))
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://redis:6379/0")
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_TASK_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_BROKER_CONNECTION_TIMEOUT = 3
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 240, "socket_timeout": 3}
+CELERY_TASK_SOFT_TIME_LIMIT = 195
+CELERY_TASK_TIME_LIMIT = 210
 MEDIA_ROOT = BASE_DIR / "data/uploads"
 MEDIA_URL = "/media/"
 STATIC_URL = "/static/"

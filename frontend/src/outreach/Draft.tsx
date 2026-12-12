@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Copy, Save } from 'lucide-react'
-import { getProjectApi } from '../api/client'
+import { getApiClient } from '../api/client'
 import type { Project } from '../api/types'
 import { errorText } from '../api/errors'
 import { Empty, Button, Section } from '../common/ui'
@@ -49,7 +49,7 @@ function Editor({ project, creatorId, reload }: { project: Project; creatorId: s
     setBusy(true)
     setNote(null)
     try {
-      await getProjectApi().saveOutreachDraft(project.id, creatorId, body)
+      await getApiClient().saveOutreachDraft(project.id, creatorId, body)
       setNote({ text: 'Saved as a new revision.' })
     } catch (e) {
       setNote({ err: true, text: errorText(e) })
