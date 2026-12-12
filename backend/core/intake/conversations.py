@@ -6,8 +6,9 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import Count, QuerySet
 
+from backend.core.briefs.services import save_brief
 from backend.core.common.text import normalize_text
-from backend.core.common.types import Actor
+from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     FACT_KEYS,
@@ -16,13 +17,14 @@ from backend.core.intake.contracts import (
     FactsUpdate,
     IntakeMessage,
     SourceObservation,
-    SourceReader,
     SourceTarget,
     StoredFact,
     TurnAnalysis,
     TurnRequest,
 )
 from backend.core.intake.models import Conversation, ConversationMessage
+from backend.core.intake.receipts import observed_release
+from backend.core.intake.releases import check_capacity, create_release, current_release
 from backend.core.intake.services import IntakeService
 from backend.core.intake.sources import source_target
 from backend.core.sessions.services import authenticated
@@ -33,7 +35,6 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 class ConversationService:
     """Run account conversation turns; the model sees recent messages and stored state."""
 
-    MAX_CONVERSATIONS = 200
     MAX_MESSAGES = 200
     WINDOW_MESSAGES = 7
     WINDOW_CHARS = 6000
@@ -41,10 +42,9 @@ class ConversationService:
     MAX_ASKED = 12
     TITLE_CHARS = 80
 
-    def __init__(self, intake: IntakeService, sources: SourceReader) -> None:
+    def __init__(self, intake: IntakeService) -> None:
         """Bind the shared intake turn and source reader without performing I/O."""
         self.intake = intake
-        self.sources = sources
 
     def conversations(self, user: Actor) -> QuerySet[Conversation]:
         """Return the account's conversations, newest activity first, with message counts."""
@@ -64,17 +64,19 @@ class ConversationService:
     def start(self, user: Actor, history: ConversationHistory) -> Conversation:
         """Create a conversation, keeping complete earlier turns from the browser.
 
-        Imported turns keep no facts or sources until a later turn reads them.
+        Only signed guest proposals carry source data into the new account.
         Raises CONVERSATION_LIMIT at the account limit and source errors for bad links.
         """
         authenticated(user)
+        if history.source_token:
+            release = observed_release(history.source_token)
+            if not history.messages or history.messages[0].content != release.source.url:
+                raise DomainError("SOURCE_CHANGED", "The history belongs to another track.")
+            return create_release(user, release, history.messages)
         for message in history.messages:
             if message.role == "user":
                 source_target(message.content)
-        if Conversation.objects.filter(owner=user).count() >= self.MAX_CONVERSATIONS:
-            raise DomainError(
-                "CONVERSATION_LIMIT", "Delete an old conversation to start a new one."
-            )
+        check_capacity(user)
         conversation = Conversation.objects.create(owner=user, title=self.title(history.messages))
         ConversationMessage.objects.bulk_create(
             ConversationMessage(
@@ -100,24 +102,41 @@ class ConversationService:
         history = [IntakeMessage(role=item.role, content=item.content) for item in stored]
         history.append(IntakeMessage(role="user", content=request.content))
         start = self.window_start(history)
-        target = self.intake.conversation_source(history)
-        observation = self.observation(conversation, target)
         facts = self.stored_facts(conversation)
-        result = self.intake.respond(
-            history[start:],
-            observation,
-            {
-                "facts": {key: fact.value for key, fact in facts.items() if fact.value},
-                "links": [source["url"] for source in conversation.sources],
-                "askedQuestions": conversation.asked,
-            },
-        )
+        memory: JsonObject = {
+            "facts": {key: fact.value for key, fact in facts.items() if fact.value},
+            "links": [source["url"] for source in conversation.sources],
+            "askedQuestions": conversation.asked,
+        }
+        changed = None
+        if conversation.project_id:
+            release, revision_id = current_release(conversation, stored[-1])
+            if revision_id != request.revision_id:
+                raise DomainError("STALE_BRIEF", "The brief changed. Reload the release.")
+            previous = release.brief
+            result = self.intake.discuss(history[start:], release, request.section, memory)
+            if previous != release.brief:
+                changed = release.brief
+            observation = None
+        else:
+            if request.section or request.revision_id:
+                raise DomainError("VALIDATION_ERROR", "Select an existing release.")
+            target = self.intake.conversation_source(history)
+            observation = self.observation(conversation, target, request.allow_paid_sources)
+            result = self.intake.respond(history[start:], observation, memory)
         proposals = self.grounded(result.copy, history, start)
         with transaction.atomic():
             conversation = self.owned(user, conversation_id, lock=True)
             if conversation.messages.count() != len(stored):
                 raise DomainError(
                     "CONVERSATION_CHANGED", "The conversation changed; reload it and retry."
+                )
+            if changed is not None:
+                save_brief(
+                    user,
+                    conversation.project_id,
+                    changed.model_dump(mode="json", by_alias=True),
+                    previous_id=request.revision_id,
                 )
             ConversationMessage.objects.bulk_create(
                 [
@@ -196,7 +215,7 @@ class ConversationService:
         return start
 
     def observation(
-        self, conversation: Conversation, target: SourceTarget | None
+        self, conversation: Conversation, target: SourceTarget | None, allow_paid: bool
     ) -> SourceObservation | None:
         """Return the source for a turn.
 
@@ -207,7 +226,7 @@ class ConversationService:
         for item in conversation.sources:
             if item["url"] == target.url:
                 return SourceObservation.model_validate(item)
-        return self.sources.inspect(target)
+        return self.intake.inspect(target, conversation.owner, allow_paid)
 
     def grounded(
         self, analysis: TurnAnalysis, history: list[IntakeMessage], start: int

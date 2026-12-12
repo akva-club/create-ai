@@ -32,6 +32,7 @@ export function useProject(projectId: string | null): ProjectState {
 
   useEffect(() => {
     setProject(null)
+    setError(null)
     void reload()
   }, [projectId, reload])
 

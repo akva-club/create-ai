@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { getApiClient } from '../api/client'
 import type { Project, ShortlistItem } from '../api/types'
-import { hundredths } from '../briefs/briefForm'
+import { hundredths } from './rates'
 import { euro } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, Section, Stats } from '../common/ui'
@@ -16,7 +16,7 @@ export default function Budget({ project, reload }: { project: Project; reload()
         className="bu-sum"
         label="Budget summary"
         items={[
-          ['Budget', euro(b.budgetMinor)],
+          [project.brief.actions ? 'Proposed budget' : 'Budget', euro(b.budgetMinor)],
           [`Reserve (${project.brief.reserveBps / 100}%)`, euro(b.reserveMinor)],
           ['Known rates', euro(b.knownCostsMinor)],
           ['Remaining', <span className={b.remainingMinor < 0 ? 'bu-neg' : undefined}>{euro(b.remainingMinor)}</span>],

@@ -24,7 +24,7 @@ function creator(creatorId: string): CreatorMatch {
 }
 
 const brief: BriefRevision = {
-  id: 'brief-1', version: 1, createdAt: at, freeText: '', genre: 'Indie', keywords: ['indie'],
+  id: 'brief-1', actions: null, version: 1, createdAt: at, freeText: '', genre: 'Indie', keywords: ['indie'],
   languages: ['en'], targetCountries: ['GB'], targetRegion: '', budgetMinor: 100_000,
   reserveBps: 1_000, startDate: '2027-01-10',
 }

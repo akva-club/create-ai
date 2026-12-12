@@ -48,7 +48,7 @@ class ConversationServiceTests(TestCase):
         """Create an account and a service over isolated model and source collaborators."""
         self.user = User.objects.create_user(username="conversation-owner", password=None)
         self.generator, self.reader = Mock(), Mock()
-        self.service = ConversationService(IntakeService(self.generator, self.reader), self.reader)
+        self.service = ConversationService(IntakeService(self.generator, self.reader))
 
     def answer(self, reply: str, *facts: tuple[str, str, str]) -> None:
         """Make the model return ``reply`` and facts given as key, value and quote."""
@@ -217,7 +217,7 @@ class ConversationServiceTests(TestCase):
             self.service.start(self.user, history("https://vm.tiktok.com/short", "Unsupported."))
         self.assertEqual(unsupported.exception.code, "UNSUPPORTED_SOURCE")
         with (
-            patch.object(ConversationService, "MAX_CONVERSATIONS", 1),
+            patch("backend.core.intake.releases.MAX_CONVERSATIONS", 1),
             self.assertRaises(DomainError) as limited,
         ):
             self.service.start(self.user, history())
@@ -242,7 +242,7 @@ class ConversationHttpTests(TestCase):
             latency_ms=1,
         )
         reader = Mock()
-        service = ConversationService(IntakeService(self.generator, reader), reader)
+        service = ConversationService(IntakeService(self.generator, reader))
         patcher = patch("backend.core.intake.views.conversation_service", return_value=service)
         patcher.start()
         self.addCleanup(patcher.stop)

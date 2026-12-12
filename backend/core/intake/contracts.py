@@ -6,6 +6,8 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
+from backend.core.briefs.proposals import BriefChanges, ReleaseBrief, Section
+
 
 class IntakeMessage(BaseModel):
     """One untrusted conversation message; system roles are never accepted."""
@@ -18,12 +20,17 @@ class IntakeMessage(BaseModel):
 class IntakeRequest(BaseModel):
     """A bounded conversation ending in the current user task."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     messages: list[IntakeMessage] = Field(min_length=1, max_length=15)
+    source_token: str | None = Field(default=None, min_length=1, max_length=32768)
+    section: Section | None = None
+    allow_paid_sources: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def validate_conversation(self) -> "IntakeRequest":
         """Require alternating turns and a context that fits the local model window."""
+        if self.section is not None and not self.source_token:
+            raise ValueError("Select a section of an existing brief.")
         if len(self.messages) % 2 == 0 or any(
             message.role != ("user" if index % 2 == 0 else "assistant")
             for index, message in enumerate(self.messages)
@@ -43,6 +50,8 @@ class SourceTarget:
     url: str
     metadata_url: str | None = None
     handle: str | None = None
+    resource: Literal["track", "video", "sound", "profile"] = "track"
+    resource_id: str | None = None
 
 
 class SourceObservation(BaseModel):
@@ -64,6 +73,9 @@ class SourceObservation(BaseModel):
     provider_id: str | None = None
     bio: str | None = None
     follower_count: str | None = None
+    artist_role: Literal["performer", "uploader", "unknown"] = "unknown"
+    description: str | None = None
+    track_id: str | None = None
     missing_fields: list[str] = Field(default_factory=list)
 
 
@@ -102,12 +114,34 @@ class TurnAnalysis(TaskAnalysis):
     facts: list[FactProposal] = Field(default_factory=list, max_length=5)
 
 
+class BriefDiscussion(TurnAnalysis):
+    """An answer to a user-initiated message, optionally carrying explicit edits."""
+
+    task: Literal["release_planning"] = "release_planning"
+    changes: BriefChanges | None
+
+
+class ReleaseContext(BaseModel):
+    """A verified source, its current proposal and the most recent generated reply."""
+
+    model_config = ConfigDict(extra="forbid")
+    source: SourceObservation
+    brief: ReleaseBrief
+    model: str
+    reply: str
+
+
 class IntakeResponse(TaskAnalysis):
-    """One attributed answer and the facts actually available to its generator."""
+    """The attributed answer, proposed actions, and actual saved project identity if owned."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     model: str
     source: SourceObservation | None
+    source_token: str | None = None
+    brief: ReleaseBrief | None = None
+    project_id: str | None = None
+    revision_id: str | None = None
+    conversation_id: str | None = None
 
 
 class ConversationHistory(BaseModel):
@@ -115,6 +149,9 @@ class ConversationHistory(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     messages: list[IntakeMessage] = Field(default_factory=list, max_length=40)
+    source_token: str | None = Field(
+        default=None, alias="sourceToken", max_length=32768, min_length=1
+    )
 
     @model_validator(mode="after")
     def validate_history(self) -> "ConversationHistory":
@@ -132,6 +169,9 @@ class TurnRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     content: str = Field(min_length=1, max_length=2000)
+    section: Section | None = None
+    revision_id: str | None = Field(default=None, alias="revisionId", max_length=36, min_length=1)
+    allow_paid_sources: bool = Field(default=False, alias="allowPaidSources", strict=True)
 
 
 class FactEdit(BaseModel):

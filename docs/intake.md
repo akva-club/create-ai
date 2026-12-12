@@ -1,37 +1,50 @@
-# Home input: task analysis and source inspection
+# From a track URL to a release board
 
-The home input sends text to `POST /api/intake/`. The backend recognizes an explicit
-supported URL, reads source metadata, and passes the observed facts and user task to
-the configured local Ollama model. Plain text goes directly to task analysis. The
-response includes the actual model name, a bounded English answer, task category,
-and the source facts available to the model. There is no scripted model reply.
-
-## Contract
+Submit one public track URL to the CSRF-protected `POST /api/intake/` endpoint.
+It reads public metadata and asks the configured Ollama model for one complete
+campaign proposal. The response opens the brief and five cards immediately.
+Choosing a card sets the topic for later chat. Navigation never starts generation,
+creator outreach, publishing, research or spending.
 
 ```json
 {
   "messages": [
-    { "role": "user", "content": "Help me plan a creator campaign for my new single." }
+    { "role": "user", "content": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT" }
   ]
 }
 ```
 
-The request must alternate `user` and `assistant`, start and end with `user`, and
-contain at most 15 messages and 8000 characters total. Each message contains 1-2000
-characters. Only one explicit URL is inspected per request. System messages, model
-selection, arbitrary metadata endpoints, and unknown input fields are rejected.
+The request holds up to 15 alternating user and assistant messages, starting and
+ending with the user, at most 2000 characters each and 8000 total. The latest user
+message containing a URL selects a single source. Plain text and profile analysis
+can return an attributed answer without a release.
 
-Successful responses contain `task` (`release_planning`, `creator_analysis`, or
-`clarification`), `reply`, `model`, and `source`. Source fields use camelCase and
-are declared in `contracts/types/intake.ts`. Missing fields remain null and are
-listed in `missingFields`; the model must not fill them with guesses. Source data
-is not evidence that the audio was listened to or a requested campaign was executed.
+## Response and chat
 
-All requests require CSRF. Task analysis is public and does not create accounts,
-projects, briefs, creators, or project snapshots. Existing project and upload
-operations still require authentication and ownership. A track becomes release
-input only after an explicit `Use this track` action and subsequent confirmation.
-Local files retain their existing attachment and validation flow.
+`contracts/types/intake.ts` defines the response. `source` holds the dated public
+observation. Absent facts stay unknown. `brief` holds the proposed creative angle,
+genre or creative direction, keywords, languages, test markets, start date, estimated
+budget in EUR cents, reserve in basis points and five recommendations in `actions`.
+These are planning estimates. A proposed market does not establish audience geography.
+The response also includes the task, English reply and actual model name.
+
+- Guests receive a signed `sourceToken` with the observed source and current proposal.
+  Send it with subsequent messages to the same endpoint, optionally with `section`
+  set to `creators`, `plan`, `budget`, `video` or `marketing`. Keep the returned token
+  after each successful turn. The guest has no server project or revision.
+- For an authenticated track submission, the server saves a project, first brief
+  revision and linked conversation in a single transaction after successful inference.
+  It returns `projectId`, `revisionId` and `conversationId` with no token. A performer
+  is stored only when confirmed by the source. Manual GraphQL creation still
+  requires an artist. Use the project ID to read the saved brief and account tools.
+- For account chat, send `content`, current `revisionId` and optional `section` to
+  `POST /api/conversations/{id}/messages/`. The conversation's `release` contains
+  the current proposal and identities. Questions can leave the revision unchanged.
+  An edit appends a validated revision only when values changed. A stale revision
+  fails with `STALE_BRIEF`. Reload the conversation before resubmitting.
+- A release discussion reuses the verified observation. A different source requires
+  a new release. At sign-in, importing complete turns with the guest token saves
+  the latest proposal without another provider request or generation.
 
 ## Source support
 
@@ -41,30 +54,21 @@ Local files retain their existing attachment and validation flow.
 | Full YouTube video URL | Public oEmbed title, channel/author, and thumbnail |
 | Apple Music song or album URL with track ID | iTunes title, artist, artwork, album, genre, duration and release date when returned |
 | Full SoundCloud track URL | Public oEmbed title, author and artwork when returned |
-| Full TikTok profile URL | ScrapeCreators provider ID, handle, display name, bio and follower count |
+| Full TikTok video or music URL | ScrapeCreators sound metadata, including sound ID and clip duration when available |
+| Full TikTok profile URL | Creator profile analysis only |
 
-A channel/author value is a source hint, not artist confirmation. Genre, audience,
-lyrics, tempo, and listening results are not inferred from a URL. Short links,
-TikTok video/sound URLs, arbitrary websites, and unsupported music services return
-`UNSUPPORTED_SOURCE`. Private or unreachable metadata endpoints fail explicitly.
-
-The backend calls fixed HTTPS metadata endpoints, refuses redirects, imposes a
-10-second source timeout and a 1 MiB response limit, and excludes embed HTML. The
-browser no longer performs a second automatic metadata fetch while typing.
+A channel, uploader or sound owner can differ from the performer. Intake never
+claims to have listened to the recording. Unsupported URLs and short redirects
+fail explicitly. Public music lookups use fixed HTTPS metadata endpoints with a
+10-second timeout, a 1 MiB response limit and no redirects. They do not use Chromium.
+A user can launch separate Chromium research in the Marketing card.
 
 ## TikTok configuration and credits
 
-TikTok profile inspection reuses `AccountedCaller`, `ScrapeCreatorsClient`,
-`ResponseParser`, and `CreditLedger`. It makes one profile request through the same
-credit accounting used by project operations. It does not create an empty project
-to inspect a source and does not purchase audience estimates or paginate videos.
-The project snapshot cache remains project-scoped; standalone intake inspections
-are not mislabeled as cached snapshots.
-
-The source is the link in the latest user message that contains one, so a clarifying
-answer without a link keeps the earlier source. A guest conversation inspects it again
-on every turn: a track link stays free, and a TikTok profile costs one credit per turn.
-An account conversation reads each link once and reuses the stored observation.
+A new TikTok lookup requires authentication and explicit `allowPaidSources: true`.
+The priced submit button authorizes up to one ScrapeCreators credit for that
+inspection. The provider credit ledger governs the request. A follow-up about a
+saved release does not inspect the track again.
 
 Configure `SCRAPECREATORS_API_KEYS` in private `.env`, recreate web, then run the
 free balance check before paid requests:
@@ -104,7 +108,7 @@ memory block. Memory holds the kept facts, the links already read and the questi
 already asked, so the model neither asks for a known fact again nor repeats a
 question. The model and source calls run outside any transaction. The turn is stored
 only if no other turn was stored meanwhile; otherwise the request fails with
-`CONVERSATION_CHANGED` and the browser reloads the conversation before a retry.
+`CONVERSATION_CHANGED` and the user should reload the conversation before a retry.
 
 Facts are `goal`, `niche`, `region`, `available_time` and `budget`. The model proposes
 them with the user's exact words as a quote. The server keeps a proposal only when the
@@ -118,8 +122,8 @@ After sign-in the browser stores its conversations in the account. Guest chats w
 conversation move into the account, and the account's conversations from other devices
 appear in the history. Deleting a chat in the history deletes its stored conversation.
 The brief chat of a signed-in account continues the same stored conversation, so the
-model keeps the facts in memory and does not ask for them again. Both chats show the
-kept facts, which the user can edit, add or remove. The saved brief remains the only
+model keeps the facts in memory and does not ask for them again. The card chat lets the user
+review, edit, add or remove kept facts. The saved brief remains the only
 input to search and campaigns. Conversations do not train or change the model.
 
 ## Model and browser behavior
@@ -136,9 +140,8 @@ with `LLM_UNAVAILABLE`.
 
 The input disables duplicate submissions while waiting. Errors retain the typed
 message for an intentional retry. Confirmed turn pairs and observed source data
-are saved in the current guest or account draft. A new release keeps a stored
-conversation in the history and clears a guest draft; changing account cancels the
-browser request and restores that account's separate draft. Model content is rendered as text, never
+are saved in the current guest or account draft. A new release keeps completed boards in history.
+Changing account cancels the browser request and restores the account's own draft. Model content is rendered as text, never
 as HTML.
 
 Regression tests use isolated collaborators and provider fixtures. Live acceptance

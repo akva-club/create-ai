@@ -1,4 +1,4 @@
-import type { Project } from '../api/types'
+import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
 import { STATUS_LABEL, euro, shortDate } from '../common/format.ts'
 
 // Card figures derived from the saved project; kept free of React so `npm run check:summary` can run them in Node.
@@ -16,31 +16,35 @@ const PLAN_DAYS = 7
 const PLAN_SCRIPTS = 2
 
 /** Creators: search count, the latest search result and shortlist fill. */
-export function creators(p: Project | null): Summary {
+export function creators(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const last = p?.searches[0]
   const shortlist = p?.shortlist.length ?? 0
   return {
     tiles: [['Searches', String(p?.searches.length ?? 0)], ['Latest', last ? `${last.matches.length} found` : '—'], ['Shortlist', `${shortlist}/${SHORTLIST_MAX}`]],
-    peek: !p?.brief ? ['No searches yet', 'a brief comes first'] : !last ? ['No searches yet', 'run the first search'] : [`“${last.query}”`, `${STATUS_LABEL[last.status] ?? last.status} · ${shortDate(last.createdAt)}`],
+    peek: !p?.brief && !brief ? ['No searches yet', 'a brief comes first'] : !last ? ['No searches yet', p ? 'run the first search' : 'discuss creator fit'] : [`“${last.query}”`, `${STATUS_LABEL[last.status] ?? last.status} · ${shortDate(last.createdAt)}`],
   }
 }
 
 /** Content plan: coverage of the latest generated campaign. */
-export function plan(p: Project | null): Summary {
+export function plan(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const run = p?.campaigns[0]
   const result = run?.result
   const days = new Set(result?.planItems.map((i) => i.dayOffset)).size
   return {
     tiles: [['Days', `${days}/${PLAN_DAYS}`], ['Posts', String(result?.planItems.length ?? 0)], ['Scripts', `${result?.videoScripts.length ?? 0}/${PLAN_SCRIPTS}`]],
-    peek: !run ? ['No content plan yet', !p?.brief ? 'missing: brief' : p.searches.length ? 'ready to generate' : 'missing: creator search'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
+    peek: !run && brief?.actions && !p?.searches.length ? ['Proposed sequence', 'explore posting ideas'] : !run ? ['No content plan yet', !p?.brief && !brief ? 'missing: brief' : p?.searches.length ? 'ready to generate' : 'missing: creator search'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
   }
 }
 
 /** Budget: the brief budget against known creator rates. */
-export function budget(p: Project | null): Summary {
+export function budget(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const b = p?.budget
+  if (brief?.actions && (!b || b.budgetMinor !== brief.budgetMinor)) return {
+    tiles: [['Estimate', euro(brief.budgetMinor)], ['Reserve', `${brief.reserveBps / 100}%`], ['Currency', 'EUR']],
+    peek: ['Proposed budget', 'discuss the allocation'],
+  }
   return {
-    tiles: [['Budget', euro(b?.budgetMinor ?? null)], ['Remaining', euro(b?.remainingMinor ?? null)], ['Unknown rates', String(b?.unknownRates ?? 0)]],
+    tiles: [[brief?.actions ? 'Estimate' : 'Budget', euro(b?.budgetMinor ?? null)], ['Remaining', euro(b?.remainingMinor ?? null)], ['Unknown rates', String(b?.unknownRates ?? 0)]],
     peek: !b ? ['Budget not set', 'it comes from the brief'] : b.withinKnownBudget ? ['Within budget', `reserve ${euro(b.reserveMinor)}`] : ['Over budget', `known costs ${euro(b.knownCostsMinor)}`],
   }
 }

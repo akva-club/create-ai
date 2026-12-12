@@ -72,10 +72,9 @@ for callback, CSRF, account isolation, and logout behavior.
 
 Local frontend and Qwen setup is documented in [local testing](docs/local-testing.md).
 
-The public home input remains available without sign-in and uses Qwen for task
-analysis and supported source inspection.
-See [intake behavior and parsing limits](docs/intake.md). It never fabricates source
-fields or creates a project implicitly.
+Submit one supported track URL for a Qwen campaign proposal, estimated budget and
+five cards. A guest receives a signed preview. A signed-in user receives a saved
+project, brief and linked conversation. See [intake and parsing limits](docs/intake.md).
 
 ## Supported API
 
@@ -106,7 +105,7 @@ in [AGENTS.md](AGENTS.md).
 
 | Module under `backend/core/` | Responsibility |
 | --- | --- |
-| `intake` | Public task analysis, source contracts, and model grounding |
+| `intake` | Track inspection, release proposals, grounded chat and account history |
 | `projects` | Project ownership, creation, history, and exports |
 | `briefs` | Structured validation and sequential brief revisions |
 | `creators` | Saved creator membership, shortlist, rates, and budget |

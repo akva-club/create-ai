@@ -1,7 +1,7 @@
 # Chromium source collection
 
-The home task input can start an account-owned Chromium research session. Enter a
-search query or public HTTPS reference, then choose **Research sources in Chromium**.
+In the release board, open **Marketing** and choose **Research sources in Chromium**
+to start an account-owned research session with the track title and known artist.
 The panel shows actual browser frames, a cursor labelled `Agent`, source captures,
 and search results. **Inspect** sends a result as the next reference. Guidance is
 a revised search query or an explicit HTTPS URL, not a model-interpreted instruction.

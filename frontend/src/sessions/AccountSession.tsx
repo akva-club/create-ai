@@ -111,7 +111,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   }
 
   return <>
-    <Fragment key={session?.user?.id ?? 'guest'}>{children}</Fragment>
+    {(session || connectionError) && <Fragment key={session?.user?.id ?? 'guest'}>{children}</Fragment>}
     <aside className="account-menu" aria-label="Account">
       {session?.user ? <>
         <span>{session.user.displayName || session.user.email}</span>

@@ -1,3 +1,5 @@
+import type { BriefSection, ReleaseBrief } from './briefs';
+
 export interface IntakeMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -19,7 +21,17 @@ export interface SourceObservation {
   providerId: string | null;
   bio: string | null;
   followerCount: string | null;
+  artistRole: 'performer' | 'uploader' | 'unknown';
+  description: string | null;
+  trackId: string | null;
   missingFields: string[];
+}
+
+export interface IntakeRequest {
+  messages: IntakeMessage[];
+  sourceToken?: string;
+  section?: BriefSection;
+  allowPaidSources?: boolean;
 }
 
 export interface IntakeResponse {
@@ -27,6 +39,11 @@ export interface IntakeResponse {
   reply: string;
   model: string;
   source: SourceObservation | null;
+  sourceToken: string | null;
+  brief: ReleaseBrief | null;
+  projectId: string | null;
+  revisionId: string | null;
+  conversationId: string | null;
 }
 
 /** A fact the user stated; `quote` holds their words, null when they typed the value. */
@@ -57,4 +74,5 @@ export interface Conversation extends ConversationSummary {
   facts: ConversationFact[];
   sources: SourceObservation[];
   askedQuestions: string[];
+  release: IntakeResponse | null;
 }

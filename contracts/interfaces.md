@@ -98,5 +98,8 @@ akva-<UUID>.json|md containing project/history/sources. JSON is the default.
 ## Public task intake
 
 `POST /api/intake/` accepts bounded alternating conversation messages and returns
-model-attributed task analysis with observed source facts. It requires CSRF and
-does not create accounts or projects. See [the intake contract](../docs/intake.md).
+a source observation and a proposed brief for a track. It requires CSRF. Guest
+replies include a signed continuation. Authenticated track submissions create a
+project, brief revision and conversation, returning their IDs. The conversation
+payload includes the current release. A message on that conversation requires
+the current revision ID. See [the intake contract](../docs/intake.md).

@@ -5,7 +5,7 @@ from typing import NotRequired, TypedDict
 
 class TrackData(TypedDict):
     title: str
-    artist: str
+    artist: str | None
     tags: list[str]
 
 

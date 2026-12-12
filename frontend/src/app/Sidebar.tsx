@@ -34,6 +34,15 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   useSyncExternalStore(subscribe, getVersion)
   // Wide window: the panel sits at the side and its collapsed state is remembered. Narrow window: a drawer over the board, closed at first.
   const [open, setOpen] = useState(() => matchMedia(WIDE).matches && localStorage.getItem(SIDE_KEY) !== 'closed')
+  useEffect(() => {
+    const wide = matchMedia(WIDE)
+    /** A desktop panel must not cover the brief when the viewport becomes narrow. */
+    function resize(): void {
+      setOpen(wide.matches && localStorage.getItem(SIDE_KEY) !== 'closed')
+    }
+    wide.addEventListener('change', resize)
+    return (): void => wide.removeEventListener('change', resize)
+  }, [])
   const all = chats()
   const list = all.filter((c) => !c.archived)
   const archived = all.filter((c) => c.archived)
@@ -78,7 +87,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   // The chat is already open: no reload and no opening animation, only the conversation scrolls to its latest message.
   const toBottom = () => {
     if (!matchMedia(WIDE).matches) setOpen(false)
-    const log = document.querySelector('.chat-log')
+    const log = document.querySelector('.release-log')
     log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
   }
   // ⋯ opens the menu under the button; right click opens it under the cursor.

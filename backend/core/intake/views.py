@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.utils import timezone
 from pydantic import BaseModel, ValidationError
 
 from backend.core.api.http import http_error, method_error, read_json
@@ -20,6 +21,9 @@ from backend.core.sessions.decorators import authenticated_http
 
 STATUS = {
     "AUTH_REQUIRED": 401,
+    "STALE_BRIEF": 409,
+    "SOURCE_CHANGED": 400,
+    "SPEND_CONFIRMATION_REQUIRED": 400,
     "NOT_FOUND": 404,
     "VALIDATION_ERROR": 400,
     "UNSUPPORTED_SOURCE": 400,
@@ -49,7 +53,7 @@ def parsed[T: BaseModel](request: HttpRequest, contract: type[T], message: str) 
 
 
 def analyze(request: HttpRequest) -> JsonResponse:
-    """Validate bounded input and return an attributed analysis without creating product data."""
+    """Return a guest proposal or create a release for the signed-in account."""
     if request.method != "POST":
         return method_error(["POST"])
     try:
@@ -58,7 +62,7 @@ def analyze(request: HttpRequest) -> JsonResponse:
             IntakeRequest,
             "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
         )
-        result = intake_service().analyze(payload)
+        result = intake_service().analyze(payload, request.user, today=timezone.localdate())
     except DomainError as error:
         return failure(error)
     return private(result.model_dump(mode="json", by_alias=True))

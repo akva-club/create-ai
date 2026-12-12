@@ -59,7 +59,7 @@ def intake_service() -> IntakeService:
 @lru_cache(maxsize=1)
 def conversation_service() -> ConversationService:
     """Compose account conversations over the shared intake turn."""
-    return ConversationService(intake_service(), source_reader())
+    return ConversationService(intake_service())
 
 
 @lru_cache(maxsize=1)

@@ -1,12 +1,12 @@
 import { DomainError } from '../api/errors.ts'
-import type { Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, SourceObservation } from '../api/types.ts'
+import type { Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, ReleaseBrief, SourceObservation } from '../api/types.ts'
 
-/** Recognize transport objects without accepting null or arrays. */
+/** Accept only object records at the transport and storage boundaries. */
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Require public web URLs before displaying source links or images. */
+/** Require public web URL syntax before displaying source links or images. */
 function webUrl(value: unknown): boolean {
   if (typeof value !== 'string') return false
   try {
@@ -17,42 +17,81 @@ function webUrl(value: unknown): boolean {
   }
 }
 
+/** Require nonblank copy and bounded identities without coercing vendor values. */
+function text(value: unknown, limit: number): value is string {
+  return typeof value === 'string' && !!value.trim() && value.length <= limit
+}
+
+/** A complete one-link proposal must include a usable estimate and all five actions. */
+export function isReleaseBrief(value: unknown): value is ReleaseBrief {
+  if (!object(value) || !text(value.freeText, 400) || value.freeText.length < 12 || !text(value.genre, 200) ||
+      typeof value.targetRegion !== 'string' || value.targetRegion.length > 200 ||
+      !text(value.startDate, 10) || !/^\d{4}-\d{2}-\d{2}$/.test(value.startDate)) return false
+  const date = new Date(value.startDate)
+  if (!Number.isFinite(date.getTime()) || !date.toISOString().startsWith(value.startDate)) return false
+  for (const key of ['keywords', 'languages', 'targetCountries']) {
+    const items = value[key]
+    if (!Array.isArray(items) || !items.length || items.length > (key === 'keywords' ? 8 : 5) ||
+      !items.every((item: unknown) => text(item, 60) && (key !== 'targetCountries' || /^[A-Z]{2}$/.test(item)))) return false
+  }
+  for (const key of ['budgetMinor', 'reserveBps']) {
+    const amount = value[key]
+    if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0 ||
+        amount > (key === 'budgetMinor' ? 100_000_000 : 10000)) return false
+  }
+  const actions = value.actions
+  return object(actions) && ['creators', 'plan', 'budget', 'video', 'marketing'].every((key) => text(actions[key], 400) && actions[key].length >= 12 && /[a-z]/i.test(actions[key]))
+}
+
 const TASKS = ['release_planning', 'creator_analysis', 'clarification']
 export const FACT_KEYS = ['goal', 'niche', 'region', 'available_time', 'budget'] as const
 export const FACT_LABELS: Record<ConversationFact['key'], string> = {
   goal: 'Goal', niche: 'Niche', region: 'Region', available_time: 'Available time', budget: 'Budget',
 }
 
-/** Validate confirmed model output and source fields before rendering or restoring drafts. */
+/** Reject partial track responses and mismatched project/revision identities. */
 export function isIntakeResponse(value: unknown): value is IntakeResponse {
   if (!object(value) || typeof value.task !== 'string' || !TASKS.includes(value.task) ||
-    typeof value.reply !== 'string' || !value.reply || value.reply.length > 1800 || typeof value.model !== 'string' || !value.model) return false
-  return value.source === null || isSource(value.source)
+      !text(value.reply, 1800) || !text(value.model, 200)) return false
+  const source = value.source
+  if (source !== null && !isSource(source)) return false
+  const unowned = value.projectId === null && value.revisionId === null && value.conversationId === null
+  if (source?.kind !== 'track') return value.brief === null && value.sourceToken === null && unowned
+  return value.task === 'release_planning' && text(source.title, 200) && isReleaseBrief(value.brief) &&
+    (unowned ? text(value.sourceToken, 32768) : value.sourceToken === null &&
+      text(value.projectId, 100) && text(value.revisionId, 100) && text(value.conversationId, 100))
 }
 
-/** Require observed source fields to be the declared types and every link to be a web URL. */
+/** Check observed fields and URLs before restoring or showing a source. */
 function isSource(source: unknown): source is SourceObservation {
-  if (!object(source) || typeof source.kind !== 'string' || !['track', 'tiktok_profile'].includes(source.kind) ||
-    typeof source.provider !== 'string' || !webUrl(source.url) || typeof source.retrievedAt !== 'string' ||
+  if (!object(source) || (source.kind !== 'track' && source.kind !== 'tiktok_profile') ||
+    !text(source.provider, 200) || !webUrl(source.url) || typeof source.retrievedAt !== 'string' ||
     !Number.isFinite(Date.parse(source.retrievedAt)) || !Array.isArray(source.missingFields) ||
     !source.missingFields.every((name) => typeof name === 'string')) return false
-  if (!['title', 'artist', 'coverUrl', 'album', 'genre', 'releaseDate', 'handle', 'providerId', 'bio', 'followerCount']
+  if (typeof source.artistRole !== 'string' || !['performer', 'uploader', 'unknown'].includes(source.artistRole)) return false
+  if (!['title', 'artist', 'coverUrl', 'album', 'genre', 'releaseDate', 'handle', 'providerId', 'bio', 'followerCount', 'description', 'trackId']
     .every((key) => source[key] === null || typeof source[key] === 'string')) return false
   if (source.coverUrl !== null && !webUrl(source.coverUrl)) return false
-  return source.durationMs === null || typeof source.durationMs === 'number' && Number.isInteger(source.durationMs) && source.durationMs >= 0
+  if (source.durationMs !== null && !(typeof source.durationMs === 'number' && Number.isSafeInteger(source.durationMs) && source.durationMs >= 0)) return false
+  return true
 }
 
-// POST /api/intake/ limits (docs/intake.md): at most 15 messages and 8000 characters in all; 2000 per message.
-const INTAKE_MESSAGES = 15
-const INTAKE_CHARS = 8000
-export const INTAKE_MESSAGE_CHARS = 2000
+/** Keep the most recent complete turns within the model's request limits. */
+export function chatContext(history: IntakeMessage[], content: string): IntakeMessage[] {
+  const messages: IntakeMessage[] = [{ role: 'user', content }]
+  let length = content.length
+  for (let i = history.length - 2; i >= 0 && messages.length < 15; i -= 2) {
+    length += history[i].content.length + history[i + 1].content.length
+    if (length > 8000) break
+    messages.unshift(history[i], history[i + 1])
+  }
+  return messages
+}
 
-/** The latest alternating turns that fit the intake limits, starting with a user message; the last one must be the user's. */
-export function intakeWindow(all: IntakeMessage[]): IntakeMessage[] {
-  const size = (from: number) => all.slice(from).reduce((n, m) => n + m.content.length, 0)
-  let from = Math.max(0, all.length - INTAKE_MESSAGES)
-  while (from < all.length - 1 && (all[from].role !== 'user' || size(from) > INTAKE_CHARS)) from++
-  return all.slice(from)
+/** Surface malformed responses without fabricating a board or project. */
+export function parseIntakeResponse(value: unknown): IntakeResponse {
+  if (!isIntakeResponse(value)) throw new DomainError('INVALID_RESPONSE', 'The server returned invalid release data.')
+  return value
 }
 
 /** Validate one stored fact; only declared keys and bounded values are accepted. */
@@ -71,6 +110,7 @@ function isSummary(value: unknown): value is ConversationSummary {
 /** Validate a stored conversation: alternating messages, known facts and observed sources. */
 export function isConversation(value: unknown): value is Conversation {
   if (!object(value)) return false
+  if (value.release !== null && (!isIntakeResponse(value.release) || !value.release.brief || value.release.conversationId !== value.id)) return false
   return (value.task === null || typeof value.task === 'string' && TASKS.includes(value.task)) &&
     Array.isArray(value.messages) && value.messages.length === value.messageCount &&
     value.messages.every((message, index) => object(message) && message.role === (index % 2 === 0 ? 'user' : 'assistant') &&
@@ -95,13 +135,9 @@ export function parseConversationList(value: unknown): ConversationSummary[] {
 
 /** The latest answer of a conversation, or null before the server has answered a turn. */
 export function conversationResult(conversation: Conversation): IntakeResponse | null {
+  if (conversation.release) return conversation.release
   const last = conversation.messages.at(-1)
   if (!conversation.task || last?.role !== 'assistant' || !last.model) return null
-  return { task: conversation.task, reply: last.content, model: last.model, source: conversation.sources.at(-1) ?? null }
-}
-
-/** Surface malformed intake responses as explicit failures, without substitute answers. */
-export function parseIntakeResponse(value: unknown): IntakeResponse {
-  if (!isIntakeResponse(value)) throw new DomainError('INVALID_RESPONSE', 'The server returned invalid task analysis.')
-  return value
+  return { task: conversation.task, reply: last.content, model: last.model, source: conversation.sources.at(-1) ?? null,
+    sourceToken: null, brief: null, projectId: null, revisionId: null, conversationId: null }
 }

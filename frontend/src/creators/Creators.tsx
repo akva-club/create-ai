@@ -112,7 +112,7 @@ export default function Creators({ project, reload }: Props) {
         <p className="muted">
           Searches TikTok creators by your query, then reads their recent videos and scores how well they fit brief v{brief.version}. Nothing runs until you press Find.
         </p>
-        <div className="cr-filters" aria-label="Confirmed filters">
+        <div className="cr-filters" aria-label="Brief filters">
           <span>Genre: {brief.genre}</span>
           <span>Languages: {brief.languages.join(', ')}</span>
           <span>Countries: {brief.targetCountries.join(', ')}</span>

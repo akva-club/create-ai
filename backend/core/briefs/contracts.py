@@ -1,6 +1,6 @@
 """The validated structured brief persisted with each revision."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class BriefData(TypedDict):
@@ -13,3 +13,4 @@ class BriefData(TypedDict):
     budgetMinor: int
     reserveBps: int
     startDate: str
+    actions: NotRequired[dict[str, str]]

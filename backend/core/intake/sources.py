@@ -33,6 +33,32 @@ def source_target(text: str) -> SourceTarget | None:
     if host == "tiktok.com" and len(parts) == 1 and parts[0].startswith("@"):
         handle = ProviderRequest.clean_handle(parts[0])
         return SourceTarget("tiktok_profile", "TikTok", TikTokUrls.profile(handle), handle=handle)
+    if (
+        host == "tiktok.com"
+        and len(parts) == 3
+        and parts[0].startswith("@")
+        and parts[1] == "video"
+        and re.fullmatch(r"[0-9]{10,30}", parts[2])
+    ):
+        handle = ProviderRequest.clean_handle(parts[0])
+        return SourceTarget(
+            "track",
+            "TikTok",
+            TikTokUrls.video(handle, parts[2]),
+            handle=handle,
+            resource="video",
+            resource_id=parts[2],
+        )
+    if host == "tiktok.com" and len(parts) == 2 and parts[0] == "music":
+        sound = re.fullmatch(r"(?:.+-)?([0-9]{10,30})", parts[1])
+        if sound:
+            return SourceTarget(
+                "track",
+                "TikTok",
+                "https://www.tiktok.com/music/" + parts[1],
+                resource="sound",
+                resource_id=sound[1],
+            )
     if host in {"open.spotify.com", "play.spotify.com"}:
         path = parts[1:] if parts[0].startswith("intl-") else parts
         if len(path) == 2 and path[0] == "track" and re.fullmatch(r"[A-Za-z0-9]+", path[1]):
@@ -79,5 +105,5 @@ def source_target(text: str) -> SourceTarget | None:
     raise DomainError(
         "UNSUPPORTED_SOURCE",
         "Use a full Spotify, YouTube, Apple Music or SoundCloud track URL, "
-        "or a TikTok profile URL.",
+        "or a full TikTok video, sound or profile URL.",
     )

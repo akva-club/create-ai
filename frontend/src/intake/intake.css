@@ -1,63 +1,81 @@
-.ask.intake.talking {
-  /* The conversation uses the brief chat block (geometry stage 'brief'): full height, the width right of the panel. */
-  left: calc(var(--askW) / -2);
-  top: calc(var(--askH) / -2);
-  width: var(--askW);
-  height: var(--askH);
-  transform: scale(var(--askQ, 1));
-  /* The release block's padding and square corners (section.ask, brief.css): a track reply opens it without moving the chat. */
-  padding: calc(15px / var(--chatZ, 1)) calc(32px / var(--chatZ, 1)) 24px var(--chatPad, 32px);
-  border-radius: 0;
+.intake-result {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-/* The backdrop is its own layer: opening the chat fades only its opacity (AskBox.tsx), which the compositor runs. */
-.ask.intake.talking::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
+.intake-reply {
+  margin: 0 0 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask.intake.has-result {
+  height: min(660px, 72dvh);
+  padding: 18px;
+  border-radius: 14px;
   background: var(--well);
   box-shadow: var(--lift-shadow);
 }
-.ask.intake.talking > * { width: 100%; max-width: 1200px; margin-inline: auto; }
-.ask.intake.talking .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask.intake.has-result > .err {
+  position: static;
+  margin: 0;
+}
+.ask.intake > .intake-status {
+  position: absolute;
+  top: calc(100% + 28px);
+  left: 0;
+}
+.ask.intake.has-result > .intake-status {
+  position: static;
+}
+.ask > form {
+  flex: none;
+}
+@media (max-width: 759px) {
+  .intake-reply {
+    font-size: 22px;
+  }
+  .ask.intake.has-result {
+    height: min(1100px, 130dvh);
+    gap: 20px;
+  }
+}
+
+.release-chat { display: grid; flex: none; gap: 10px; min-width: 0; }
+.release-chat .ask-row input { height: 46px; font-size: 15px; }
+.release-chat .ask-row .square { height: 46px; width: 46px; }
+.release-chat button:disabled { opacity: 0.6; cursor: default; }
+.release-log {
+  display: grid;
+  gap: 8px;
+  max-height: min(220px, 23dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+}
+.release-log p {
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.release-log b { display: block; font-size: 12px; margin-bottom: 4px; color: var(--muted); }
+.release-log .user { margin-left: 10%; background: #281618; }
+.card-guidance { display: grid; gap: 12px; margin: 0 0 28px; max-width: 780px; }
+.card-guidance h2 { margin: 0; }
+.card-guidance > p { font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+.ask-row .paid-link { display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 40px; border: 0; border-radius: 9px; }
+
 .intake-source { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .intake-source summary { cursor: pointer; }
 .intake-source dl { display: grid; gap: 8px; }
 .intake-source dl > div { display: grid; grid-template-columns: 110px 1fr; gap: 10px; }
 .intake-source dd { margin: 0; }
 .intake-source dt { color: var(--muted); }
-.intake-source iframe { width: 100%; border: 0; margin-top: 12px; }
-.ask.intake.talking > .err { position: static; margin: 0; }
-/* An empty error row would take a line plus a gap from the chat log. */
-.ask.intake.talking > .err:empty { display: none; }
-@media (max-width: 600px) {
-  .intake-source { font-size: 24px; }
-  .intake-source dl > div { grid-template-columns: 170px 1fr; }
-}
 .intake-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .intake-facts .fact-action { padding: 2px 6px; border-radius: 6px; }
 .intake-facts .fact-edit { display: flex; flex: 1; gap: 6px; }
 .intake-facts .fact-edit input { flex: 1; min-width: 0; }
 .intake-facts select { margin-top: 8px; }
 .intake-facts .err { position: static; margin: 8px 0 0; }
-/* A message that got no reply: the error stands where the answer would be. */
-.ask.intake.talking .msg.failed { color: var(--err); }
-/* The release header's place in the chat: a shimmering skeleton while a reply is pending, kept empty otherwise. */
-.ask-head.skeleton.idle { visibility: hidden; }
-.ask-head.skeleton .cover,
-.ask-head.skeleton .ask-title span {
-  background: linear-gradient(90deg, var(--surface) 30%, var(--surface-2) 50%, var(--surface) 70%) 100% 0 / 300% 100%;
-  animation: skeleton 1.4s linear infinite;
-}
-.ask-head.skeleton .ask-title span {
-  display: inline-block;
-  height: 0.8em;
-  vertical-align: middle;
-  border-radius: 4px;
-}
-.ask-head.skeleton h1 span { width: 40%; }
-.ask-head.skeleton .label span { width: 25%; }
-.ask-head.skeleton .ask-url span { width: 55%; }
-@keyframes skeleton { to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .ask-head.skeleton * { animation: none; } }

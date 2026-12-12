@@ -15,9 +15,19 @@ class BriefInput:
 
 
 @strawberry.type
+class BriefActions:
+    creators: str
+    plan: str
+    budget: str
+    video: str
+    marketing: str
+
+
+@strawberry.type
 class BriefRevision:
     id: strawberry.ID
     version: int
+    actions: BriefActions | None
     created_at: str
     free_text: str
     genre: str

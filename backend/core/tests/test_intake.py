@@ -14,7 +14,7 @@ from backend.core.intake.contracts import (
     IntakeRequest,
     IntakeResponse,
     SourceObservation,
-    TaskAnalysis,
+    TurnAnalysis,
 )
 from backend.core.intake.services import QUOTABLE, IntakeService
 from backend.core.intake.sources import source_target
@@ -24,6 +24,7 @@ from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.jobs.models import Job
 from backend.core.projects.models import Project
 from backend.core.tests.helpers import csrf_client, csrf_headers
+from backend.core.tests.test_track_brief import TODAY, proposal
 
 
 class IntakeSourceTests(SimpleTestCase):
@@ -48,7 +49,7 @@ class IntakeSourceTests(SimpleTestCase):
             "https://open.spotify.com:8443/track/abc",
             "https://secret@open.spotify.com/track/abc",
             "https://vm.tiktok.com/short",
-            "https://tiktok.com/@artist/video/123",
+            "https://tiktok.com/@artist/photo/123",
             "https://tiktok.com/@one https://tiktok.com/@two",
         ]:
             with self.subTest(text=text), self.assertRaises(DomainError):
@@ -100,7 +101,7 @@ class IntakeSourceTests(SimpleTestCase):
             title="Night Drive",
         )
         generator.generate.return_value = GenerationResult(
-            TaskAnalysis(task="release_planning", reply="Thanks. Who is the audience?"),
+            proposal(),
             "fixture-model",
             5,
         )
@@ -112,20 +113,23 @@ class IntakeSourceTests(SimpleTestCase):
             {"role": "user", "content": "Launch it next month."},
         ]
         answer = IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": conversation})
+            IntakeRequest.model_validate({"messages": conversation}), today=TODAY
         )
         self.assertEqual(reader.inspect.call_args.args[0].url, track)
         self.assertEqual(generator.generate.call_args.args[0]["source"]["title"], "Night Drive")
         self.assertIsNotNone(answer.source)
         conversation[2]["content"] = f"Use {newer} instead."
         IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": conversation})
+            IntakeRequest.model_validate({"messages": conversation}), today=TODAY
         )
         self.assertEqual(reader.inspect.call_args.args[0].url, newer)
         reader.reset_mock()
+        generator.generate.return_value = GenerationResult(
+            TurnAnalysis(task="clarification", reply="Share the track link."), "fixture-model", 5
+        )
         plain = [{"role": "user", "content": "Help me promote a single."}]
         answer = IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": plain})
+            IntakeRequest.model_validate({"messages": plain}), today=TODAY
         )
         reader.inspect.assert_not_called()
         self.assertIsNone(answer.source)
@@ -150,18 +154,20 @@ class IntakeSourceTests(SimpleTestCase):
             }
         )
         for reply, accepted in [
-            (f"You shared {title} by {artist}. What is your release goal?", True),
+            (f"You shared {title} by {artist}.", True),
             ("You shared a track. Hvað næst?", False),
         ]:
             with self.subTest(accepted=accepted):
                 generator.generate.return_value = GenerationResult(
-                    TaskAnalysis(task="release_planning", reply=reply), "fixture-model", 5
+                    proposal().model_copy(update={"free_text": reply}), "fixture-model", 5
                 )
                 if accepted:
-                    self.assertEqual(IntakeService(generator, reader).analyze(request).reply, reply)
+                    self.assertEqual(
+                        IntakeService(generator, reader).analyze(request, today=TODAY).reply, reply
+                    )
                 else:
                     with self.assertRaises(DomainError):
-                        IntakeService(generator, reader).analyze(request)
+                        IntakeService(generator, reader).analyze(request, today=TODAY)
 
     def test_model_receives_observed_facts_and_returns_attributed_analysis(self) -> None:
         """Use isolated collaborators to verify orchestration without claiming live inference."""
@@ -175,9 +181,7 @@ class IntakeSourceTests(SimpleTestCase):
             missing_fields=["artist"],
         )
         generator.generate.return_value = GenerationResult(
-            TaskAnalysis(
-                task="release_planning", reply="You want to plan this release. What is your goal?"
-            ),
+            proposal(),
             "fixture-model",
             5,
         )
@@ -188,7 +192,7 @@ class IntakeSourceTests(SimpleTestCase):
                 ]
             }
         )
-        answer = IntakeService(generator, reader).analyze(request)
+        answer = IntakeService(generator, reader).analyze(request, today=TODAY)
         context = generator.generate.call_args.args[0]
         self.assertEqual(context["source"]["title"], "Night Drive")
         self.assertIsNone(context["source"]["artist"])
@@ -196,17 +200,17 @@ class IntakeSourceTests(SimpleTestCase):
         self.assertEqual(answer.model, "fixture-model")
         generator.generate.assert_called_once()
         generator.generate.return_value = GenerationResult(
-            TaskAnalysis(task="release_planning", reply="Send a placeholder for the artist."),
+            proposal().model_copy(update={"free_text": "Send a placeholder for the artist."}),
             "fixture-model",
             5,
         )
         with self.assertRaises(DomainError) as rejected:
-            IntakeService(generator, reader).analyze(request)
+            IntakeService(generator, reader).analyze(request, today=TODAY)
         self.assertEqual(rejected.exception.code, "LLM_UNAVAILABLE")
         reader.inspect.side_effect = DomainError("SOURCE_UNAVAILABLE", "Unavailable.")
         generator.reset_mock()
         with self.assertRaises(DomainError):
-            IntakeService(generator, reader).analyze(request)
+            IntakeService(generator, reader).analyze(request, today=TODAY)
         generator.generate.assert_not_called()
 
 

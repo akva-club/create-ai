@@ -26,8 +26,12 @@ def owned(user: Actor, project_id: Identifier, *, lock: bool = False) -> Project
 def create_project(user: Actor, data: ProjectData) -> Project:
     """Create a project with exactly one owned source; reject invalid or reused uploads."""
     authenticated(user)
-    title, artist = data["title"].strip(), data["artist"].strip()
-    if not title or not artist or len(title) > 200 or len(artist) > 200:
+    title = data["title"].strip()
+    # Inspected links can lack a performer. A channel name never fills that gap.
+    artist = data["artist"].strip() if data["artist"] is not None else ""
+    if not title or len(title) > 200 or len(artist) > 200:
+        invalid()
+    if not artist and (data["artist"] is not None or not data.get("sourceUrl")):
         invalid()
     tags = clean_list(data["tags"], 15)
     source = data.get("sourceUrl")

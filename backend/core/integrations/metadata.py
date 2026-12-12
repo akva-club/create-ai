@@ -42,6 +42,8 @@ class PublicSourceReader:
 
     def inspect(self, target: SourceTarget) -> SourceObservation:
         """Read a supported track or TikTok profile and expose only known, attributed fields."""
+        if target.provider == "TikTok" and target.kind == "track":
+            return self._tiktok_track(target)
         if target.kind == "tiktok_profile":
             if target.handle is None:
                 raise DomainError("VALIDATION_ERROR", "A TikTok profile handle is required.")
@@ -113,8 +115,70 @@ class PublicSourceReader:
             genre=genre,
             duration_ms=duration_ms,
             release_date=release_date,
+            artist_role="performer"
+            if target.provider == "Apple Music" and artist
+            else "uploader"
+            if artist
+            else "unknown",
+            description=metadata_text(payload.get("description")),
             missing_fields=[name for name, value in fields.items() if value is None],
         )
+
+    def _tiktok_track(self, target: SourceTarget) -> SourceObservation:
+        """Read the actual sound metadata; never identify a song from its video's caption."""
+        if target.resource_id is None:
+            raise DomainError("VALIDATION_ERROR", "A TikTok resource ID is required.")
+        request = (
+            ProviderRequest.track_video(target.handle or "", target.resource_id)
+            if target.resource == "video"
+            else ProviderRequest.song(target.resource_id)
+        )
+        response = self.caller().call(request, project=None, operation_id=uuid4())
+        payload = response.payload
+        detail = payload.get("aweme_detail") if target.resource == "video" else payload
+        if not isinstance(detail, dict):
+            raise DomainError("SCHEMA_CHANGED", "TikTok returned no video details.")
+        music = detail.get("music" if target.resource == "video" else "music_info")
+        if not isinstance(music, dict):
+            raise DomainError(
+                "SOURCE_UNAVAILABLE", "The source has no identifiable sound metadata."
+            )
+        title = metadata_text(music.get("title"))
+        if not title:
+            raise DomainError(
+                "SOURCE_UNAVAILABLE", "The source has no identifiable sound metadata."
+            )
+        cover_data = music.get("cover_medium")
+        covers = cover_data.get("url_list") if isinstance(cover_data, dict) else None
+        cover = metadata_text(covers[0]) if isinstance(covers, list) and covers else None
+        if cover and urlsplit(cover).scheme != "https":
+            cover = None
+        duration = music.get("duration")
+        duration_ms = duration * 1000 if type(duration) is int and duration >= 0 else None
+        track_id = music.get("id_str")
+        if not isinstance(track_id, str) or not track_id.isdecimal():
+            track_id = str(music["id"]) if type(music.get("id")) is int else None
+        artist = metadata_text(music.get("author"))
+        observation = SourceObservation(
+            kind="track",
+            provider="ScrapeCreators",
+            url=target.url,
+            retrieved_at=timezone.now().isoformat(),
+            title=title,
+            artist=artist,
+            artist_role="performer" if music.get("is_author_artist") is True else "unknown",
+            album=metadata_text(music.get("album")),
+            cover_url=cover,
+            duration_ms=duration_ms,
+            track_id=track_id,
+            description=metadata_text(detail.get("desc")) if target.resource == "video" else None,
+        )
+        observation.missing_fields = [
+            key
+            for key in ("artist", "genre", "releaseDate", "album", "durationMs", "coverUrl")
+            if observation.model_dump(by_alias=True)[key] is None
+        ]
+        return observation
 
     def _fetch(self, url: str) -> JsonObject:
         """Fetch one fixed provider endpoint with a ten-second timeout and no redirects."""

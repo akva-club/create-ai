@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowUp, Square } from 'lucide-react'
+import type { BriefSection, Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
+import { getApiClient } from '../api/client'
+import { errorText } from '../api/errors'
+import { chatContext } from './intake'
+import { ConversationFacts } from './ConversationFacts'
+import { conversationSession, importable } from './conversations'
+import { load, save, type Session, type ReleaseConversation } from '../sessions/persist'
+
+export interface ReleaseChatState {
+  conversation: ReleaseConversation | null
+  start(result: IntakeResponse): void
+  account: Session['conversation']
+  stop(): void
+  saveFacts(values: Pick<ConversationFact, 'key' | 'value'>[]): Promise<void>
+  pending: boolean
+  error: string
+  send(text: string, section?: BriefSection): Promise<boolean>
+}
+
+/** Share one conversation across the board and its cards, including navigation during a reply. */
+export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
+  const [conversation, setConversation] = useState<ReleaseConversation | null>(() => load().intake ?? null)
+  const [account, setAccount] = useState(() => load().conversation)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef<AbortController | null>(null)
+  /** Apply a complete server turn only to the same conversation and release. */
+  function restore(stored: Conversation): void {
+    const current = load()
+    if (stored.id !== current.conversation?.id || (stored.release?.projectId ?? null) !== (current.intake?.result?.projectId ?? null)) {
+      throw new Error('The reply belongs to a different release.')
+    }
+    const next = conversationSession(stored)
+    save(next)
+    setAccount(next.conversation)
+    setConversation(next.intake ?? null)
+  }
+
+  useEffect(() => {
+    let active = true
+    const id = load().conversation?.id
+    if (id) {
+      setPending(true)
+      getApiClient().conversation(id).then((stored): void => {
+        if (active) restore(stored)
+      }).catch((failure: unknown): void => {
+        if (active) setError(errorText(failure))
+      }).finally((): void => { if (active) setPending(false) })
+    }
+    return (): void => { active = false; request.current?.abort() }
+  }, [])
+
+  /** Initialize one history with the inspected link and first generated proposal. */
+  function start(result: IntakeResponse): void {
+    const next: ReleaseConversation = { result, messages: [
+      { role: 'user', content: result.source?.url ?? load().text },
+      { role: 'assistant', content: result.reply },
+    ] }
+    const stored = result.conversationId ? { id: result.conversationId, facts: [] } : undefined
+    save({ intake: next, conversation: stored })
+    setAccount(stored)
+    setConversation(next)
+    setError('')
+  }
+
+  /** Store user-corrected memory separately from the campaign's revision history. */
+  async function saveFacts(values: Pick<ConversationFact, 'key' | 'value'>[]): Promise<void> {
+    if (!account || pending) throw new Error('Conversation is unavailable.')
+    const updated = await getApiClient().updateConversationFacts(account.id, values)
+    if (load().conversation?.id !== account.id) return
+    const stored = { id: account.id, facts: updated.facts }
+    save({ conversation: stored })
+    setAccount(stored)
+  }
+
+  /** Send only user-initiated turns. Keep the existing board on failure. */
+  async function send(content: string, section?: BriefSection): Promise<boolean> {
+    const current = conversation?.result
+    if (!conversation || (!account && !current?.sourceToken) || pending || !content.trim() || request.current) return false
+    const controller = new AbortController()
+    request.current = controller
+    setPending(true)
+    setError('')
+    try {
+      if (account) {
+        const updated = await getApiClient().sendConversationMessage(
+          account.id, content.trim(), controller.signal, section, current?.revisionId ?? undefined,
+        )
+        if (controller.signal.aborted) return false
+        restore(updated)
+        if (updated.release && updated.release.revisionId !== current?.revisionId) await reload()
+        return true
+      }
+      if (!current?.sourceToken) throw new Error('Release context is missing.')
+      const result = await getApiClient().analyzeIntake({
+        messages: chatContext(conversation.messages, content.trim()), section, sourceToken: current.sourceToken,
+      }, controller.signal)
+      if (controller.signal.aborted) return false
+      if (!result.brief || result.projectId !== current.projectId || result.source?.url !== current.source?.url) {
+        throw new Error('The reply belongs to a different release.')
+      }
+      const turn: IntakeMessage[] = [{ role: 'user', content: content.trim() }, { role: 'assistant', content: result.reply }]
+      const next = { result, messages: importable([...conversation.messages, ...turn]) }
+      save({ intake: next })
+      setConversation(next)
+      return true
+    } catch (failure: unknown) {
+      if (!controller.signal.aborted) setError(errorText(failure))
+      return false
+    } finally {
+      request.current = null
+      setPending(false)
+    }
+  }
+
+  return { conversation, account, start, pending, error, send, saveFacts, stop: (): void => request.current?.abort() }
+}
+
+/** Show optional chat under the brief or in the selected card without prompting on entry. */
+export function ReleaseChat({ chat, section, label }: {
+  chat: ReleaseChatState
+  section?: BriefSection
+  label: string
+}): ReactNode {
+  const [text, setText] = useState('')
+  const log = useRef<HTMLDivElement>(null)
+  const history = chat.conversation?.messages
+  const messages = chat.conversation?.result?.brief ? history?.slice(2) : history
+  useEffect(() => {
+    const element = log.current
+    if (!element) return
+    element.scrollTop = element.scrollHeight
+    let pinned = true
+    /** Follow rewrapped messages only when the user is reading the latest turn. */
+    function onScroll(): void {
+      if (element) pinned = element.scrollHeight - element.clientHeight - element.scrollTop < 4
+    }
+    const observer = new ResizeObserver((): void => {
+      if (pinned) element.scrollTop = element.scrollHeight
+    })
+    element.addEventListener('scroll', onScroll)
+    observer.observe(element)
+    return (): void => {
+      element.removeEventListener('scroll', onScroll)
+      observer.disconnect()
+    }
+  }, [history])
+
+  /** Keep failed messages editable for an intentional retry. */
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (await chat.send(text, section)) setText('')
+  }
+
+  return <div className="release-chat">
+    {chat.account && (section || !chat.conversation?.result?.brief) && <ConversationFacts
+      facts={chat.account.facts} disabled={chat.pending} onSave={chat.saveFacts} />}
+    {!!messages?.length && <div className="release-log" role="log" ref={log} aria-label="Release conversation">
+      {messages.map((message, index): ReactNode => <p key={index} className={message.role}>
+        <b>{message.role === 'user' ? 'You' : 'Assistant'}</b> {message.content}
+      </p>)}
+    </div>}
+    {chat.pending && <p role="status" className="muted small">Thinking…</p>}
+    {chat.error && <p className="err" role="alert">{chat.error}</p>}
+    <form className="ask-row" onSubmit={submit}>
+      <input type="text" aria-label={label} placeholder={label} maxLength={2000}
+        value={text} onChange={(event): void => setText(event.target.value)} disabled={chat.pending} />
+      {chat.pending ? <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={15} /></button>
+        : <button type="submit" className="btn-primary square" aria-label="Send message" disabled={chat.pending || !text.trim()}><ArrowUp size={18} /></button>}
+    </form>
+  </div>
+}

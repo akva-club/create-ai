@@ -89,7 +89,7 @@ are denied, then walks two new projects through the product flow and signs out.
 | 1 | REST and GraphQL `health` | 0 |
 | 2 | Anonymous access: every private GraphQL operation returns `AUTH_REQUIRED`; upload, audio and export return 401; unconfigured provider logins return `AUTH_NOT_CONFIGURED` | 0 |
 | 3 | Session check | 0 |
-| 4 | Intake of a public track URL | model call |
+| 4 | Guest proposal for a public track URL | model call |
 | 5 | Audio upload of a generated WAV file | 0 |
 | 6 | Audio download, byte-identical to the upload | 0 |
 | 7 | `createProject` from the upload | 0 |
@@ -147,7 +147,7 @@ exits with status 1 unless every step passed. A step fails when:
 - a record is missing from the project read-back, the history or the export;
 - an anonymous request or a request after logout is not denied.
 
-The intake URL must be a track: a TikTok profile would spend credits outside the
+The intake URL must be a track: a TikTok lookup would spend credits outside the
 bound, so the script rejects it. Logout ends the session, so each run needs a fresh
 cookie file. The smoke projects and the upload stay in the account as evidence of the
 run.

@@ -23,21 +23,20 @@ account menu and never replace the board. An expired session switches to guest d
 until the server confirms the current identity; protected server actions still
 require authentication.
 
-The release board keeps guest drafts separate from account-scoped browser drafts.
-The home input sends tasks and supported source URLs to the actual Qwen-backed
-intake endpoint. Responses and observed source fields remain in the current draft.
-Source or model failures are shown explicitly; no model response is simulated. The brief chat
-sends every message to the same intake endpoint and shows only the model reply. Confirmed artist/title, audio upload, project
-creation, and brief saving use actual API requests. A revision is marked saved and
-board navigation is unlocked only after the backend acknowledges persistence.
-Uploaded audio identifiers and project identifiers are retained across retries.
+The start screen accepts a single track link. Submitting it to `POST /api/intake/`
+opens a proposed campaign, its estimated EUR budget and all five cards. TikTok
+requires sign-in and displays the lookup price on the submit button. An error
+keeps the submitted link available for a deliberate retry.
 
-After the brief, the release sections read the saved project and run explicit
-actions: Creators (search, metrics refresh, audience check, shortlist, invitation
-draft), Plan (campaign generation), Budget (creator rates against the brief budget)
-and Video (idea research and regrouping). Paid actions show their credit cost on
-the button. Video templates and renders are not in the published backend contract
-yet, so the Video section offers research only.
+Guests keep signed proposals locally. Signed-in users receive a project ID,
+brief revision ID and conversation ID from that one submission. Signing in moves
+guest conversations to the account using the signed source and latest proposal.
+Card and board chats share the same history and support optional questions and
+edits. Opening a card never sends a message. See [intake](../docs/intake.md).
+
+Account tools include creator search, metrics, audience checks, shortlists and
+invitation drafts, campaign planning, creator rates, video idea research and
+Chromium research in Marketing. Paid actions show the estimated credit cost.
 
 | Module | Responsibility |
 | --- | --- |
@@ -47,12 +46,11 @@ yet, so the Video section offers research only.
 | `src/api/types.ts` | Re-exports of the published contracts |
 | `src/projects/useProject.ts` | Loads the release's saved project for the sections |
 | `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
-| `src/briefs/briefForm.ts` | Brief field validation and minor-unit conversion |
 | `src/sessions/persist.ts` | Account-scoped browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
 | `src/browser/` | Live Chromium frames, controls, source captures, and response validation |
-| `src/intake/` | Model replies and provider-observed source fields |
-| `src/briefs/Brief.tsx` | Brief chat with the intake model and server-acknowledged brief persistence |
+| `src/intake/` | Validates proposals and syncs conversations and optional edits |
+| `src/briefs/Brief.tsx` | Displays observations, proposed actions, markets and budget |
 | `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and creator rates |
 | `src/research/Research.tsx`, `src/videos/Video.tsx` | Idea research and the video template studio |
@@ -73,6 +71,8 @@ npm --prefix frontend run check:session
 npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
 npm --prefix frontend run check:persist
+npm --prefix frontend run check:intake
+npm --prefix frontend run check:summary
 ```
 
 Real Google authorization still requires configured credentials and user

@@ -1,18 +1,16 @@
 
 import assert from 'node:assert/strict'
-import { EMPTY_BRIEF } from '../src/briefs/briefForm.ts'
-import { EMPTY, accountChats, briefDone, chats, newChat, parse, parseStore, load, save, scopeToUser } from '../src/sessions/persist.ts'
 import { syncConversations } from '../src/intake/conversations.ts'
+import { EMPTY, accountChats, chats, newChat, parse, parseStore, load, save, scopeToUser } from '../src/sessions/persist.ts'
 
 const release = { title: 'Night drive', url: 'https://open.spotify.com/track/x', cover: 'https://i.scdn.co/a.jpg', source: 'Spotify', artistHint: null }
-const brief = { msgs: [{ from: 'ai', text: 'Q' }, { from: 'me', text: 'A' }], form: { ...EMPTY_BRIEF, freeText: 'A' }, text: 'dra' }
-const ok = { text: '', release, brief }
+const ok = { text: '', release }
 
 assert.deepEqual(parse(JSON.stringify(ok)), ok)
-assert.deepEqual(parse(JSON.stringify({ text: 'https://x', release: null, brief: null })), { text: 'https://x', release: null, brief: null })
-assert.equal(briefDone(parse(JSON.stringify(ok))), false)
-assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, revisionId: 'saved-revision' } }))), true)
-assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, local: true } }))), true)
+assert.deepEqual(parse(JSON.stringify({ text: 'https://x', release: null })), { text: 'https://x', release: null })
+const persisted = { ...ok, release: { ...release, projectId: 'owned-project', artist: 'Artist', uploadId: null } }
+assert.deepEqual(parse(JSON.stringify({ ...persisted, brief: { msgs: [{ from: 'ai', text: 'Scripted question' }], step: 9, revisionId: 'local-revision' } })), persisted,
+  'Source history survives while local interview data is removed.')
 
 
 for (const raw of [null, '', '{', '[]', '42', JSON.stringify({ release })]) assert.equal(parse(raw), EMPTY)
@@ -21,14 +19,14 @@ const bad = [
   { ...ok, release: { ...release, url: 'javascript:alert(1)' } },
   { ...ok, release: { ...release, cover: 'data:image/png;base64,' } },
   { ...ok, release: { ...release, title: null } },
-  { ...ok, release: null },
-  { ...ok, brief: { ...brief, local: 'yes' } },
-  { ...ok, brief: { ...brief, msgs: [{ from: 'bot', text: 'x' }] } },
-  { ...ok, brief: { ...brief, form: { genre: 'pop' } } },
+  { ...ok, release: { ...release, projectId: {} } },
+  { ...ok, release: { ...release, artist: null } },
+  { ...ok, intake: { result: {} } },
 ]
 for (const d of bad) assert.equal(parse(JSON.stringify(d)), EMPTY, JSON.stringify(d))
 
-const intake = { messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }], result: { task: 'clarification', reply: 'Hello', model: 'm', source: null } }
+
+const intake = { messages: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }], result: { task: 'clarification', reply: 'Hello', model: 'm', source: null, brief: null, projectId: null, revisionId: null, conversationId: null, sourceToken: null } }
 assert.deepEqual(parse(JSON.stringify({ ...ok, intake })).intake, intake)
 assert.deepEqual(parse(JSON.stringify({ ...ok, intake: { ...intake, times: [1, 2] } })).intake?.times, [1, 2])
 for (const times of [[1], [1, 'x'], 'now']) assert.equal(parse(JSON.stringify({ ...ok, intake: { ...intake, times } })), EMPTY, JSON.stringify(times))
@@ -77,7 +75,7 @@ console.log('guest/account draft isolation: ok')
 
 // A chat with only a conversation is kept and listed; its account link and facts round-trip.
 const turns = [{ role: 'user', content: 'Plan my single.' }, { role: 'assistant', content: 'What is your budget?' }]
-const talk = { text: '', release: null, brief: null, intake: { messages: turns, result: null }, conversation: { id: 'c1', facts: [{ key: 'budget', value: '500 EUR', quote: '500 evrur', edited: false }] } }
+const talk = { text: '', release: null, intake: { messages: turns, result: null }, conversation: { id: 'c1', facts: [{ key: 'budget', value: '500 EUR', quote: '500 evrur', edited: false }] } }
 assert.deepEqual(parse(JSON.stringify(talk)), talk)
 for (const change of [
   { conversation: { id: 'c1', facts: [{ key: 'mood', value: 'calm', quote: null, edited: false }] } },
@@ -94,7 +92,7 @@ const stored = (id: string, messages: typeof turns) => ({
   id, title: messages[0]?.content ?? '', createdAt: '2026-12-12T12:00:00+00:00', updatedAt: '2026-12-12T12:00:00+00:00',
   messageCount: messages.length, task: messages.length ? 'clarification' : null,
   messages: messages.map((message, index) => ({ ...message, model: index % 2 ? 'fixture-model' : null })),
-  facts: [], sources: [], askedQuestions: [],
+  facts: [], sources: [], askedQuestions: [], release: null,
 })
 const imported: unknown[] = []
 const api = {

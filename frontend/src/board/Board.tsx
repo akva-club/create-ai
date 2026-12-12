@@ -2,17 +2,17 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type C
 import { AskBox, type Release } from './AskBox'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
-import { briefDone as savedDone, load, save, type Msg } from '../sessions/persist'
-import { EMPTY_BRIEF } from '../briefs/briefForm'
+import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
-import type { Project } from '../api/types'
+import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
+import { useReleaseChat } from '../intake/ReleaseChat'
 import {
   CARD_W, CHAT_MOVE, EASE_UI, animateReveal, askFrame, camPath, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
 } from './engine'
 
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce), (max-width: 979px)').matches
 // Sidebar width (--side in app/sidebar.css): the board fits with this margin on both sides.
 const side = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side')) || 0
 // Width the panel covers now: the board chat takes the side margin while the panel is collapsed (.side-on, Sidebar.tsx).
@@ -24,7 +24,7 @@ let lastAsk: DOMRect | null = null
 // Its input row (also of a bare start field): the input slides from it between a chat and a new release.
 let lastRow: RowPlace | null = null
 
-const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
+const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; brief: ReleaseBrief | BriefRevision | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
   const tilt = (e: PointerEvent<HTMLDivElement>) => {
     if (document.body.classList.contains('flying')) return
@@ -50,18 +50,19 @@ const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Sect
       style={{ left: cx - CARD_W / 2, top: cy - g.cardH / 2 }}
       role="button"
       tabIndex={0}
-      aria-label={`${sec.title}: ${sec.summary(data).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
+      aria-label={`${sec.title}: ${sec.summary(data, brief).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
       onPointerMove={tilt}
       onPointerLeave={untilt}
     >
       <div className="bfloor" />
+      <span className="compact-card" aria-hidden><span>0{i + 1}</span>{sec.title}</span>
       <div className="tilt">
         <div className="bshadow" />
         <div className="clip">
           <div className="pg" inert>
-            <SectionPage sec={sec} mini data={data} />
+            <SectionPage sec={sec} mini data={data} brief={brief} />
           </div>
         </div>
         <div className="bedge" />
@@ -74,18 +75,22 @@ export default function Board() {
   // The stage after a reload comes from the saved session; a restored stage is set at once, without enter animations.
   const [boot] = useState(() => {
     const s = load()
-    const release: Release | null = s.release && { ...s.release, file: null, audioUrl: null }
-    const ready = !!release && savedDone(s)
-    // A saved intake conversation reopens in the brief chat block, so mounting it is no stage change and moves no camera.
-    return { release, ready, stage: (ready ? 'board' : release || s.intake ? 'brief' : 'intake') as Stage }
+    const release = s.release
+    return { release, stage: (release ? 'brief' : 'intake') as Stage }
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side(), panel()))
   // Cards appear only after the brief; before that the board has only the central block.
-  const [ready, setReady] = useState(boot.ready)
+  const project = useProject(release?.projectId ?? null)
+  const [ready, setReady] = useState(false)
+  const chat = useReleaseChat(project.reload)
+  const result = chat.conversation?.result
+  const proposed = result?.source?.url === release?.url && result?.projectId === release?.projectId ? result?.brief : null
+  const saved = project.project?.id === release?.projectId ? project.project?.brief : null
+  const brief = proposed ?? saved ?? null
+  const hasBrief = !!brief
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
-  const project = useProject(ready ? (release?.projectId ?? null) : null)
 
   const far = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
@@ -120,7 +125,7 @@ export default function Board() {
       })
     run()
     document.fonts.ready.then(run)
-  }, [g])
+  }, [g, ready])
 
   // Camera: overview, or (if a section is open) a snapshot of the open state; the board "parks" in the overview.
   useLayoutEffect(() => {
@@ -129,25 +134,6 @@ export default function Board() {
     const c = i != null && cards.current[i]
     if (c) setOpenInline(cardEls(c), g)
   }, [g])
-
-  const stage = useRef<Stage>(boot.stage)
-  const camFlight = useRef<Animation[]>([])
-  /** Switch the board to a stage, moving the camera smoothly from where it is now; a camera already in place does not move.
-   * A flight still running (a chat that closed again at once, e.g. on a failed request) is cancelled, so it cannot hold the old stage's camera. */
-  const enter = useCallback((next: Stage, o: KeyframeAnimationOptions | null) => {
-    camFlight.current.forEach((x) => x.cancel())
-    camFlight.current = []
-    const a = gRef.current.overview
-    const G = geometry(innerWidth, innerHeight, next, side(), panel())
-    stage.current = next
-    setG(G)
-    const b = G.overview
-    if (!o || reduced() || (a.x === b.x && a.y === b.y && a.s === b.s)) return
-    camFlight.current = [
-      board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, b) }], o),
-      far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, b) }], o),
-    ]
-  }, [])
 
   // Chat switch into a chat with a release: the chat block slides from the previous chat's place and width to its own.
   // Between a chat and the bare start field (a new release), either way, only the input row moves: from the chat's bottom to the
@@ -160,7 +146,7 @@ export default function Board() {
     previous.current ??= { ask: lastAsk, row: lastRow }
     const { ask: from, row: fromRow } = previous.current
     const anims: Animation[] = []
-    const bare = el.matches('.intake:not(.talking)')
+    const bare = el.matches('form.intake')
     const row = el.querySelector<HTMLElement>('.ask-row')
     if (fromRow && (bare || !from) && row && !reduced()) {
       anims.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
@@ -186,7 +172,7 @@ export default function Board() {
     return () => {
       // The block on screen now: the one from mount may have been replaced (start field → release block).
       const now = b.querySelector<HTMLElement>('.ask')
-      const chat = now && !now.matches('.intake:not(.talking)')
+      const chat = now && !now.matches('form.intake')
       lastAsk = chat ? now.getBoundingClientRect() : null
       const nowRow = now?.querySelector('.ask-row')
       lastRow = nowRow ? rowPlace(nowRow) : null
@@ -194,32 +180,28 @@ export default function Board() {
     }
   }, [])
 
-  // The brief continues the intake conversation in the same chat: its history opens the brief log.
-  const create = useCallback((r: Release, history: Msg[]) => {
-    save({ release: { title: r.title, url: r.url, cover: r.cover, source: r.source, artistHint: r.artistHint },
-      brief: history.length ? { msgs: history, form: EMPTY_BRIEF, text: '' } : null })
+  const stage = useRef<Stage>(boot.stage)
+  const submitted = useRef<RowPlace | null>(null)
+  const create = useCallback((r: Release) => {
+    const row = board.current?.querySelector('.ask-row')
+    submitted.current = row ? rowPlace(row) : null
+    save({ release: r })
+    stage.current = 'brief'
     setRelease(r)
-    enter('brief', { duration: 900, easing: EASE_UI })
-  }, [enter])
-  // The intake conversation opens in the brief chat block (full height, right of the panel); the bare field keeps the intake layout.
-  // CHAT_MOVE: the same motion as the chat block opening out of the field (AskBox.tsx); closing it snaps back like the field does.
-  const talk = useCallback((talking: boolean) => {
-    const next: Stage = talking ? 'brief' : 'intake'
-    if (stage.current !== next) enter(next, talking ? CHAT_MOVE : null)
-  }, [enter])
-  const briefDone = useCallback(() => {
-    const confirmed = load().release
-    if (confirmed) setRelease((current) => current && { ...current, ...confirmed })
+    setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
+  }, [])
+  useLayoutEffect(() => {
+    if (!hasBrief) return
     stage.current = 'board'
     setReady(true)
     setG(geometry(innerWidth, innerHeight, 'board', side(), panel()))
-  }, [])
+  }, [hasBrief])
 
   // Enter after the brief: the camera moves smoothly from the release block to the overview, the lines draw, the cards float in
   // from the last quarter of their curve. While this plays, sections do not open (flying): the cards are not in place yet.
   // Layout effect: animations start before the first frame, otherwise the cards are briefly visible in place.
   useLayoutEffect(() => {
-    if (!ready || boot.ready || reduced()) return
+    if (!ready || boot.release || reduced()) return
     const G = gRef.current
     const B = geometry(G.vw, G.vh, 'brief', G.side, G.panel)
     const cam = camPath(G, B.overview, G.overview)
@@ -253,6 +235,8 @@ export default function Board() {
     }
     step(t0)
     const anims: Animation[] = []
+    const row = board.current?.querySelector<HTMLElement>('.release-chat .ask-row')
+    if (submitted.current && row) anims.push(...morphRow(row, submitted.current, false, CHAT_MOVE))
     board.current!.querySelectorAll<SVGPathElement>('.links path').forEach((p, i) =>
       anims.push(p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1050, delay: 80 + 80 * i, easing: calm, fill: 'backwards' })),
     )
@@ -405,6 +389,7 @@ export default function Board() {
   }, [flyOut])
 
   useEffect(() => {
+    if (!ready && (hasBrief || (release?.projectId && !project.error && !project.project))) return
     // #p= on load: the section opens with snap if the board already exists (brief done), otherwise the hash is removed.
     // A direct link without our history entry: push a board entry under it so "Back"/Esc lead to the board.
     // openRef: StrictMode runs the effect twice; the second time the section is already open.
@@ -461,7 +446,7 @@ export default function Board() {
       removeEventListener('resize', onResize)
       cancelAnimationFrame(raf)
     }
-  }, [flyIn, flyOut, back])
+  }, [flyIn, flyOut, back, ready, hasBrief, release?.projectId, project.error, !!project.project])
 
   const r0 = reveal(g, 0)
   const vars = {
@@ -486,8 +471,8 @@ export default function Board() {
   } as CSSProperties
 
   return (
-    <div className="app" style={vars}>
-      <div className="viewport">
+    <div className={ready ? 'app has-brief' : 'app'} style={vars}>
+      <div className="viewport" inert={open !== null}>
         <Feed />
         <div className="far" ref={far} />
         <div className="tint" ref={tint} />
@@ -502,17 +487,17 @@ export default function Board() {
           )}
           <AskBox
             release={release}
+            project={project}
+            chat={chat}
+            brief={brief}
             onCreate={create}
-            onBriefDone={briefDone}
-            onTalking={talk}
           />
-          {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} onOpen={openSection} setRef={setRef} />)}
+          {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
         </div>
         <div className="vignette" />
-        {!ready && <button type="button" className="skip-brief" onClick={briefDone}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} chat={chat} />}
       </div>
     </div>
   )

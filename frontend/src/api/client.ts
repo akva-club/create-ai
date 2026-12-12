@@ -3,7 +3,7 @@ import { parseConversation, parseConversationList, parseIntakeResponse } from '.
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
-  AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, Conversation, ConversationFact, ConversationSummary, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
+  AudienceSnapshot, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, BriefSection, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -13,7 +13,7 @@ export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
-const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate'
+const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate actions { creators plan budget video marketing }'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
     profile { providerId handle displayName bio profileUrl followerCount avatarUrl provenance { ${PROVENANCE} } }
@@ -68,8 +68,6 @@ export interface ProjectApi {
   /** Null while the backend does not offer video templates and renders. */
   readonly video: VideoStudioApi | null
   project(id: string): Promise<Project>
-  createProject(input: CreateProjectInput): Promise<Project>
-  saveBrief(projectId: string, input: BriefInput): Promise<BriefRevision>
   uploadAudio(file: File): Promise<UploadReceipt>
   searchCreators(projectId: string, query: string): Promise<SearchRun>
   searchProgress(projectId: string): Promise<SearchProgress | null>
@@ -171,10 +169,10 @@ export class ApiClient implements ProjectApi {
     return parseBrowserJob(await this.request(`/browser/${encodeURIComponent(id)}/`, 'POST', command))
   }
 
-  /** Inspect explicit sources and analyze a task through the configured backend model. */
-  async analyzeIntake(messages: IntakeMessage[], signal: AbortSignal): Promise<IntakeResponse> {
+  /** Submit one track or a user-initiated message in the current release. */
+  async analyzeIntake(input: IntakeRequest, signal: AbortSignal): Promise<IntakeResponse> {
     await this.session()
-    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', { messages }, 90000, signal))
+    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', input, 90000, signal))
   }
 
   /** List the account's stored conversations, newest activity first. */
@@ -188,13 +186,13 @@ export class ApiClient implements ProjectApi {
   }
 
   /** Store a new conversation, keeping complete earlier turns from this browser. */
-  async startConversation(messages: IntakeMessage[]): Promise<Conversation> {
-    return parseConversation(await this.request<unknown>('/conversations/', 'POST', { messages }))
+  async startConversation(messages: IntakeMessage[], sourceToken?: string): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>('/conversations/', 'POST', { messages, sourceToken }))
   }
 
   /** Answer the next message with the stored facts and recent turns as context. */
-  async sendConversationMessage(id: string, content: string, signal: AbortSignal): Promise<Conversation> {
-    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content }, 90000, signal))
+  async sendConversationMessage(id: string, content: string, signal: AbortSignal, section?: BriefSection, revisionId?: string): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, section, revisionId }, 90000, signal))
   }
 
   /** Keep exactly these facts; a fact left out is removed. */
@@ -215,16 +213,6 @@ export class ApiClient implements ProjectApi {
   /** Read one owned project from the database. */
   async project(id: string): Promise<Project> {
     return (await this.graphql<{ project: Project }>(`query($id:ID!){project(id:$id){${PROJECT}}}`, { id })).project
-  }
-
-  /** Persist a project using exactly one confirmed source. */
-  async createProject(input: CreateProjectInput): Promise<Project> {
-    return (await this.graphql<{ createProject: Project }>(`mutation($input:CreateProjectInput!){createProject(input:$input){${PROJECT}}}`, { input })).createProject
-  }
-
-  /** Append a real brief revision to an owned project. */
-  async saveBrief(projectId: string, input: BriefInput): Promise<BriefRevision> {
-    return (await this.graphql<{ saveBrief: BriefRevision }>(`mutation($id:ID!,$input:BriefInput!){saveBrief(projectId:$id,input:$input){${BRIEF}}}`, { id: projectId, input })).saveBrief
   }
 
   /** Upload actual audio bytes for server-side validation and persistent storage. */

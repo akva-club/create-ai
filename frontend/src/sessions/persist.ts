@@ -1,9 +1,5 @@
-
-
-import { EMPTY_BRIEF, type BriefForm } from '../briefs/briefForm.ts'
 import type { ConversationFact, IntakeMessage, IntakeResponse } from '../api/types'
 import { isFact, isIntakeResponse } from '../intake/intake.ts'
-
 
 export interface SavedRelease {
   title: string
@@ -16,46 +12,33 @@ export interface SavedRelease {
   uploadId?: string | null
 }
 
-export interface Msg {
-  from: 'ai' | 'me'
-  text: string
-  /** Send time, epoch ms; absent on messages saved before it was recorded. */
-  at?: number
+/** Actual chat messages remain bound to one track and account. */
+export interface ReleaseConversation {
+  result: IntakeResponse | null
+  messages: IntakeMessage[]
+  times?: number[]
 }
 
-export interface SavedBrief {
-  msgs: Msg[]
-  form: BriefForm
-  revisionId?: string | null
-  /** Completed without an account: the brief lives only in this browser and has no server revision. */
-  local?: boolean
-
-  text: string
-}
-
-/** The stage derives from state: no release means start, an unfinished brief means chat, otherwise the board; the section is in the #p= URL. */
 export interface Session {
   /** Link draft on the start screen. */
   text: string
   release: SavedRelease | null
-  brief: SavedBrief | null
-  /** Confirmed turns; result is null when the server holds turns it has not answered here. `times[i]` is when `messages[i]`
-   * was sent, in epoch milliseconds; account conversations and ones saved before times were kept lack it. */
-  intake?: { messages: IntakeMessage[]; result: IntakeResponse | null; times?: number[] }
-  /** The account conversation that stores these turns, with the facts it keeps. */
+  intake?: ReleaseConversation
   conversation?: { id: string; facts: ConversationFact[] }
 }
 
-/** Longest conversation kept in the browser; matches the server limit. */
 const MAX_MESSAGES = 200
-
 let account: string | null = null
-export const EMPTY: Session = { text: '', release: null, brief: null }
+export const EMPTY: Session = { text: '', release: null }
 
+/** Recognize JSON objects at the browser storage boundary. */
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** Recognize stored text without coercing external values. */
 const str = (v: unknown): v is string => typeof v === 'string'
-const http = (v: unknown) => v === null || (str(v) && /^https?:\/\//i.test(v))
+/** Accept a missing source or a web URL for saved source links and covers. */
+const http = (v: unknown): boolean => v === null || (str(v) && /^https?:\/\//i.test(v))
 
+/** Validate stored source identity and backend results independently of obsolete interview fields. */
 function valid(d: unknown): d is Session {
   if (!obj(d) || !str(d.text)) return false
   if (d.intake !== undefined && (
@@ -69,33 +52,40 @@ function valid(d: unknown): d is Session {
     !obj(d.conversation) || !str(d.conversation.id) || !Array.isArray(d.conversation.facts) || !d.conversation.facts.every(isFact)
   )) return false
   const r = d.release
-  const b = d.brief
   if (r !== null && !(obj(r) && str(r.title) && http(r.url) && http(r.cover) && [r.source, r.artistHint].every((x) => x === null || str(x)))) return false
-  if (b === null) return true
-  const f = obj(b) ? b.form : null
-  return (
-    r !== null &&
-    obj(b) &&
-    Array.isArray(b.msgs) &&
-    b.msgs.every((m) => obj(m) && (m.from === 'ai' || m.from === 'me') && str(m.text) && (m.at === undefined || Number.isFinite(m.at))) &&
-    (b.local === undefined || typeof b.local === 'boolean') &&
-    str(b.text) &&
-    obj(f) &&
-    Object.keys(EMPTY_BRIEF).every((k) => str(f[k]))
-  )
+  if (r !== null && (!obj(r) || !(r.artist === undefined || str(r.artist)) || !['projectId', 'uploadId'].every((key) => r[key] === undefined || r[key] === null || str(r[key])))) return false
+  if (obj(d.intake) && isIntakeResponse(d.intake.result) && d.intake.result.brief) {
+    return (obj(d.conversation) ? d.conversation.id : null) === d.intake.result.conversationId && obj(r) && r.url === d.intake.result.source?.url &&
+      (r.projectId ?? null) === d.intake.result.projectId
+  }
+  return true
 }
 
-/** Schema check on read: broken JSON or an old/foreign shape gives an empty session (start screen). */
+/** Retain source history while discarding obsolete local interview and conversation fields. */
+function sourceSession(session: Session): Session {
+  const release = session.release
+  return {
+    text: session.text,
+    release: release ? { title: release.title, url: release.url, cover: release.cover,
+      source: release.source, artistHint: release.artistHint,
+      ...(release.artist !== undefined ? { artist: release.artist } : {}),
+      ...(release.projectId !== undefined ? { projectId: release.projectId } : {}),
+      ...(release.uploadId !== undefined ? { uploadId: release.uploadId } : {}),
+    } : null,
+    ...(session.intake ? { intake: session.intake } : {}),
+    ...(session.conversation ? { conversation: session.conversation } : {}),
+  }
+}
+
+/** Schema check on read: broken JSON or an invalid source gives an empty session. */
 export function parse(raw: string | null): Session {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
-    return valid(d) ? d : EMPTY
+    return valid(d) ? sourceSession(d) : EMPTY
   } catch {
     return EMPTY
   }
 }
-
-export const briefDone = (s: Session): boolean => !!s.brief?.revisionId || !!s.brief?.local
 
 
 /** Release history (sidebar): each release is its own session; load/save work with the current one. */
@@ -130,7 +120,7 @@ export function parseStore(raw: string | null, legacy: string | null): Store {
       const chats = d.chats.filter(
         (c): c is Chat =>
           obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session) && (c.section === undefined || str(c.section)) && (c.archived === undefined || typeof c.archived === 'boolean'),
-      )
+      ).map((chat): Chat => ({ ...chat, session: sourceSession(chat.session) }))
       // Sections did not exist before v1 with sections: empty list.
       const sections = Array.isArray(d.sections) ? d.sections.filter((x): x is Section => obj(x) && str(x.id) && str(x.name)) : []
       if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats, sections }
@@ -289,6 +279,7 @@ export function guestConversations(): Chat[] {
 /** Move a guest chat into the signed-in account's history. */
 export function adoptGuestChat(guest: Chat, session: Session): void {
   const rest = parseStore(localStorage.getItem(HKEY), null)
+  const wasCurrent = rest.cur === guest.id
   rest.chats = rest.chats.filter((c) => c.id !== guest.id)
   if (!rest.chats.some((c) => c.id === rest.cur)) {
     const c = fresh()
@@ -297,11 +288,12 @@ export function adoptGuestChat(guest: Chat, session: Session): void {
   }
   localStorage.setItem(HKEY, JSON.stringify(rest))
   db().chats.push({ ...guest, session })
+  if (wasCurrent && session.release) db().cur = guest.id
   write()
 }
 
 /** Chat title: the release, otherwise the first message of the conversation. */
-const title = (s: Session): string => s.release?.title ?? s.intake?.messages[0].content.slice(0, 80) ?? 'New conversation'
+const title = (s: Session): string => s.release?.title ?? s.intake?.messages[0]?.content.slice(0, 80) ?? 'New conversation'
 
 /** Chats for the list: newest first, only those with a release or a stored conversation. */
 export const chats = () =>

@@ -32,6 +32,8 @@ class Endpoints:
     KEYWORD_SEARCH = Endpoint("/v1/tiktok/search/keyword", 1)
     AUDIENCE = Endpoint("/v1/tiktok/user/audience", 26)
     CREDIT_BALANCE = Endpoint("/v1/account/credit-balance", 0, "creditCount")
+    VIDEO = Endpoint("/v2/tiktok/video", 1)
+    SONG = Endpoint("/v1/tiktok/song", 1)
 
 
 class OperationCosts:
@@ -150,6 +152,20 @@ class ProviderRequest:
         """Build a free credit balance request."""
         return cls(Endpoints.CREDIT_BALANCE)
 
+    @classmethod
+    def track_video(cls, handle: str, video_id: str) -> "ProviderRequest":
+        """Inspect one full TikTok video without downloading media or requesting inference."""
+        if not re.fullmatch(r"[0-9]{10,30}", video_id):
+            invalid("Invalid TikTok video ID.")
+        return cls(Endpoints.VIDEO, {"url": TikTokUrls.video(cls.clean_handle(handle), video_id)})
+
+    @classmethod
+    def song(cls, clip_id: str) -> "ProviderRequest":
+        """Read one sound clip by its exact platform identity; costs one provider credit."""
+        if not re.fullmatch(r"[0-9]{10,30}", clip_id):
+            invalid("Invalid TikTok sound ID.")
+        return cls(Endpoints.SONG, {"clipId": clip_id})
+
     def cache_key(self, project_id: Identifier) -> str:
         """Hash endpoint, normalized params and project; keys are never shared across projects."""
         canonical = {
@@ -162,6 +178,10 @@ class ProviderRequest:
 
     def source_url(self) -> str:
         """Return the public TikTok page the snapshot describes."""
+        if self.endpoint == Endpoints.VIDEO:
+            return self.params["url"]
+        if self.endpoint == Endpoints.SONG:
+            return f"{TikTokUrls.BASE}/music/{self.params['clipId']}"
         if self.endpoint == Endpoints.USERS_SEARCH:
             return TikTokUrls.user_search(self.params["query"])
         if self.endpoint == Endpoints.KEYWORD_SEARCH:

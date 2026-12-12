@@ -8,3 +8,10 @@
 .account-menu > p { order: -1; flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
 .account-provider { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border-radius: 8px; }
 .account-provider:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Sign-in is also available before the sidebar has any releases to show. */
+body:not(:has(.side)) .account-menu {
+  transform: none;
+  visibility: visible;
+  width: min(250px, calc(100vw - 16px));
+}

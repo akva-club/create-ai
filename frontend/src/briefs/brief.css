@@ -1,4 +1,3 @@
-/* ---------- Brief in the central block ---------- */
 .ask-title {
   flex: 1;
   min-width: 0;
@@ -9,281 +8,67 @@
 .ask-head .ask-title .label {
   margin-top: 0;
 }
-/* The block height is fixed: long titles and URLs stay on one line. */
 .ask-title h1,
-.ask-title .label,
-.ask-url {
+.ask-title .label {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .brief {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
+  gap: 18px;
+  padding: 4px 8px 8px 0;
+  overflow-wrap: anywhere;
 }
-/* The block height is fixed (cards are placed from it), so the conversation scrolls inside. */
-.chat-log {
-  flex: 1;
-  min-height: 0;
+.brief h2 {
   margin: 0;
-  padding: 0 6px 0 0;
-  list-style: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.msg {
-  max-width: 78%;
-  padding: 10px 14px;
-  border-radius: 12px;
-  font-size: 19px;
-  line-height: 1.45;
-  animation: msg-in 260ms cubic-bezier(.2, .8, .2, 1) backwards;
-}
-/* Bubbles grow from their tail corner; the reply waits for the sent answer to land. */
-@keyframes msg-in { from { opacity: 0; transform: scale(.85); } }
-/* Messages already in the chat when it opens (switching releases) appear without the pop-in. */
-.msg.settled {
-  animation: none;
-}
-.msg.me { transform-origin: 100% 100%; }
-.msg.me ~ .msg.ai { animation-delay: 150ms; }
-/* AI replies are plain text without a bubble; the brief summary keeps its card. */
-.msg.ai {
-  align-self: flex-start;
-  transform-origin: 0 100%;
-  padding-left: 0;
-  padding-right: 0;
-}
-.msg.ai:has(.brief-sum) {
-  padding: 10px 14px;
-  background: var(--surface);
-}
-.msg.me {
-  align-self: flex-end;
-  background: rgba(122, 22, 38, 0.22);
-  border-bottom-right-radius: 4px;
 }
 .brief-sum {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0 14px;
-  margin: 0 0 8px;
+  gap: 12px;
+  margin: 0;
   line-height: 1.4;
 }
+.brief-sum > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 14px;
+}
 .brief-sum dt {
-  align-self: center;
-  font: 500 12px var(--f-mono);
+  align-self: start;
+  font: 500 11px var(--f-mono);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--muted);
 }
 .brief-sum dd {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-/* Inline 3:2 flag sized to the surrounding text in the summary. */
-.flag {
-  display: inline-block;
-  flex: none;
-  width: 1.2em;
-  height: 0.8em;
-  margin-right: 0.35em;
-  vertical-align: -0.05em;
-  border-radius: 2px;
-}
-.brief .ask-row input {
-  height: 52px;
-  font-size: 17px;
-}
-.brief .ask-row .square {
-  width: 52px;
-  height: 52px;
-}
-.brief :disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-/* Save form under the summary: two labelled fields, then the actions in one row. */
-.brief-save {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
-}
-.brief-fields {
-  flex: 1 1 320px;
+
+.brief-angle { font-size: 17px; line-height: 1.5; }
+.brief-budget {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  padding: 16px 18px;
+  gap: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 66, 87, 0.28);
+  background: linear-gradient(120deg, #281618, #1a1414);
 }
-.brief-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font: 500 11px var(--f-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-}
-.brief-fields input {
-  height: 36px;
-  padding: 0 10px;
-  font: 400 16px var(--f-text);
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--text);
-  min-width: 0;
-}
-.brief-save .err {
-  flex-basis: 100%;
-}
-.brief-save button {
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-.brief-save .btn-primary {
-  border: 0;
-}
-.brief-save .btn-ghost {
-  background: transparent;
-  color: var(--muted);
-}
-.brief-save .btn-ghost:hover {
-  color: var(--text);
-  background: var(--surface-2);
-}
-.brief-save button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-  box-shadow: none;
-  transform: none;
-}
-/* The input floats over the bottom of the chat: messages scroll under it and fade out. */
-.brief {
-  position: relative;
-  margin-top: -6px;
-  margin-bottom: -24px;
-  padding-top: 0;
-}
-.chat-log {
-  padding-top: 12px;
-  padding-bottom: 106px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.15) 0, #000 36px, #000 calc(100% - 150px), rgba(0, 0, 0, 0.15) calc(100% - 30px), transparent);
-}
-.brief .ask-row {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(15px / var(--chatZ, 1));
-  z-index: 1;
-}
-/* Chat scrollbar: a thin pill without arrows. Chrome ignores ::-webkit-scrollbar when scrollbar-color is set, so the standard properties are only for Firefox. */
-.chat-log::-webkit-scrollbar {
-  width: 6px;
-}
-.chat-log::-webkit-scrollbar-button {
-  display: none;
-}
-.chat-log::-webkit-scrollbar-track {
-  background: transparent;
-  margin: 40px 0 90px;
-}
-.chat-log::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-}
-.chat-log::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-hi);
-}
-@supports not selector(::-webkit-scrollbar) {
-  .chat-log {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
-  }
-}
-/* The input row floats over the chat, so it dims by color, not opacity, or messages show through. */
-.brief .ask-row :disabled {
-  opacity: 1;
-  color: var(--muted);
-}
-.brief .ask-row button:disabled {
-  background: color-mix(in srgb, var(--accent) 45%, var(--well));
-}
-/* Release block: the block itself runs to the panel and window edges; its content is one centred column up to 1200 px wide,
-   with at least 32 px of side room (like a chat app's message column). */
-/* Edge room is in screen px (÷ --chatZ, the block's zoom), so it matches the panel's 15 px on a short window too (app/sidebar.css). */
-section.ask {
-  padding-top: calc(15px / var(--chatZ, 1));
-  padding-left: var(--chatPad, 32px); /* geometry pad (engine.ts): wider on the board while the panel toggle is beside it */
-  padding-right: calc(32px / var(--chatZ, 1));
-}
-section.ask > .ask-head,
-section.ask > .brief {
-  width: 100%;
-  max-width: 1200px;
-  margin-inline: auto;
-}
-/* "3 minutes ago" under the message on hover; the full send time shows in a tooltip over that line. */
-.msg:has(> .msg-at) {
-  position: relative;
-  margin-bottom: 22px;
-}
-.msg-at {
-  position: absolute;
-  top: 100%;
-  padding-top: 4px;
-  color: var(--muted);
-  font: 400 13px var(--f-text);
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.msg.ai > .msg-at {
-  left: 0;
-}
-.msg.me > .msg-at {
-  right: 0;
-}
-.msg:hover > .msg-at {
-  opacity: 1;
-}
-.msg-at::after {
-  content: attr(data-at);
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 2;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--line-2);
-  color: var(--text);
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.15s 0.3s;
-}
-.msg.ai > .msg-at::after {
-  left: 0;
-}
-.msg.me > .msg-at::after {
-  right: 0;
-}
-.msg-at:hover::after {
-  opacity: 1;
-}
-/* The release block fills the screen height and meets the panel and window edges: square corners. */
-section.ask .ask-bg {
-  border-radius: 0;
+.brief-budget .label, .brief-budget p { grid-column: 1 / -1; }
+.brief-budget strong { font: 500 26px/1.3 var(--f-head); }
+.brief-targets { border-top: 1px solid var(--line); padding-top: 16px; }
+.brief-source { border-top: 1px solid var(--line); padding-top: 14px; }
+.brief-source summary { cursor: pointer; color: var(--muted); }
+.brief-source[open] .brief-sum { margin: 12px 0; }
+@media (max-width: 560px) {
+  .brief-sum > div { grid-template-columns: 86px minmax(0, 1fr); gap: 8px; }
+  .brief-budget { padding: 12px; }
+  .brief-budget strong { font-size: 20px; }
+  .brief-angle { font-size: 15px; }
+  .brief-budget .small { font-size: 12px; }
 }

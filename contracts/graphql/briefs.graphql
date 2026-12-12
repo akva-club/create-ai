@@ -10,9 +10,18 @@ input BriefInput {
   startDate: String!
 }
 
+type BriefActions {
+  creators: String!
+  plan: String!
+  budget: String!
+  video: String!
+  marketing: String!
+}
+
 type BriefRevision {
   id: ID!
   version: Int!
+  actions: BriefActions
   createdAt: String!
   freeText: String!
   genre: String!

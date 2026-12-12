@@ -10,6 +10,9 @@ class Conversation(Record):
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="conversations", on_delete=models.CASCADE
     )
+    project = models.OneToOneField(
+        "core.Project", related_name="conversation", on_delete=models.CASCADE, null=True
+    )
     title = models.CharField(max_length=80, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
     task = models.CharField(max_length=32, blank=True)

@@ -308,14 +308,14 @@ class LiveSmoke:
 
     def intake(self) -> tuple[int, str]:
         """Analyze a public track link and require its observed source and a model reply."""
-        result = self.client.request(
+        result = self.anonymous.request(
             "/api/intake/",
             method="POST",
             payload={
                 "messages": [
                     {
                         "role": "user",
-                        "content": f"Plan a TikTok release for {self.settings.intake_url}",
+                        "content": self.settings.intake_url,
                     }
                 ]
             },
@@ -323,7 +323,10 @@ class LiveSmoke:
         require(result.status == 200, f"intake: HTTP {result.status} {result.body.get('code')}.")
         source = record(result.body.get("source"), "source")
         require(source.get("kind") == "track", f"intake: source kind {source.get('kind')}.")
-        require(bool(result.body.get("reply")), "intake: the reply is empty.")
+        brief = record(result.body.get("brief"), "brief")
+        require(bool(brief.get("actions")), "Intake returned no proposed actions.")
+        require(bool(result.body.get("sourceToken")), "Guest intake needs a signed proposal.")
+        require(result.body.get("projectId") is None, "Guest intake returned a project.")
         return 0, f"{result.body['task']}, {source['provider']}, {result.body['model']}"
 
     def upload_audio(self) -> tuple[int, str]:
