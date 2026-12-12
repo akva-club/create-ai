@@ -79,18 +79,23 @@
   list-style: none;
 }
 .notice {
+  --notice-c: var(--muted);
   display: flex;
   gap: 8px;
   align-items: flex-start;
   padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--notice-c);
   border-radius: 6px;
-  border-left: 3px solid currentColor;
+  background: var(--well);
+  color: var(--text);
   font-size: 12.5px;
   line-height: 1.4;
 }
 .notice > svg {
   flex-shrink: 0;
   margin-top: 1px;
+  color: var(--notice-c);
 }
 .notice div {
   display: grid;
@@ -102,8 +107,26 @@
 .notice span {
   color: var(--muted);
 }
-.notice-warn { color: var(--warn); background: rgba(242, 196, 107, 0.08); }
-.notice-info { color: var(--info); background: rgba(168, 210, 245, 0.08); }
-.notice-err { color: var(--err); background: rgba(229, 72, 77, 0.1); }
-.notice b, .notice-note { color: var(--text); }
+.notice-warn { --notice-c: var(--warn); }
+.notice-err { --notice-c: var(--err); }
 .notice-note { font-size: 12px; color: var(--muted); }
+/* One line per notice: icon and title only, the explanation is in the tooltip */
+.notices-compact {
+  gap: 2px;
+}
+.notices-compact .notice {
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  cursor: help;
+}
+.notices-compact .notice > svg {
+  margin-top: 0;
+}
+.notices-compact .notice b {
+  font-weight: 500;
+  color: var(--muted);
+}

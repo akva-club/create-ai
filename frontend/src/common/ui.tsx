@@ -89,18 +89,18 @@ export function Stats({ items, className = 'cr-stats', label }: { items: [ReactN
 
 const NOTICE_ICON = { warn: TriangleAlert, info: Info, err: CircleAlert }
 
-/** Readable warnings: icon, short title and one-line explanation; renders nothing without items. */
-export function Notices({ items, children }: { items: Notice[]; children?: ReactNode }) {
+/** Readable warnings: icon, short title and one-line explanation; renders nothing without items. Compact notices are one line each, with the explanation on hover and for screen readers. */
+export function Notices({ items, compact = false, children }: { items: Notice[]; compact?: boolean; children?: ReactNode }) {
   return items.length || children ? (
-    <ul className="notices">
+    <ul className={compact ? 'notices notices-compact' : 'notices'}>
       {items.map((n) => {
         const Icon = NOTICE_ICON[n.tone]
         return (
-          <li key={n.code} className={`notice notice-${n.tone}`}>
-            <Icon size={15} aria-hidden />
+          <li key={n.code} className={`notice notice-${n.tone}`} title={compact && n.detail ? n.detail : undefined}>
+            <Icon size={compact ? 13 : 15} aria-hidden />
             <div>
               <b>{n.title}</b>
-              {n.detail && <span>{n.detail}</span>}
+              {n.detail && <span className={compact ? 'sr-only' : undefined}>{n.detail}</span>}
             </div>
           </li>
         )

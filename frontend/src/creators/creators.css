@@ -105,8 +105,8 @@
   gap: 14px;
 }
 .cr-card {
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   padding: 16px;
   background: var(--card);
@@ -155,8 +155,21 @@
   height: 34px;
   border-radius: 8px;
 }
-.cr-bio {
+.cr-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
+}
+.cr-bio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 .cr-stats {
@@ -176,6 +189,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  cursor: help;
 }
 .cr-bar {
   flex: 1;
@@ -192,28 +206,34 @@
 .cr-score b {
   font: 600 13px var(--f-mono);
 }
-.cr-card details p {
-  margin-top: 4px;
-}
 .cr-aud {
   display: grid;
   gap: 6px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
-.cr-aud > p:first-child {
+.cr-aud-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 8px;
   font-size: 13px;
 }
-.cr-aud .cr-btn {
-  justify-self: start;
+.cr-aud-head span[title] {
+  cursor: help;
+}
+.cr-aud-btn {
+  margin-left: auto;
 }
 .aud {
   display: grid;
   gap: 6px;
+}
+.aud-top,
+.aud-rest {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .aud-top {
   display: grid;
@@ -239,7 +259,7 @@
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--info);
+  background: var(--accent-hi);
 }
 .aud-flag {
   position: relative;
@@ -302,6 +322,7 @@
   color: var(--muted);
 }
 .cr-foot {
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -472,6 +493,5 @@
   opacity: 1;
 }
 .cr-inactive {
-  display: block;
-  margin-top: 4px;
+  display: inline-flex;
 }

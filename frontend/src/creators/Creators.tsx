@@ -211,7 +211,7 @@ function Avatar({ url, handle, name }: { url: string | null; handle: string; nam
   )
 }
 
-const COMPLETENESS_LABEL: Record<string, string> = { PARTIAL: 'Incomplete report', COMPLETE: 'Complete report' }
+const COMPLETENESS_LABEL: Record<string, string> = { PARTIAL: 'Partial report', COMPLETE: 'Full report' }
 
 /** Card warnings in plain words; the audience warning is shown in the audience section instead. */
 function creatorNotices(m: CreatorMatch): Notice[] {
@@ -241,6 +241,12 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
   const p = m.profile
   const b = m.scoreBreakdown
   const stale = audience ? Date.now() - Date.parse(audience.provenance.retrievedAt) > DAY : false
+  const fit = `Keyword coverage ${pct(b.keywordCoverage)} (${b.matchedKeywords.length ? b.matchedKeywords.join(', ') : 'none matched'} of ${b.keywords.length}); ER component ${b.erComponent.toFixed(2)}. ${b.formula} · ${m.scoreVersion}`
+  const sample = m.sampleSize > 0 ? `Videos from the last 30 days: ${shortDate(m.sampleFrom)} – ${shortDate(m.sampleTo)}` : 'No videos with full stats in the last 30 days'
+  const updated = [
+    `Profile ${when(p.provenance.retrievedAt)}${p.provenance.isCached ? ' (cache)' : ''}`,
+    m.videoProvenance ? `videos ${when(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : 'videos unavailable',
+  ].join(' · ')
   return (
     <li className="cr-card" data-inactive={m.inactive || undefined}>
       <header className="cr-head">
@@ -249,74 +255,65 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
           <a href={p.profileUrl} target="_blank" rel="noreferrer">
             @{p.handle} <ExternalLink size={12} />
           </a>
-          <span className="muted">{p.displayName}</span>
-          {m.inactive && (
-            <span className="cr-inactive" title="No videos in the last 30 days. Inactive creators are listed last.">
-              <Badge tone="warn">Inactive</Badge>
-            </span>
-          )}
+          <span className="muted cr-name">
+            {p.displayName}
+            {m.inactive && (
+              <span className="cr-inactive" title="No videos in the last 30 days. Inactive creators are listed last.">
+                <Badge tone="warn">Inactive</Badge>
+              </span>
+            )}
+          </span>
         </div>
         <button type="button" className="btn-ghost cr-star" aria-pressed={saved} aria-label={saved ? `Remove @${p.handle} from shortlist` : `Add @${p.handle} to shortlist`} disabled={!!busy || (!saved && full)} title={!saved && full ? 'The shortlist holds 3 creators' : undefined} onClick={onToggle}>
           <Star size={16} fill={saved ? 'currentColor' : 'none'} />
         </button>
       </header>
-      {p.bio && <p className="cr-bio">{p.bio}</p>}
+      {p.bio && (
+        <p className="cr-bio" title={p.bio}>
+          {p.bio}
+        </p>
+      )}
       <Stats
         items={[
           ['Followers', compact(p.followerCount)],
-          ['Median views', compact(m.medianViews)],
+          ['Views', compact(m.medianViews)],
           ['ER', pct(m.medianEr)],
-          ['Sample', `${m.sampleSize} ${m.sampleSize === 1 ? 'video' : 'videos'}`],
+          ['Videos', <span title={sample}>{m.sampleSize}</span>],
         ]}
       />
-      {m.sampleSize > 0 && (
-        <p className="muted cr-small">
-          Videos {shortDate(m.sampleFrom)} – {shortDate(m.sampleTo)}
-        </p>
-      )}
-      <div className="cr-score">
-        <div className="cr-bar" role="meter" aria-label="Content fit score out of 100" aria-valuenow={m.contentFitScore} aria-valuemin={0} aria-valuemax={100}>
+      <div className="cr-score" title={fit}>
+        <span className="cr-small">Fit</span>
+        <div className="cr-bar" role="meter" aria-label="Content fit score out of 100" aria-valuenow={m.contentFitScore} aria-valuemin={0} aria-valuemax={100} aria-description={fit}>
           <i style={{ width: `${Math.min(100, Math.max(0, m.contentFitScore))}%` }} />
         </div>
-        <b title="Content fit, 0–100">{m.contentFitScore.toFixed(1)}</b>
+        <b>{m.contentFitScore.toFixed(0)}</b>
       </div>
-      <details className="cr-small">
-        <summary>Score breakdown</summary>
-        <p>
-          Keyword coverage {pct(b.keywordCoverage)} ({b.matchedKeywords.length ? b.matchedKeywords.join(', ') : 'none matched'} of {b.keywords.length}); ER component {b.erComponent.toFixed(2)}.
-        </p>
-        <p className="muted">
-          {b.formula} · {m.scoreVersion}
-        </p>
-      </details>
-      <Notices items={creatorNotices(m)} />
+      <Notices compact items={creatorNotices(m)} />
 
       <section className="cr-aud" aria-label={`Audience of @${p.handle}`}>
-        <p>
+        <div className="cr-aud-head">
           <b>Audience</b>
+          {audience ? (
+            <span
+              className="muted cr-small"
+              title={`${humanize(audience.coverage)} coverage. Measured ${audience.provenance.providerObservedAt ? when(audience.provenance.providerObservedAt) : audience.measurementWindow ?? 'over an unknown period'}; fetched ${when(audience.provenance.retrievedAt)}.`}
+            >
+              {COMPLETENESS_LABEL[audience.completeness] ?? humanize(audience.completeness)}
+            </span>
+          ) : (
+            <span className="muted cr-small">Not checked</span>
+          )}
           {stale && <Badge tone="warn">Older than 24 h</Badge>}
-        </p>
-        {audience ? (
-          <>
-            <AudienceCountries countries={audience.countries} />
-            <p className="muted cr-small">
-              {COMPLETENESS_LABEL[audience.completeness] ?? humanize(audience.completeness)}, coverage {humanize(audience.coverage).toLowerCase()}. Measured:{' '}
-              {audience.provenance.providerObservedAt ? when(audience.provenance.providerObservedAt) : audience.measurementWindow ?? 'period unknown'}; fetched {when(audience.provenance.retrievedAt)}.
-            </p>
-          </>
-        ) : (
-          <Notices items={[notice('AUDIENCE_UNVERIFIED', { title: 'Not checked', detail: '' })]} />
-        )}
-        <Button busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
-          {audience ? 'Refresh' : 'Check'} audience · {COST.audience} credits
-        </Button>
+          <Button className="cr-aud-btn" busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
+            {audience ? 'Refresh' : 'Check'} · {COST.audience} credits
+          </Button>
+        </div>
+        {audience && <AudienceCountries countries={audience.countries} />}
       </section>
 
       <footer className="cr-foot">
-        <span className="muted cr-small">
-          Profile {when(p.provenance.retrievedAt)}
-          {p.provenance.isCached ? ' (cache)' : ''}
-          {m.videoProvenance ? ` · videos ${when(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : ' · videos unavailable'}
+        <span className="muted cr-small" title={updated}>
+          Updated {when(m.videoProvenance?.retrievedAt ?? p.provenance.retrievedAt)}
         </span>
         <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>
           Metrics · {COST.refresh} credits
