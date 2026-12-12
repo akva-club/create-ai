@@ -67,7 +67,7 @@ stored or logged. Retirement lasts for the process lifetime.
 `QuotaCalculator` works per key. B0 is the first successful balance before any
 paid row of that key, else the confirmed initial credits; later balances only lower
 the floor. Spendable credits are
-`max(0, min(spendLimit - committed, Σ keyFloor - demoReserve))`; with no known B0
+`max(0, min(spendLimit - committed, Σ keyFloor - creditReserve))`; with no known B0
 nothing may be spent.
 
 ### Ledger
@@ -105,7 +105,7 @@ snapshot.
 | --- | --- | --- |
 | `SCRAPECREATORS_API_KEYS` | empty | Ordered keys; none configured raises `PROVIDER_NOT_CONFIGURED` |
 | `CREDIT_SPEND_LIMIT` | 80 | Credits this deployment may commit in total |
-| `DEMO_CREDIT_RESERVE` | 20 | Credits kept back from spending |
+| `CREDIT_RESERVE` | 20 | Credits kept back from spending |
 | `PROVIDER_INITIAL_CREDITS` | empty | Confirmed starting credits per key until a balance check succeeds |
 
 ```bash

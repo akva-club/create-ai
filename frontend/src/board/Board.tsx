@@ -9,7 +9,7 @@ import {
 } from './engine'
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-// Ширина бічної панелі (--side у styles.css): дошка вписується з таким полем з обох боків.
+
 const side = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side')) || 0
 
 const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i: number; g: Geo; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
@@ -22,7 +22,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
     const fy = (e.clientY - r.top) / r.height
     t.style.setProperty('--tx', `${(fx - 0.5) * 12}deg`)
     t.style.setProperty('--ty', `${-(fy - 0.5) * 12}deg`)
-    // Позиція відблиску в px картки (CARD_W×CARD_H).
+
     t.style.setProperty('--mx', `${fx * CARD_W}px`)
     t.style.setProperty('--my', `${fy * CARD_H}px`)
   }
@@ -59,7 +59,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
 })
 
 export default function Board() {
-  // Етап після перезавантаження — зі збереженої сесії; відновлений етап ставиться одразу, без анімацій появи.
+
   const [boot] = useState(() => {
     const s = load()
     const release: Release | null = s.release && { ...s.release, file: null, audioUrl: null }
@@ -68,7 +68,7 @@ export default function Board() {
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side()))
-  // Картки з'являються лише після брифу; до того на дошці тільки центральний блок.
+
   const [ready, setReady] = useState(boot.ready)
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
@@ -91,7 +91,7 @@ export default function Board() {
     far.current!.style.transform = farTransform(gRef.current, c)
   }
 
-  // Пози частин сторінки в картці: після кожного layout і після завантаження веб-шрифтів.
+
   useLayoutEffect(() => {
     const run = () =>
       cards.current.forEach((el, i) => {
@@ -108,7 +108,7 @@ export default function Board() {
     document.fonts.ready.then(run)
   }, [g])
 
-  // Камера: обзор, або (якщо розділ відкритий) знімок відкритого стану — доска «паркується» в обзорі.
+
   useLayoutEffect(() => {
     place(g.overview)
     const i = openRef.current
@@ -116,7 +116,7 @@ export default function Board() {
     if (c) setOpenInline(cardEls(c), g)
   }, [g])
 
-  // Трек додано: камера плавно переходить від поля треку до блоку релізу (на низькому екрані масштаб менший).
+
   useLayoutEffect(() => {
     if (!release || release === boot.release || reduced()) return
     const G = gRef.current
@@ -138,19 +138,21 @@ export default function Board() {
     setG(geometry(innerWidth, innerHeight, 'brief', side()))
   }, [])
   const briefDone = useCallback(() => {
+    const confirmed = load().release
+    if (confirmed) setRelease((current) => current && { ...current, ...confirmed })
     stage.current = 'board'
     setReady(true)
     setG(geometry(innerWidth, innerHeight, 'board', side()))
   }, [])
 
-  // Поява після брифу: камера плавно відходить від блоку релізу в обзор, лінії прорисовуються, картки підпливають
-  // з останньої чверті своєї кривої. Поки поява йде, розділи не відкриваються (flying) — картки ще не на місці.
-  // Layout-ефект: анімації стартують до першого кадру, інакше картки на мить видно на місці.
+
+
+
   useLayoutEffect(() => {
     if (!ready || boot.ready || reduced()) return
     const G = gRef.current
     const { cams } = flight(G, geometry(G.vw, G.vh, 'brief', G.side).overview, G.overview)
-    const calm = 'cubic-bezier(.3,0,.15,1)' // нульова швидкість на старті, довге гальмування
+    const calm = 'cubic-bezier(.3,0,.15,1)'
     const anims: Animation[] = [
       board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
@@ -185,7 +187,7 @@ export default function Board() {
     setLanded(true)
   }
 
-  /** snap — без польоту, одразу відкритий стан (пряме посилання #p= / перезавантаження). */
+
   const flyIn = useCallback(async (i: number, snap = false) => {
     const el = cards.current[i]
     if (flying.current || openRef.current != null || !el) return
@@ -197,7 +199,7 @@ export default function Board() {
     const p = poses.current[i]
     page.current!.style.setProperty('--heroExt', `${p.ext}px`)
     document.body.classList.add('flying')
-    el.classList.add('open') // над сусідами й зі скругленням через border-radius (styles.css)
+    el.classList.add('open')
 
     if (snap || reduced()) {
       setOpenInline(c, G)
@@ -221,7 +223,7 @@ export default function Board() {
     await finished(anims)
     setOpenInline(c, G)
     tint.current!.style.opacity = '.18'
-    // Паркування: поки сторінка закриває доску, її transform — обзорний, а не ×1/k (інакше Chrome раструє ×5).
+
     place(G.overview)
     board.current!.style.willChange = far.current!.style.willChange = ''
     anims.forEach((a) => a.cancel())
@@ -271,7 +273,7 @@ export default function Board() {
     const anims = [
       board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), lin),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
-      // Жива сторінка їде поверх своєї мініатюри й гасне до 55% польоту.
+
       pg.animate(
         cams.map((cm) => ({ transform: `translate(${G.vw / 2 + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k})` })),
         lin,
@@ -286,7 +288,7 @@ export default function Board() {
     anims.forEach((x) => x.cancel())
   }, [])
 
-  // URL: #p=<розділ>. Перед відкриттям у history кладемо запис дошки, щоб «Назад» вела на дошку.
+
   const openSection = useCallback(
     (i: number) => {
       if (flying.current || openRef.current != null) return
@@ -305,9 +307,9 @@ export default function Board() {
   }, [flyOut])
 
   useEffect(() => {
-    // #p= при завантаженні: розділ відкривається snap-ом, якщо дошка вже є (бриф завершено), інакше хеш прибираємо.
-    // Пряме посилання без нашого запису в history — під ним кладемо запис дошки, щоб «Назад»/Esc вели на дошку.
-    // openRef: StrictMode запускає ефект двічі, другий раз розділ уже відкритий.
+
+
+
     if (openRef.current == null) {
       const p = /^#p=(.+)$/.exec(location.hash)?.[1]
       const j = SECTIONS.findIndex((s) => s.id === p)
@@ -320,7 +322,7 @@ export default function Board() {
       } else if (location.hash) history.replaceState(null, '', location.pathname)
     }
     const onPop = () => {
-      if (flying.current) return // свідоме спрощення: popstate під час польоту ігнорується
+      if (flying.current) return
       const j = SECTIONS.findIndex((s) => s.id === history.state?.p)
       if (j >= 0 && openRef.current == null) flyIn(j)
       else if (j < 0 && openRef.current != null) flyOut()

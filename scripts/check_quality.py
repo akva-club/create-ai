@@ -19,7 +19,7 @@ EXCLUDED = {
     "dist",
     "build",
 }
-TEXT_SUFFIXES = {".py", ".md", ".ts", ".graphql", ".yaml", ".toml", ".sh"}
+TEXT_SUFFIXES = {".py", ".md", ".ts", ".tsx", ".css", ".graphql", ".yaml", ".toml", ".sh"}
 CYRILLIC = re.compile(r"[\u0400-\u04ff]")
 
 

@@ -29,7 +29,7 @@ docker compose stop
 | --- | --- |
 | HTTP health | `GET http://127.0.0.1:8000/api/health/` |
 | GraphQL | `POST http://127.0.0.1:8000/api/graphql/` |
-| Session | `GET/POST/DELETE http://127.0.0.1:8000/api/session/` |
+| Session | `GET/DELETE http://127.0.0.1:8000/api/session/` |
 | Audio upload | `POST http://127.0.0.1:8000/api/uploads/` |
 | Project export | `GET http://127.0.0.1:8000/api/projects/<UUID>/export?format=json` |
 | PostgreSQL from host tools | `127.0.0.1:55432` |
@@ -40,15 +40,25 @@ Database files remain in `data/postgres/docker/`; audio files remain in `data/up
 the internal database address to the web container. `.env` contains a host database
 address for development tools.
 
-To create the demo account explicitly:
+## Accounts
 
-```bash
-docker compose exec -T web python manage.py setup_demo
-```
+Google and Apple are the only authentication and registration methods. A successful
+first provider login creates a passwordless account; later logins reuse the provider
+identity. Direct username/password login and local signup are disabled. Existing
+user and project records are preserved; matching email addresses never link accounts.
 
-`DEMO_PASSWORD` is required. Setup generates it when the configuration is empty.
-An existing account's password changes only with `setup_demo --reset-password`.
-After changing `.env`, recreate the web container with `docker compose up -d web`.
+Configure the private OAuth environment values using
+[the setup guide](docs/social-auth-setup.md), then recreate web. Google can use local
+HTTP; Apple needs a registered public HTTPS domain. Missing provider configuration
+returns an explicit error and is reported in `GET /api/session/`.
+
+The frontend uses the same server-owned OAuth flow for both providers, with no
+password form or browser provider SDK. Provider forms use the canonical `authOrigin`
+returned by the session API. The shared session contract exposes `user.id`, `email`,
+`displayName`, and provider readiness. Read the [frontend authentication contract](docs/frontend-social-auth.md)
+for callback, CSRF, account isolation, and logout behavior.
+
+Local frontend and Qwen setup is documented in [local testing](docs/local-testing.md).
 
 ## Supported API
 
@@ -86,7 +96,7 @@ in [AGENTS.md](AGENTS.md).
 | `outreach` | Recipient-specific invitations and draft revisions |
 | `research`, `videos` | Persisted historical records and public serialization |
 | `uploads` | Audio validation, bounded storage, and authorized file delivery |
-| `sessions` | Session login, logout, and authorization |
+| `sessions` | Google/Apple identities, session logout, and authorization |
 | `integrations` | Typed Ollama transport and persisted API accounting records |
 | `common` | Shared contracts, identifiers, validation, and operation locking |
 | `api` | HTTP/GraphQL boundaries and public-field projection |
@@ -120,8 +130,23 @@ docker compose exec -T web python manage.py makemigrations --check --dry-run
 docker compose exec -T web python manage.py test backend.core.tests --noinput
 ```
 
-Tests create and remove a separate PostgreSQL database and replace external HTTP
-transport. They do not modify application data or spend provider credits.
+Acceptance checks use actual HTTP requests, the running Django server, and PostgreSQL.
+The account HTTP suite starts a real server against an isolated test database and
+checks persisted session fixtures, projects, ownership, CSRF, and logout. These
+fixtures are not evidence of a real Google or Apple authorization.
+Unit tests remain separate regression checks and are not evidence of live service availability.
+
+Verify the running local Docker API directly:
+
+```bash
+docker compose exec -T web python -m scripts.check_live
+```
+
+Authenticated checks require a cookie file from a completed real OAuth login.
+See [social authentication verification](docs/social-auth-setup.md#real-verification).
+Public checks report missing provider configuration and do not claim a successful
+provider login. Neither startup nor these checks create accounts or run inference.
+
 For host lint tools, install locked dependencies with `uv sync --frozen`, then run:
 
 ```bash

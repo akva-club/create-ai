@@ -7,3 +7,5 @@ export type * from "./types/campaigns";
 export type * from "./types/outreach";
 export type * from "./types/research";
 export type * from "./types/videos";
+export type * from "./types/sessions";
+export type * from "./types/system";

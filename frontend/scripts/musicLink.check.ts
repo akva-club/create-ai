@@ -1,4 +1,4 @@
-// Самоперевірка розпізнавання посилань: `npm run check:links` (Node ≥ 24 сам знімає типи).
+
 import assert from 'node:assert/strict'
 import { parseMusicLink, readMeta } from '../src/lib/musicLink.ts'
 

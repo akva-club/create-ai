@@ -125,8 +125,12 @@ establish acceptable patterns. Apply the same rules when reviewing or refactorin
   changes explicit through migrations, contracts, documentation, and affected callers.
 - Test meaningful behavior, failure cases, access control, and concurrency invariants.
   Reproduce a defect with a regression test when appropriate and verify the root fix.
-- Keep external services replaced by test doubles during automated tests; tests must
-  not spend provider credits or modify the application database.
+- Acceptance and integration verification must use real HTTP requests against a running
+  application and its actual configured services. Do not present unit-test substitutes
+  as successful live verification. Keep isolated regression tests distinct from live checks.
+- Use explicitly isolated databases for destructive account and persistence scenarios.
+  Live checks against an existing application must not create accounts or write records
+  implicitly. Do not spend provider credits or trigger inference without explicit scope.
 - Run checks appropriate to the change. For backend changes, use the relevant suite
   and the following project checks:
 
@@ -134,6 +138,7 @@ establish acceptable patterns. Apply the same rules when reviewing or refactorin
 docker compose exec -T web python manage.py check
 docker compose exec -T web python manage.py makemigrations --check --dry-run
 docker compose exec -T web python manage.py test backend.core.tests --noinput
+docker compose exec -T web python -m scripts.check_live
 uv run ruff check .
 uv run ruff format --check .
 uv run python scripts/check_quality.py

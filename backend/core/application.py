@@ -28,7 +28,7 @@ def provider_gateway() -> ProviderGateway:
     keys = KeyPool(settings.SCRAPECREATORS_API_KEYS)
     calculator = QuotaCalculator(
         spend_limit=settings.CREDIT_SPEND_LIMIT,
-        demo_reserve=settings.DEMO_CREDIT_RESERVE,
+        credit_reserve=settings.CREDIT_RESERVE,
         manual_initial_credits=settings.PROVIDER_INITIAL_CREDITS,
     )
     return ProviderGateway(

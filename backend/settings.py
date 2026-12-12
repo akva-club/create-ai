@@ -8,23 +8,37 @@ from urllib.parse import urlsplit
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
+from backend.core.sessions.configuration import SocialAuthConfiguration
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY is required; run ./setup.sh first.")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
+SOCIAL_AUTH = SocialAuthConfiguration.from_environment(os.environ)
+ALLOWED_HOSTS.extend(
+    urlsplit(value).hostname for value in (SOCIAL_AUTH.backend_origin, SOCIAL_AUTH.frontend_origin)
+)
 CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:8000",
     "http://localhost:8000",
     "http://127.0.0.1:5173",
     "http://localhost:5173",
+    SOCIAL_AUTH.backend_origin,
+    SOCIAL_AUTH.frontend_origin,
 ]
 
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.google",
+    "allauth.socialaccount.providers.apple",
+    "allauth.headless",
     "backend.core.apps.CoreConfig",
 ]
 MIDDLEWARE = [
@@ -34,6 +48,7 @@ MIDDLEWARE = [
     "backend.core.uploads.middleware.UploadRequestMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 ROOT_URLCONF = "backend.urls"
@@ -62,6 +77,13 @@ CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = os.environ.get("DJANGO_COOKIE_SECURE", "0") == "1"
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+SECURE_PROXY_SSL_HEADER = (
+    ("HTTP_X_FORWARDED_PROTO", "https")
+    if os.environ.get("DJANGO_TRUST_PROXY", "0") == "1"
+    else None
+)
+if SOCIAL_AUTH.backend_origin.startswith("https://") and not SESSION_COOKIE_SECURE:
+    raise ImproperlyConfigured("HTTPS authentication requires DJANGO_COOKIE_SECURE=1.")
 CSRF_FAILURE_VIEW = "backend.core.api.http.csrf_failure"
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
@@ -72,9 +94,30 @@ TIME_ZONE = "UTC"
 USE_I18N = False
 USE_TZ = True
 
+AUTHENTICATION_BACKENDS = ["backend.core.sessions.backends.SocialSessionBackend"]
+SOCIALACCOUNT_ONLY = True
+HEADLESS_ONLY = True
+HEADLESS_CLIENTS = ["browser"]
+HEADLESS_FRONTEND_URLS = {
+    "socialaccount_login_error": f"{SOCIAL_AUTH.frontend_origin}/auth/callback",
+}
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_EMAIL_VERIFICATION = "none"
+ACCOUNT_EMAIL_NOTIFICATIONS = False
+ACCOUNT_DEFAULT_HTTP_PROTOCOL = urlsplit(SOCIAL_AUTH.backend_origin).scheme
+SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
+SOCIALACCOUNT_STORE_TOKENS = False
+SOCIALACCOUNT_REQUESTS_TIMEOUT = 10
+SOCIALACCOUNT_ADAPTER = "backend.core.sessions.adapter.SocialAccountAdapter"
+SOCIALACCOUNT_PROVIDERS = SOCIAL_AUTH.provider_settings()
+
 CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "300"))
 MEDIA_ROOT = BASE_DIR / "data/uploads"
-DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "")
+MEDIA_URL = "/media/"
+STATIC_URL = "/static/"
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
 
@@ -83,10 +126,10 @@ SCRAPECREATORS_API_KEYS = tuple(
 )
 try:
     CREDIT_SPEND_LIMIT = int(os.environ.get("CREDIT_SPEND_LIMIT", "80"))
-    DEMO_CREDIT_RESERVE = int(os.environ.get("DEMO_CREDIT_RESERVE", "20"))
+    CREDIT_RESERVE = int(os.environ.get("CREDIT_RESERVE", "20"))
     initial_credits = os.environ.get("PROVIDER_INITIAL_CREDITS", "").strip()
     PROVIDER_INITIAL_CREDITS = int(initial_credits) if initial_credits else None
 except ValueError:
     raise ImproperlyConfigured("Provider credit settings must be whole numbers.") from None
-if CREDIT_SPEND_LIMIT < 0 or DEMO_CREDIT_RESERVE < 0 or (PROVIDER_INITIAL_CREDITS or 0) < 0:
+if CREDIT_SPEND_LIMIT < 0 or CREDIT_RESERVE < 0 or (PROVIDER_INITIAL_CREDITS or 0) < 0:
     raise ImproperlyConfigured("Provider credit settings must not be negative.")

@@ -9,17 +9,20 @@ export interface Release {
   title: string
   url: string | null
   file: File | null
-  /** Object URL локального файлу для плеєра; живе лише в цій сесії. */
+
   audioUrl: string | null
-  /** З прев'ю саме цього URL: обкладинка, назва джерела й підказка артиста (не підтверджений артист). */
+
   cover: string | null
   source: string | null
   artistHint: string | null
+  artist?: string
+  projectId?: string | null
+  uploadId?: string | null
 }
 
 const MAX = 20 * 1024 * 1024
 
-// Клієнтська перевірка лише для швидкої підказки; фактичний формат/тривалість перевіряє backend при upload.
+
 function fromFile(f: File): Release | string {
   if (!/\.(wav|mp3)$/i.test(f.name)) return 'A WAV or MP3 file is required.'
   if (f.size > MAX) return 'The file is larger than 20 MiB.'
@@ -38,7 +41,7 @@ function fromUrl(text: string): Release | string {
   return { title: last.replace(/\.[^.]+$/, '') || u.hostname, url: text, file: null, audioUrl: null, cover: null, source: null, artistHint: null }
 }
 
-/** Результат читання метаданих, прив'язаний до URL: відповідь для іншого URL просто не збігається. */
+
 interface Fetched {
   url: string
   status: 'ready' | 'empty' | 'error'
@@ -47,7 +50,7 @@ interface Fetched {
 }
 
 async function fetchMeta(link: MusicLink, url: string, signal: AbortSignal): Promise<Fetched> {
-  // Повільне джерело (TikTok відповідає секундами) не тримає прев'ю в «Reading…» вічно.
+
   const r = await fetch(link.meta!.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) })
   if (!r.ok) return { url, status: 'error', meta: null, note: `${link.name} answered HTTP ${r.status}: the link may be private, removed or region-locked.` }
   const meta = readMeta(link.meta!.via, await r.json())
@@ -55,7 +58,7 @@ async function fetchMeta(link: MusicLink, url: string, signal: AbortSignal): Pro
   return { url, status: 'ready', meta, note: `Metadata from ${link.name}.` }
 }
 
-/** Пояснення для джерел, де браузер бачить лише сам URL. */
+
 function urlOnlyNote(link: MusicLink): string {
   if (link.source === 'unknown') return 'Not a recognised music source. The link will be stored as is.'
   if (link.source === 'file') return 'Direct audio file. Tags are not read in the browser; the title comes from the file name.'
@@ -63,7 +66,7 @@ function urlOnlyNote(link: MusicLink): string {
   return `${link.name} does not share metadata with the browser. Showing what the link itself proves.`
 }
 
-/** Прев'ю музики під полем посилання: джерело — одразу з URL, метадані — після паузи у введенні. */
+
 function LinkPreview({ link, url, fetched }: { link: MusicLink; url: string; fetched: Fetched | null }) {
   const [listen, setListen] = useState<string | null>(null)
   const [badCover, setBadCover] = useState<string | null>(null)
@@ -113,26 +116,27 @@ function LinkPreview({ link, url, fetched }: { link: MusicLink; url: string; fet
   )
 }
 
-/** Центральний блок дошки: спершу — лише поле треку; після — шапка релізу й бриф. */
+
 export function AskBox({ release, onCreate, onBriefDone }: { release: Release | null; onCreate(r: Release): void; onBriefDone(): void }) {
   const [text, setText] = useState(() => load().text)
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
-  /** Object URL файлу, прикріпленого знову після перезавантаження (File у localStorage не зберігається). */
+
   const [reattached, setReattached] = useState<string | null>(null)
+  const [reattachedFile, setReattachedFile] = useState<File | null>(null)
   useEffect(() => save({ text }), [text])
   const [badCover, setBadCover] = useState<string | null>(null)
   const intake = useRef<HTMLFormElement>(null)
   const box = useRef<HTMLElement>(null)
-  /** Екранні прямокутники стартового екрана в момент відправки (s — масштаб камери): з них морфиться блок релізу. */
+
   const from = useRef<{ s: number; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
-  /** Статична копія стартового екрана поза React: те, що не переїжджає в блок (скрепка, текст посилання, бейджі), гасне. */
+
   const ghost = useRef<HTMLElement | null>(null)
   const [fetched, setFetched] = useState<Fetched | null>(null)
   const url = text.trim()
   const link = release ? null : parseMusicLink(url)
 
-  // Метадані — через 400 мс після останньої зміни; abort скасовує запит для попереднього URL.
+
   useEffect(() => {
     if (!link?.meta) return
     const ctrl = new AbortController()
@@ -145,7 +149,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       clearTimeout(t)
       ctrl.abort()
     }
-    // link виводиться з url, тож url — повний ключ ефекту.
+
   }, [url, release])
   const current = fetched?.url === url ? fetched : null
 
@@ -179,10 +183,10 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     onCreate(r)
   }
 
-  // Морф стартового екрана в блок релізу (FLIP): картка прев'ю розростається у фон блоку, її обкладинка й назва
-  // їдуть у шапку, поле посилання — вниз у поле чату; розмова проявляється після посадки. Лише transform/opacity
-  // (+ border-radius фону, щоб кут не спотворювався неоднорідним scale). Обидва заміри — при одній камері:
-  // layout-ефект дитини йде раніше за ефект Board, що переставляє камеру.
+
+
+
+
   useLayoutEffect(() => {
     const el = box.current
     const f = from.current
@@ -197,7 +201,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const q = (sel: string) => el.querySelector<HTMLElement>(sel)
     const ui: KeyframeAnimationOptions = { duration: D, easing: EASE_UI }
     const shift = (E: DOMRect, S: DOMRect) => `translate(${(S.left - E.left) / f.s}px,${(S.top - E.top) / f.s}px)`
-    /** Елемент стартує з прямокутника S: рівномірний scale k (текст не спотворюється) або окремі sx/sy. */
+
     const flip = (node: HTMLElement | null, S: DOMRect | undefined, k: (E: DOMRect) => [number, number], fade = false) => {
       if (!node || !S) return []
       const E = node.getBoundingClientRect()
@@ -208,11 +212,11 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const byH = (S?: DOMRect) => (E: DOMRect): [number, number] => [S!.height / E.height, S!.height / E.height]
     const byW = (S?: DOMRect) => (E: DOMRect): [number, number] => [S!.width / E.width, S!.width / E.width]
 
-    // Фон: з картки прев'ю (без неї — з поля) до блоку; радіус компенсуємо в семплах, бо scale неоднорідний.
+
     const bg = q('.ask-bg')!
     const E = bg.getBoundingClientRect()
     const S = f.card ?? f.input!
-    const r0 = 10 // радіус і картки прев'ю, і поля
+    const r0 = 10
     const frames = Array.from({ length: 25 }, (_, n): Keyframe => {
       const p = ease3(n / 24)
       const [w, h] = [S.width + (E.width - S.width) * p, S.height + (E.height - S.height) * p]
@@ -223,7 +227,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const late = (node: Element | null, delay: number): Animation[] =>
       node ? [node.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 450, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })] : []
     const label = q('.ask-title .label')
-    // Назва з прев'ю ≠ назві релізу (напр. «Title unavailable» → хост): стара гасне в привиді, нова проявляється в польоті.
+
     const oldTitle = g?.querySelector<HTMLElement>('.link-card h2')
     const retitle = !!oldTitle && oldTitle.textContent !== q('.ask-title h1')?.textContent
     if (retitle) oldTitle.style.visibility = 'visible'
@@ -232,16 +236,16 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       bg.animate(frames, { duration: D, easing: 'linear' }),
       ...flip(q('.ask-head .cover'), f.cover, byW(f.cover)),
       ...flip(q('.ask-title h1'), f.title, byH(f.title), retitle),
-      // Рядок артиста з прев'ю → підпис джерела/артиста в шапці: зсув і поява; старий рядок гасне в привиді.
+
       ...(f.artist ? flip(label, f.artist, () => [1, 1], true) : late(label, D * 0.6)),
       ...flip(q('.brief .ask-row input'), f.input, (e) => [f.input!.width / e.width, f.input!.height / e.height]),
       ...flip(q('.brief .ask-row button'), f.send, () => [1, 1]),
-      // Після посадки підпису: інакше він ще їде через цей рядок і тексти накладаються.
+
       ...late(q('.ask-url') ?? q('.player'), D * 0.85),
       ...late(q('.chat-head'), D * 0.85),
       ...late(q('.chat-log'), D * 0.95),
     ]
-    // Без обкладинки/назви в прев'ю (файл) шапка просто проявляється.
+
     if (!f.cover) anims.push(...late(q('.ask-head .cover'), D * 0.5))
     if (!f.title) anims.push(...late(q('.ask-title h1'), D * 0.5))
     el.classList.add('morph')
@@ -263,7 +267,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const t = text.trim()
     if (!t) return
     const r = fromUrl(t)
-    // Метадані з прев'ю — лише якщо воно належить саме цьому URL.
+
     const meta = current?.meta
     if (typeof r !== 'string' && meta) Object.assign(r, { title: meta.title ?? r.title, cover: meta.cover, source: link?.name ?? null, artistHint: meta.artist })
     take(r)
@@ -273,6 +277,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     if (typeof r === 'string') return setError(r)
     setError('')
     setReattached(r.audioUrl)
+    setReattachedFile(f)
   }
 
   if (release) {
@@ -304,7 +309,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
             )}
           </div>
         </div>
-        <Brief onDone={onBriefDone} />
+        <Brief release={{ ...release, file: release.file ?? reattachedFile }} onDone={onBriefDone} />
       </section>
     )
   }
@@ -312,7 +317,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   return (
     <form className="ask intake" onSubmit={submit} ref={intake}>
       <h1 className="greet">Hi! What are we releasing?</h1>
-      {/* Як вікно чат-бота: поле зверху, під ним скрепка зліва й відправка справа — все в одній рамці. */}
+
       <div className="ask-row">
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste a track link or attach WAV/MP3" aria-label="Track link" aria-invalid={!!error} autoFocus />
         <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />

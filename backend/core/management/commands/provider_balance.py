@@ -34,7 +34,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"Remaining {status.credits_remaining}, committed {status.credits_committed}, "
                 f"available to spend {status.available_to_spend} "
-                f"(limit {status.spend_limit}, reserve {status.demo_reserve}, "
+                f"(limit {status.spend_limit}, reserve {status.credit_reserve}, "
                 f"unresolved calls {status.unresolved_calls})."
             )
         )

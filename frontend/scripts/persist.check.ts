@@ -1,4 +1,4 @@
-// Самоперевірка схеми збереженого етапу: `npm run check:persist` (Node ≥ 24 сам знімає типи).
+
 import assert from 'node:assert/strict'
 import { BRIEF_QUESTIONS, EMPTY_BRIEF } from '../src/lib/brief.ts'
 import { EMPTY, briefDone, parse, parseStore } from '../src/lib/persist.ts'
@@ -10,16 +10,17 @@ const ok = { text: '', release, brief }
 assert.deepEqual(parse(JSON.stringify(ok)), ok)
 assert.deepEqual(parse(JSON.stringify({ text: 'https://x', release: null, brief: null })), { text: 'https://x', release: null, brief: null })
 assert.equal(briefDone(parse(JSON.stringify(ok))), false)
-assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length } }))), true)
+assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length } }))), false)
+assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length, revisionId: 'saved-revision' } }))), true)
 
-// Битий JSON, порожньо, стара форма, неможливий стан — стартовий екран.
+
 for (const raw of [null, '', '{', '[]', '42', JSON.stringify({ release })]) assert.equal(parse(raw), EMPTY)
 const bad = [
   { ...ok, text: 1 },
   { ...ok, release: { ...release, url: 'javascript:alert(1)' } },
   { ...ok, release: { ...release, cover: 'data:image/png;base64,' } },
   { ...ok, release: { ...release, title: null } },
-  { ...ok, release: null }, // бриф без релізу
+  { ...ok, release: null },
   { ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length + 1 } },
   { ...ok, brief: { ...brief, step: 1.5 } },
   { ...ok, brief: { ...brief, msgs: [{ from: 'bot', text: 'x' }] } },
@@ -27,10 +28,10 @@ const bad = [
 ]
 for (const d of bad) assert.equal(parse(JSON.stringify(d)), EMPTY, JSON.stringify(d))
 
-// Історія: битий запис відкидається, cur на неіснуючий — перший; без історії — сесія зі старого ключа.
+
 const a = { id: 'a', at: 1, session: ok }
 assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, { id: 'b', at: 2, session: bad[0] }] }), null), { cur: 'a', chats: [a], sections: [] })
-// Секції й архів: биті секції відкидаються, битий прапорець — запис відкидається.
+
 const sec = { id: 's', name: 'EPs' }
 const a2 = { ...a, id: 'c', section: 's', archived: true }
 assert.deepEqual(parseStore(JSON.stringify({ cur: 'a', chats: [a, a2, { ...a, id: 'd', archived: 'yes' }], sections: [sec, { id: 1 }] }), null), {

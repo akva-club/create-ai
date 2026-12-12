@@ -47,7 +47,7 @@ class QuotaStatus:
     credits_committed: int
     credits_remaining: int | None
     spend_limit: int
-    demo_reserve: int
+    credit_reserve: int
     available_to_spend: int
     unresolved_calls: int
     remaining_by_key: Mapping[str, int | None] = field(default_factory=dict)
@@ -63,7 +63,7 @@ class QuotaStatus:
             "creditsCommitted": self.credits_committed,
             "creditsRemaining": self.credits_remaining,
             "spendLimit": self.spend_limit,
-            "demoReserve": self.demo_reserve,
+            "creditReserve": self.credit_reserve,
             "availableToSpend": self.available_to_spend,
             "unresolvedCalls": self.unresolved_calls,
         }
@@ -78,11 +78,11 @@ class QuotaCalculator:
     """
 
     def __init__(
-        self, *, spend_limit: int, demo_reserve: int, manual_initial_credits: int | None = None
+        self, *, spend_limit: int, credit_reserve: int, manual_initial_credits: int | None = None
     ) -> None:
         """Store the spending policy; manual initial credits apply to each key."""
         self.spend_limit = spend_limit
-        self.demo_reserve = demo_reserve
+        self.credit_reserve = credit_reserve
         self.manual_initial_credits = manual_initial_credits
 
     def initial_balance(self, rows: list[LedgerRow]) -> int | None:
@@ -120,13 +120,13 @@ class QuotaCalculator:
         remaining = sum(known) if known else None
         available = 0
         if remaining is not None:
-            available = max(0, min(self.spend_limit - committed, remaining - self.demo_reserve))
+            available = max(0, min(self.spend_limit - committed, remaining - self.credit_reserve))
         return QuotaStatus(
             credits_charged=sum(row.charged or 0 for row in paid),
             credits_committed=committed,
             credits_remaining=remaining,
             spend_limit=self.spend_limit,
-            demo_reserve=self.demo_reserve,
+            credit_reserve=self.credit_reserve,
             available_to_spend=available,
             unresolved_calls=sum(1 for row in paid if row.unresolved),
             remaining_by_key=remaining_by_key,

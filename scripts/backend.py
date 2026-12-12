@@ -36,7 +36,6 @@ def create_environment() -> None:
     contents = path.read_text()
     values = {
         "DJANGO_SECRET_KEY": secrets.token_urlsafe(64),
-        "DEMO_PASSWORD": secrets.token_urlsafe(24),
         "LOCAL_UID": str(os.getuid()),
         "LOCAL_GID": str(os.getgid()),
     }

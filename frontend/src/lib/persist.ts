@@ -1,14 +1,17 @@
-// Збережений етап користувача між перезавантаженнями: лише його власне введення, без вигаданих даних.
-// shortcut: localStorage браузера, поки немає backend Project/BriefRevision; тоді load/save/clear ходять в API.
+
+
 import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from './brief.ts'
 
-/** Реліз без File/object URL: їх не можна зберегти в localStorage, аудіофайл після перезавантаження прикріплюють знову. */
+
 export interface SavedRelease {
   title: string
   url: string | null
   cover: string | null
   source: string | null
   artistHint: string | null
+  artist?: string
+  projectId?: string | null
+  uploadId?: string | null
 }
 
 export interface Msg {
@@ -20,19 +23,20 @@ export interface SavedBrief {
   msgs: Msg[]
   form: BriefForm
   step: number
-  /** Недописана відповідь у полі чату. */
+  revisionId?: string | null
+
   text: string
 }
 
-/** Етап виводиться зі стану: немає релізу — старт, бриф не завершено — чат, інакше дошка; розділ — у #p= URL. */
+
 export interface Session {
-  /** Чернетка посилання на старті. */
+
   text: string
   release: SavedRelease | null
   brief: SavedBrief | null
 }
 
-const KEY = 'akva:session:v1'
+let account: string | null = null
 export const EMPTY: Session = { text: '', release: null, brief: null }
 
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -60,7 +64,7 @@ function valid(d: unknown): d is Session {
   )
 }
 
-/** Перевірка схеми на читанні: битий JSON, стара/чужа форма — порожня сесія (стартовий екран). */
+
 export function parse(raw: string | null): Session {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
@@ -70,17 +74,17 @@ export function parse(raw: string | null): Session {
   }
 }
 
-export const briefDone = (s: Session) => s.brief?.step === BRIEF_QUESTIONS.length
+export const briefDone = (s: Session): boolean => !!s.brief?.revisionId
 
-/** Історія релізів (бічна панель): кожен реліз — своя сесія; load/save працюють з поточним. */
+
 export interface Chat {
   id: string
-  /** Час створення, мс: порядок у списку. */
+
   at: number
   session: Session
-  /** Id секції бічної панелі; немає або секцію видалено — без секції. */
+
   section?: string
-  /** Прихований зі списку, лежить у «Archived». */
+
   archived?: boolean
 }
 export interface Section {
@@ -96,7 +100,7 @@ export interface Store {
 const HKEY = 'akva:history:v1'
 const fresh = (session: Session = EMPTY): Chat => ({ id: crypto.randomUUID(), at: Date.now(), session })
 
-/** Історія з localStorage; биті записи відкидаються. Немає історії — одна сесія зі старого ключа (v1). */
+
 export function parseStore(raw: string | null, legacy: string | null): Store {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
@@ -105,13 +109,13 @@ export function parseStore(raw: string | null, legacy: string | null): Store {
         (c): c is Chat =>
           obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session) && (c.section === undefined || str(c.section)) && (c.archived === undefined || typeof c.archived === 'boolean'),
       )
-      // Секцій не було до v1 з секціями — порожній список.
+
       const sections = Array.isArray(d.sections) ? d.sections.filter((x): x is Section => obj(x) && str(x.id) && str(x.name)) : []
       if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats, sections }
       if (chats.length) return { cur: chats[0].id, chats, sections }
     }
   } catch {
-    // битий JSON — як порожня історія
+
   }
   const c = fresh(parse(legacy))
   return { cur: c.id, chats: [c], sections: [] }
@@ -121,8 +125,20 @@ let store: Store | null = null
 const listeners = new Set<() => void>()
 let version = 0
 
+/** Reset in-memory drafts whenever the authenticated account changes. */
+export function scopeToUser(userId: string | null): void {
+  if (account === userId) return
+  account = userId
+  store = null
+}
+
+function historyKey(): string {
+  if (!account) throw new Error('Authenticate before accessing release drafts.')
+  return `${HKEY}:${encodeURIComponent(account)}`
+}
+
 function db(): Store {
-  return (store ??= parseStore(localStorage.getItem(HKEY), localStorage.getItem(KEY)))
+  return (store ??= parseStore(localStorage.getItem(historyKey()), null))
 }
 const current = () => db().chats.find((c) => c.id === db().cur)!
 
@@ -130,9 +146,9 @@ function write() {
   version++
   listeners.forEach((f) => f())
   try {
-    localStorage.setItem(HKEY, JSON.stringify(store))
+    localStorage.setItem(historyKey(), JSON.stringify(store))
   } catch {
-    // Квота/приватний режим: етап просто не переживе перезавантаження, сторінка працює далі.
+
   }
 }
 
@@ -146,7 +162,7 @@ export function save(patch: Partial<Session>) {
   write()
 }
 
-/** Новий реліз; поточний лишається в історії. Порожня чернетка (без релізу) не плодиться — вона й є новим релізом. */
+
 export function newChat() {
   if (!load().release) return
   const c = fresh()
@@ -162,7 +178,7 @@ export function openChat(id: string) {
 
 const chat = (id: string) => db().chats.find((c) => c.id === id)
 
-/** Видаляє реліз назавжди. Видалено поточний — відкривається найновіший неархівний, або нова чернетка. */
+
 export function deleteChat(id: string) {
   const d = db()
   d.chats = d.chats.filter((c) => c.id !== id)
@@ -184,7 +200,7 @@ export function setArchived(id: string, archived: boolean) {
   write()
 }
 
-/** section null — прибрати з секції. */
+
 export function moveToSection(id: string, section: string | null) {
   const c = chat(id)
   if (c) c.section = section ?? undefined
@@ -204,7 +220,7 @@ export function renameSection(id: string, name: string) {
   write()
 }
 
-/** Секція зникає, її релізи повертаються в загальний список. */
+
 export function deleteSection(id: string) {
   const d = db()
   d.sections = d.sections.filter((x) => x.id !== id)
@@ -214,11 +230,11 @@ export function deleteSection(id: string) {
 
 export const sections = () => db().sections
 
-/** Для useSyncExternalStore у бічній панелі. */
+
 export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
 export const getVersion = () => version
 
-/** Релізи для списку: новіші згори, лише ті, де трек уже додано. */
+
 export const chats = () =>
   db()
     .chats.filter((c) => c.session.release)

@@ -93,7 +93,7 @@ def build(
     pool = KeyPool(keys)
     client = ScrapeCreatorsClient(pool, clock=FakeClock())
     client.opener = handler
-    calculator = QuotaCalculator(spend_limit=80, demo_reserve=20)
+    calculator = QuotaCalculator(spend_limit=80, credit_reserve=20)
     return ProviderGateway(
         client, CreditLedger(pool, calculator, clock), ResponseParser(), cache_ttl=TTL, clock=clock
     )

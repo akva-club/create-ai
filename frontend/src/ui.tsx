@@ -4,7 +4,7 @@ import { STATUS_LABEL } from './lib/format'
 const TONE: Record<string, string> = {
   LIVE: 'ok', READY: 'ok', OLLAMA: 'ok',
   FAILED: 'err',
-  PARTIAL: 'warn', MIXED: 'warn', TEMPLATE_FALLBACK: 'warn', EMPTY: 'warn',
+  PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn',
   RUNNING: 'info', RENDERING: 'info',
 }
 
@@ -12,12 +12,6 @@ export function Badge({ status, tone, children }: { status?: string; tone?: stri
   const t = tone ?? (status ? TONE[status] : undefined) ?? 'muted'
   return <span className={`badge badge-${t}`}>{children ?? (status ? (STATUS_LABEL[status] ?? status) : null)}</span>
 }
-
-export const MockTag = () => (
-  <span className="badge badge-mock" title="Generated in mock mode, not from the real API">
-    Mock
-  </span>
-)
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (

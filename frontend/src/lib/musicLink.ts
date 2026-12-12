@@ -1,8 +1,8 @@
-// Розпізнавання музичного посилання лише за URL: без мережі, чиста функція.
-// Що джерело може віддати з браузера без ключів (перевірено 2026-12-12, CORS з localhost):
-//   Spotify, YouTube, SoundCloud, TikTok — oEmbed; Audiomack — oEmbed на creators.audiomack.com;
-//   Apple Music — iTunes Lookup API. Deezer, Bandcamp — CORS закритий; TIDAL oEmbed не віддає назви.
-// Плеєри без ключів: Spotify, YouTube, SoundCloud, Deezer, Apple Music, прямий аудіофайл.
+
+
+
+
+
 
 export type Source =
   | 'spotify'
@@ -20,15 +20,15 @@ export type Source =
 
 export interface MusicLink {
   source: Source
-  /** Назва джерела для бейджа. */
+
   name: string
   /** track, album, playlist, video, sound, artist, file, short link… */
   kind: string
-  /** Ідентифікатор, який доводить саме посилання; null, якщо його в URL немає (короткі посилання). */
+
   id: string | null
-  /** Публічний endpoint метаданих із CORS або null. */
+
   meta: { url: string; via: 'oembed' | 'itunes' } | null
-  /** Вбудований плеєр без ключів або null. */
+
   embed: { src: string; height: number } | null
 }
 
@@ -64,7 +64,7 @@ const safeDecode = (s: string) => {
 
 const oembed = (url: string): MusicLink['meta'] => ({ url, via: 'oembed' })
 
-/** null — не HTTP/HTTPS URL або довший за 2000 символів (ті самі межі, що й у fromUrl). */
+
 export function parseMusicLink(raw: string): MusicLink | null {
   const text = raw.trim()
   let u: URL
@@ -75,7 +75,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
   }
   if (!/^https?:$/.test(u.protocol) || text.length > 2000) return null
   const host = u.hostname.toLowerCase().replace(/^(www|m)\./, '')
-  // Сегменти лишаються URL-кодованими: їх безпечно підставляти в src плеєрів.
+
   const parts = u.pathname.split('/').filter(Boolean)
 
   if (host === 'open.spotify.com' || host === 'play.spotify.com') {
@@ -103,7 +103,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
             ? parts[1]
             : null
     if (v && /^[\w-]{11}$/.test(v)) {
-      // YouTube Music і youtu.be oEmbed приймає лише як звичайне watch-посилання.
+
       const canon = `https://www.youtube.com/watch?v=${v}`
       return link(source, parts[0] === 'shorts' ? 'short' : 'video', v, oembed(`https://www.youtube.com/oembed?format=json&url=${e(canon)}`), {
         src: `https://www.youtube-nocookie.com/embed/${v}`,
@@ -135,7 +135,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
 
   if (host.endsWith('.bandcamp.com')) {
     const artist = host.slice(0, -'.bandcamp.com'.length)
-    // Вбудований плеєр Bandcamp потребує числового id, якого в URL немає.
+
     if ((parts[0] === 'track' || parts[0] === 'album') && parts[1]) return link('bandcamp', parts[0], `${artist}/${parts[1]}`)
     return link('bandcamp', 'artist', artist)
   }
@@ -153,7 +153,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
   if (host === 'tidal.com' || host === 'listen.tidal.com') {
     const [kind, id] = parts[0] === 'browse' ? parts.slice(1) : parts
     if (id && ['track', 'album', 'playlist', 'video', 'artist'].includes(kind)) {
-      // Плеєр embed.tidal.com без підписки показує лише «Try TIDAL», тож не вбудовуємо.
+
       return link('tidal', kind, id)
     }
     return link('tidal', 'link', null)
@@ -164,7 +164,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
     const cc = hasCc ? parts[0].toLowerCase() : 'us'
     const p = hasCc ? parts.slice(1) : parts
     const i = u.searchParams.get('i')
-    // Старі посилання itunes.apple.com мають вигляд …/id123456.
+
     const last = (p[p.length - 1] ?? '').replace(/^id(?=\d)/, '')
     const kind = i || p[0] === 'song' ? 'track' : ['album', 'playlist', 'artist'].includes(p[0]) ? p[0] : 'link'
     const embed = kind === 'artist' || kind === 'link' ? null : { src: `https://embed.music.apple.com/${cc}/${p.join('/')}${i ? `?i=${e(i)}` : ''}`, height: kind === 'track' ? 175 : 450 }
@@ -178,7 +178,7 @@ export function parseMusicLink(raw: string): MusicLink | null {
     const [artist, kind, slug] = parts
     if (artist && slug && ['song', 'album', 'playlist'].includes(kind)) {
       const canon = `https://audiomack.com/${artist}/${kind}/${slug}`
-      // Плеєр audiomack.com/embed у перевірці лишався порожнім — не вбудовуємо.
+
       return link('audiomack', kind === 'song' ? 'track' : kind, `${artist}/${slug}`, oembed(`https://creators.audiomack.com/oembed?format=json&url=${e(canon)}`))
     }
     return link('audiomack', artist ? 'artist' : 'link', artist ?? null)
@@ -208,7 +208,7 @@ export interface Meta {
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
-/** Нормалізує відповідь oEmbed / iTunes Lookup; нічого не домислює. */
+
 export function readMeta(via: 'oembed' | 'itunes', json: unknown): Meta | null {
   if (!json || typeof json !== 'object') return null
   if (via === 'itunes') {
@@ -224,7 +224,7 @@ export function readMeta(via: 'oembed' | 'itunes', json: unknown): Meta | null {
   const o = json as Record<string, unknown>
   const artist = str(o.author_name)
   let title = str(o.title)
-  // SoundCloud віддає «Назва by Автор».
+
   if (title && artist && title.endsWith(` by ${artist}`)) title = title.slice(0, -` by ${artist}`.length)
   const cover = str(o.thumbnail_url)
   if (!title && !artist && !cover) return null

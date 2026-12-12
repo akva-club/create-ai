@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "check:links": "node scripts/musicLink.check.ts",
     "check:brief": "node scripts/brief.check.ts",
-    "check:persist": "node scripts/persist.check.ts"
+    "check:persist": "node scripts/persist.check.ts",
+    "check:session": "node scripts/session.check.ts"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

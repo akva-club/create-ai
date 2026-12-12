@@ -3,15 +3,14 @@ import tempfile
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.http import HttpResponse
 from django.test import Client, TestCase, override_settings
 
+from backend.core.common.types import JsonObject
 from backend.core.projects.models import Project
 from backend.core.tests.helpers import csrf_headers, wav_bytes
 from backend.core.tests.test_shared import brief_data
 
 
-@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class RootIntegrationTests(TestCase):
     def setUp(self) -> None:
         """Create isolated fixtures for this test case."""
@@ -20,22 +19,12 @@ class RootIntegrationTests(TestCase):
         storage = override_settings(MEDIA_ROOT=self.directory.name)
         storage.enable()
         self.addCleanup(storage.disable)
-        get_user_model().objects.create_user("demo", password="demo-pass")
+        self.user = get_user_model().objects.create_user("account")
         self.client = Client(enforce_csrf_checks=True, HTTP_HOST="127.0.0.1")
         response = self.client.get("/api/session/")
         self.assertEqual(response.status_code, 200, "Root URLConf must include session routes")
 
-    def login(self) -> HttpResponse:
-        """Login."""
-        response = self.client.post(
-            "/api/session/",
-            data='{"password":"demo-pass"}',
-            content_type="application/json",
-            **csrf_headers(self.client),
-        )
-        self.assertEqual(response.status_code, 200)
-
-    def graphql(self, query: str, variables: object = None) -> HttpResponse:
+    def graphql(self, query: str, variables: JsonObject | None = None) -> JsonObject:
         """Graphql."""
         response = self.client.post(
             "/api/graphql/",
@@ -55,9 +44,9 @@ class RootIntegrationTests(TestCase):
         )
         self.assertEqual(response.status_code, 401, "Upload auth must run before CSRF body parsing")
 
-    def test_login_upload_project_brief_reload_and_logout(self) -> None:
-        """Verify login upload project brief reload and logout."""
-        self.login()
+    def test_authenticated_upload_project_brief_reload_and_logout(self) -> None:
+        """Verify domain persistence using an isolated authenticated session fixture."""
+        self.client.force_login(self.user)
         self.assertEqual(self.graphql("{ projects { id } }")["data"]["projects"], [])
         uploaded = self.client.post(
             "/api/uploads/",
@@ -96,5 +85,6 @@ class RootIntegrationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(b"".join(response.streaming_content), wav_bytes())
         response = self.client.delete("/api/session/", **csrf_headers(self.client))
-        self.assertEqual(response.json(), {"authenticated": False, "username": None})
+        self.assertFalse(response.json()["authenticated"])
+        self.assertIsNone(response.json()["user"])
         self.assertEqual(Project.objects.count(), 1)

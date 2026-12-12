@@ -54,8 +54,12 @@ unrelated processes.
 
 Keep `.env` private and preserve `DJANGO_SECRET_KEY` across restarts. A missing key
 is a configuration error. Setup fills missing secrets; it does not replace existing
-values. `DEMO_PASSWORD` is required for account creation and explicit password reset.
-Set `DJANGO_COOKIE_SECURE=1` only when serving HTTPS.
+values. Accounts are created only after verified Google or Apple authorization.
+Password login and local signup are disabled. Existing account ownership is preserved,
+and email matching never transfers ownership. Follow the [provider configuration
+guide](social-auth-setup.md) for private credentials, callback URLs, and real verification.
+Set `DJANGO_COOKIE_SECURE=1` when serving HTTPS. Enable `DJANGO_TRUST_PROXY=1` only
+behind an ingress that overwrites forwarded scheme headers.
 
 ## Interrupted operations
 

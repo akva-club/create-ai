@@ -1,22 +1,55 @@
-# AKVA CLUB — frontend
+# AKVA CLUB frontend
 
-React 19 + TypeScript + Vite, Node ≥ 24. Окремий package/lockfile; backend не потрібен для головного екрана.
+React, TypeScript, and Vite. Node 24 or newer is required.
 
 ```sh
 npm --prefix frontend ci
-npm --prefix frontend run dev     # http://127.0.0.1:5173, proxy /api → 127.0.0.1:8000
-npm --prefix frontend run build   # tsc --noEmit && vite build → frontend/dist
+npm --prefix frontend run dev
+npm --prefix frontend run build
 ```
 
-## Структура
+Vite serves `http://127.0.0.1:5173` and proxies `/api` to the actual Django service at
+`http://127.0.0.1:8000`. Start the Docker API first and configure Google or Apple
+using [the provider setup guide](../docs/social-auth-setup.md).
 
-| Шлях | Що |
+The account screen uses Google and Apple server-side OAuth for both signup and
+login. It submits a real form to the canonical `authOrigin` returned by the session
+API and reads the confirmed session after the callback. Unconfigured providers are
+explicitly unavailable. No password form, browser provider SDK, or token-login
+endpoint is used. Credentials and provider tokens are never stored in localStorage.
+The API client validates session responses, reads current CSRF cookies, and reports
+transport or domain failures. An expired session hides protected account content
+until the server confirms the current identity.
+
+The release board keeps account-scoped input drafts in the browser. The guided brief
+questionnaire is a deterministic form. Confirmed artist/title, audio upload, project
+creation, and brief saving use actual API requests. A revision is marked saved and
+board navigation is unlocked only after the backend acknowledges persistence.
+Uploaded audio identifiers and project identifiers are retained across retries.
+
+| Module | Responsibility |
 | --- | --- |
-| `src/api/types.ts` | типи за 05-api-contract (SDL + JSON); після CONTRACT_READY звірити з `contracts/types.ts` |
-| `src/api/client.ts`, `live.ts`, `errors.ts` | GraphQL-клієнт із CSRF, DomainError |
-| `src/store.tsx` | стан проєктів (ще не підключений) |
-| `src/board/` | головний екран: `Board.tsx` (доска, польот), `engine.ts` (камера/розкриття), `sections.tsx` (6 розділів), `AskBox.tsx` (поле треку) |
-| `src/features/*.tsx` | заготовки розділів Бриф/Креатори/План/Чернетка/Бюджет/Відео |
-| `src/ui.tsx`, `src/lib/format.ts` | примітиви й форматування |
+| `src/sessions/SessionGate.tsx` | Google/Apple redirects, server session, and logout |
+| `src/sessions/contracts.ts` | Session response validation and safe callback messages |
+| `src/api/client.ts` | Actual HTTP/GraphQL requests and cookie/CSRF handling |
+| `src/api/types.ts` | Re-exports of the published contracts |
+| `src/lib/brief.ts` | Guided field validation and minor-unit conversion |
+| `src/lib/persist.ts` | Account-scoped browser draft state |
+| `src/board/` | Release intake, source previews, and board navigation |
+| `src/features/Brief.tsx` | Guided input and server-acknowledged brief persistence |
 
-Старт: лише поле — посилання або WAV/MP3. Після нього навколо центру з’являються 6 карток; клік — політ камери в розділ, `Esc`/«Дошка»/«Назад» браузера — повернення. Анімації на WAAPI + `d3-interpolate` (HACKATHON_GUIDE §8–9).
+Use the root README's live HTTP check for runtime acceptance. Pure parser checks
+are separate regression checks and do not stand in for backend integration testing.
+
+Run the production build and focused regression checks:
+
+```sh
+npm --prefix frontend run build
+npm --prefix frontend run check:session
+npm --prefix frontend run check:links
+npm --prefix frontend run check:brief
+npm --prefix frontend run check:persist
+```
+
+Real Google and Apple authorization still requires configured credentials and user
+consent. Parser checks do not claim a successful external provider login.

@@ -1,0 +1,71 @@
+"""Cookie-aware HTTP transport for checks against an actual application server."""
+
+import json
+from dataclasses import dataclass
+from email.message import Message
+from http.cookiejar import CookieJar
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+from pydantic import JsonValue
+
+
+@dataclass(frozen=True)
+class HttpResult:
+    """The actual HTTP status, parsed JSON object, and response headers."""
+
+    status: int
+    body: dict[str, JsonValue]
+    headers: Message
+
+
+class HttpClient:
+    """Reuse a real HTTP connection handler and rotated session/CSRF cookies."""
+
+    MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+    def __init__(self, base_url: str, *, cookies: CookieJar | None = None) -> None:
+        """Configure the target server without opening a connection."""
+        self.base_url = base_url.rstrip("/")
+        self.cookies = cookies if cookies is not None else CookieJar()
+        self.opener = build_opener(HTTPCookieProcessor(self.cookies))
+
+    def request(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        payload: dict[str, JsonValue] | None = None,
+        csrf: bool = True,
+        headers: dict[str, str] | None = None,
+    ) -> HttpResult:
+        """Send a bounded HTTP request and preserve error statuses as actual responses."""
+        request_headers = dict(headers or {})
+        if payload is not None:
+            request_headers["Content-Type"] = "application/json"
+        if csrf and method not in {"GET", "HEAD"}:
+            tokens = [cookie.value for cookie in self.cookies if cookie.name == "csrftoken"]
+            if not tokens:
+                raise ValueError("Obtain a CSRF cookie before sending an authenticated write.")
+            request_headers["X-CSRFToken"] = tokens[0]
+        request = Request(
+            self.base_url + path,
+            data=json.dumps(payload).encode() if payload is not None else None,
+            method=method,
+            headers=request_headers,
+        )
+        try:
+            response = self.opener.open(request, timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            content = response.read(self.MAX_RESPONSE_BYTES + 1)
+            if len(content) > self.MAX_RESPONSE_BYTES:
+                raise ValueError(f"{path} exceeded the HTTP response limit.")
+            try:
+                body = json.loads(content)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"{path} returned HTTP {response.status} without JSON.") from error
+            if not isinstance(body, dict):
+                raise ValueError("The API returned a non-object JSON response.")
+            return HttpResult(response.status, body, response.headers)

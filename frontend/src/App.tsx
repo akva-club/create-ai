@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, FolderInput, FolderPlus, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2 } from 'lucide-react'
 import Board from './board/Board'
-import GoogleSignIn from './GoogleSignIn'
-import { MockTag } from './ui'
-import { useUser } from './lib/session'
+import { SessionGate } from './sessions/SessionGate'
 import {
   addSection,
   chats,
@@ -25,22 +23,21 @@ import {
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
 
-/** Бічна панель: новий реліз і історія релізів. Окремий компонент — оновлення списку не перемальовує дошку. */
+
 function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   useSyncExternalStore(subscribe, getVersion)
-  // Широке вікно: панель збоку, згорнута/розгорнута — запам'ятовуємо. Вузьке: шторка поверх дошки, спершу закрита.
+
   const [open, setOpen] = useState(() => matchMedia(WIDE).matches && localStorage.getItem(SIDE_KEY) !== 'closed')
   const all = chats()
   const list = all.filter((c) => !c.archived)
   const archived = all.filter((c) => c.archived)
   const secs = sections()
-  const user = useUser()
   const [menu, setMenu] = useState<MenuAt | null>(null)
-  // Поки релізів немає (і в архіві теж), панелі немає зовсім.
+
   const on = all.length > 0 && open
-  // Клас ставиться під час рендера: дошка (рендериться після панелі) вже в першому кадрі вписується з полем --side.
+
   document.documentElement.classList.toggle('side-on', on)
-  // Панель з'явилась/сховалась — дошка перераховує вписування (обробник resize у Board.tsx).
+
   useLayoutEffect(() => void dispatchEvent(new Event('resize')), [on])
   const toggle = (v: boolean) => {
     setOpen(v)
@@ -50,7 +47,7 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
     if (!matchMedia(WIDE).matches) setOpen(false)
     onGo(f)
   }
-  // ⋯ — меню під кнопкою; правий клік — під курсором.
+
   const openMenu = (e: MouseEvent, at: Omit<MenuAt, 'x' | 'y'>) => {
     e.preventDefault()
     const r = e.currentTarget.getBoundingClientRect()
@@ -114,7 +111,6 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
             <ul className="side-list">{archived.map(row)}</ul>
           </details>
         )}
-        {user && <Usage />}
       </aside>
       {menu && (
         <Menu at={menu} onClose={close}>
@@ -152,7 +148,7 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
                 danger
                 onClick={() => {
                   if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return
-                  // Видаляємо відкритий реліз — дошка перемонтовується на інший.
+
                   if (c.active) go(() => deleteChat(c.id))
                   else deleteChat(c.id)
                 }}
@@ -182,34 +178,6 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   )
 }
 
-// shortcut: мок-витрати ІІ; коли backend рахуватиме токени — брати звідти.
-const USAGE = [
-  { name: '5-hour', reset: 'Resets at 2:00 PM', pct: 38 },
-  { name: 'Weekly', reset: 'Resets Fri 2:00 AM', pct: 20 },
-]
-
-/** Витрати ІІ внизу бічної панелі. */
-function Usage() {
-  return (
-    <section className="side-usage" aria-label="AI usage">
-      <p className="side-h">
-        AI usage <MockTag />
-      </p>
-      {USAGE.map((u) => (
-        <div key={u.name} className="usage-row" title={u.reset}>
-          <div className="usage-top">
-            <span>{u.name}</span>
-            <b>{u.pct}%</b>
-          </div>
-          <div className="usage-bar" role="progressbar" aria-label={`${u.name}, ${u.reset}`} aria-valuenow={u.pct} aria-valuemin={0} aria-valuemax={100}>
-            <i style={{ width: `${u.pct}%` }} />
-          </div>
-        </div>
-      ))}
-    </section>
-  )
-}
-
 interface MenuAt {
   x: number
   y: number
@@ -217,12 +185,12 @@ interface MenuAt {
   section?: Section
 }
 
-/** Контекстне меню панелі: закривається кліком поза ним, Esc, прокруткою; фокус повертається туди, звідки відкрили. */
+
 function Menu({ at, onClose, children }: { at: MenuAt; onClose(): void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current!
-    // Не виходить за край вікна.
+
     el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - el.offsetWidth - 4))}px`
     el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - el.offsetHeight - 4))}px`
     const back = document.activeElement as HTMLElement | null
@@ -265,9 +233,8 @@ function Item({ onClick, danger, sub, children }: { onClick(): void; danger?: bo
   )
 }
 
-// shortcut: без login/store — спершу лише головний екран; сесію й StoreProvider підключимо з backend.
 export default function App() {
-  // Перемикання релізу: змінюємо поточну сесію й перемонтовуємо дошку з нуля (key).
+
   const [run, setRun] = useState(0)
   const go = (f: () => void) => {
     f()
@@ -277,9 +244,10 @@ export default function App() {
   }
   return (
     <>
-      <Sidebar onGo={go} />
-      <Board key={run} />
-      <GoogleSignIn />
+      <SessionGate>
+        <Sidebar onGo={go} />
+        <Board key={run} />
+      </SessionGate>
     </>
   )
 }

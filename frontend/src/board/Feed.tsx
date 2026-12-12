@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react'
 
-// Фонова «стрічка» UGC: скелети коротких вертикальних кліпів, треків і коментарів.
-// Лише розмітка; рух — CSS-анімація transform у .feed-track (поза .board, на компоновнику).
+
+
 
 const Note = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
@@ -112,7 +112,7 @@ const Sound = () => (
 const KINDS = [Clip, Track, Comments, Grid, Stats, Clip, Sound, Track]
 const COLS = 6
 
-// Дві однакові копії вмісту: анімація до translateY(-50%) замикається без шва.
+
 const column = (c: number) => {
   const items = Array.from({ length: 7 }, (_, n) => {
     const K = KINDS[(n * 3 + c * 5) % KINDS.length]

@@ -16,6 +16,7 @@ COPY --from=dependencies /app/.venv /app/.venv
 COPY --chown=app:app manage.py ./
 COPY --chown=app:app backend ./backend
 COPY --chown=app:app contracts ./contracts
+COPY --chown=app:app scripts ./scripts
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "backend.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120", "--access-logfile", "-", "--error-logfile", "-"]
+CMD ["gunicorn", "backend.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120", "--access-logfile", "-", "--access-logformat", "%(h)s %(t)s \"%(m)s %(U)s %(H)s\" %(s)s %(b)s", "--error-logfile", "-"]

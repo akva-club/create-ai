@@ -7,6 +7,7 @@ lockfile, and installed distributions include their license notices.
 | Dependency | Purpose | Upstream |
 | --- | --- | --- |
 | Django | HTTP, sessions, CSRF, ORM, migrations | https://github.com/django/django |
+| django-allauth | Google and Apple OAuth validation and identity persistence | https://github.com/pennersr/django-allauth |
 | Strawberry GraphQL | Typed GraphQL schema and transport | https://github.com/strawberry-graphql/strawberry |
 | Gunicorn | Container WSGI server | https://github.com/benoitc/gunicorn |
 | psycopg | PostgreSQL driver | https://github.com/psycopg/psycopg |

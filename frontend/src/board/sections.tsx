@@ -16,8 +16,8 @@ export interface Section {
   Body: ComponentType<{ project: Project }>
 }
 
-// Порядок = промені зірки навколо центру за годинниковою стрілкою від верхнього (engine.ts). Бриф — у центральному блоці, чернетка запрошення — у Creators.
-// shortcut: tiles/peek — статичні пусті стани; рахувати з Project, коли підключимо дані.
+
+
 export const SECTIONS: Section[] = [
   { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'], Body: Creators },
   { id: 'plan', title: 'Plan', desc: 'A 7-day plan and two scripts from the local model.', tiles: [['Plan', 'none'], ['Readiness', '2 missing'], ['Versions', '0']], peek: ['Plan not generated', 'missing: brief'], Body: Plan },
@@ -26,7 +26,7 @@ export const SECTIONS: Section[] = [
   { id: 'marketing', title: 'Marketing', desc: 'Release marketing: channels, timing and results.', tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'], Body: Marketing },
 ]
 
-/** Одна й та сама сторінка для картки (mini) і для відкритого розділу. */
+
 export function SectionPage({ sec, index, mini, landed, onBack }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void }) {
   return (
     <div className="sec">
@@ -64,7 +64,7 @@ export function SectionPage({ sec, index, mini, landed, onBack }: { sec: Section
           )}
         </div>
       </header>
-      <main className="page-main">{landed && <div className="page-content">{/* shortcut: розділи отримають Project зі store */}<p className="muted">The {sec.title} section comes next.</p></div>}</main>
+      <main className="page-main">{landed && <div className="page-content"><p className="muted">The {sec.title} section comes next.</p></div>}</main>
     </div>
   )
 }

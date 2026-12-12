@@ -1,6 +1,6 @@
 import type { BriefInput } from '../api/types'
 
-/** Поля форми брифу як введений текст; у BriefInput їх перетворює лише parseBrief. */
+
 export interface BriefForm {
   freeText: string
   genre: string
@@ -20,14 +20,14 @@ export const EMPTY_BRIEF: BriefForm = { freeText: '', genre: '', keywords: '', l
 const MAX_BUDGET_MINOR = 100_000_000
 const MAX_KEYWORDS = 20
 
-/** Список через кому/крапку з комою/рядок: trim, без порожніх і дублів. */
+
 export const splitList = (s: string) => [...new Set(s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))]
 
 const regions = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' })
-// shortcut: «відомий регіон» за ICU, а не точна таблиця ISO 3166-1 (EU/UN теж пройдуть); бекенд перевіряє остаточно.
+
 export const countryName = (code: string) => (/^[A-Z]{2}$/.test(code) && code !== 'ZZ' ? regions.of(code) : undefined)
 
-/** Десяткове число з ≤ 2 знаками після коми → ціле ×100 (EUR → центи, % → bps) без похибки float. */
+
 export function hundredths(s: string): number | null {
   const t = s.replace(/[\s ]/g, '').replace(',', '.')
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
@@ -41,7 +41,7 @@ function validDate(s: string) {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s)
 }
 
-/** Правила saveBrief з API-контракту. Критичні поля беруться лише з полів форми, не з вільного тексту. */
+
 export function parseBrief(f: BriefForm): { input: BriefInput | null; errors: BriefErrors } {
   const e: BriefErrors = {}
   const genre = f.genre.trim()
@@ -79,7 +79,7 @@ export function parseBrief(f: BriefForm): { input: BriefInput | null; errors: Br
   }
 }
 
-/** Питання інтерв'ю брифу — по одному на поле BriefInput, у порядку розмови. */
+
 export const BRIEF_QUESTIONS: [keyof BriefForm, string][] = [
   ['freeText', 'Tell me about the release: the mood, the story, who it is for.'],
   ['genre', 'What genre is it?'],
@@ -92,11 +92,8 @@ export const BRIEF_QUESTIONS: [keyof BriefForm, string][] = [
   ['startDate', 'When should the campaign start? YYYY-MM-DD.'],
 ]
 
-/**
- * shortcut: мок інтерв'юера — скрипт по BRIEF_QUESTIONS із перевіркою parseBrief. Замінити на ІІ бекенду,
- * коли з'явиться його API: він так само приймає відповідь і повертає форму, крок і репліку.
- */
-export function mockBriefTurn(f: BriefForm, step: number, answer: string): { form: BriefForm; step: number; reply: string } {
+/** Validate one guided form answer and select the next field; no inference is performed. */
+export function advanceBrief(f: BriefForm, step: number, answer: string): { form: BriefForm; step: number; reply: string } {
   const [k] = BRIEF_QUESTIONS[step]
   const value = k === 'region' && /^(skip|no|none|-)$/i.test(answer.trim()) ? '' : answer
   const form = { ...f, [k]: value }

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, mockBriefTurn, parseBrief, splitList, type BriefForm } from '../lib/brief'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from '../lib/brief'
 import { load, save, type Msg } from '../lib/persist'
-import { MockTag } from '../ui'
+import { getApiClient } from '../api/client'
+import type { BriefRevision } from '../api/types'
+import type { Release } from '../board/AskBox'
 
 const eur = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' })
 const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' })
 const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' })
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-/** Місяць-сітка (тиждень з понеділка) для питання про дату старту; клік по дню — відповідь YYYY-MM-DD. */
+
 function Calendar({ onPick }: { onPick(date: string): void }) {
   const today = new Date()
   const [m, setM] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
@@ -53,7 +55,7 @@ function Calendar({ onPick }: { onPick(date: string): void }) {
   )
 }
 
-/** Варіанти-чипи: один вибір одразу відповідає; кілька (multi) — збираються в поле відповіді «a, b», відправка кнопкою поля. */
+
 function Chips({ options, multi, onPick }: { options: [string, string][]; multi?: { text: string; setText(t: string): void }; onPick(a: string): void }) {
   const on = multi ? splitList(multi.text) : []
   const has = (v: string) => on.some((x) => x.toLowerCase() === v.toLowerCase())
@@ -69,7 +71,7 @@ function Chips({ options, multi, onPick }: { options: [string, string][]; multi?
   )
 }
 
-/** Повзунок по фіксованих кроках (значення — ціле число для відповіді). */
+
 function Slider({ label, stops, start, format, onPick }: { label: string; stops: number[]; start: number; format(v: number): string; onPick(a: string): void }) {
   const [i, setI] = useState(stops.indexOf(start))
   return (
@@ -90,7 +92,6 @@ function Slider({ label, stops, start, format, onPick }: { label: string; stops:
 const langName = new Intl.DisplayNames(['en'], { type: 'language' })
 const named = (codes: string[], name: (c: string) => string | undefined): [string, string][] => codes.map((c) => [c, name(c) ?? c])
 
-// Популярні варіанти — підказки для швидкої відповіді; власний варіант завжди можна написати в полі.
 const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field: { text: string; setText(t: string): void }) => ReactNode>> = {
   genre: (p) => <Chips options={['Pop', 'Hip-hop', 'Rap', 'Drill', 'R&B', 'Indie', 'Rock', 'Electronic', 'House', 'Techno', 'Phonk', 'Folk'].map((g) => [g, g])} onPick={p} />,
   languages: (p, f) => <Chips multi={f} options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} onPick={p} />,
@@ -105,8 +106,16 @@ const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field
   startDate: (p) => <Calendar onPick={p} />,
 }
 
-/** Бриф релізу в центральному блоці: чат, де асистент питає поля BriefInput. Стан переживає перезавантаження (persist). */
-export default function Brief({ onDone }: { onDone(): void }) {
+
+export default function Brief({ release, onDone }: { release: Release; onDone(): void }) {
+  const [api] = useState(getApiClient)
+  const [title, setTitle] = useState(release.title)
+  const [artist, setArtist] = useState(release.artist ?? release.artistHint ?? '')
+  const [projectId, setProjectId] = useState(release.projectId ?? null)
+  const [uploadId, setUploadId] = useState(release.uploadId ?? null)
+  const [revision, setRevision] = useState<BriefRevision | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [saved] = useState(() => load().brief)
   const [msgs, setMsgs] = useState<Msg[]>(saved?.msgs ?? [{ from: 'ai', text: BRIEF_QUESTIONS[0][1] }])
   const [form, setForm] = useState(saved?.form ?? EMPTY_BRIEF)
@@ -114,12 +123,77 @@ export default function Brief({ onDone }: { onDone(): void }) {
   const [text, setText] = useState(saved?.text ?? '')
   const log = useRef<HTMLOListElement>(null)
   const input = step === BRIEF_QUESTIONS.length ? parseBrief(form).input : null
-  const picker = input ? undefined : PICKERS[BRIEF_QUESTIONS[step][0]]
+  const question = BRIEF_QUESTIONS[step]
+  const picker = input || !question ? undefined : PICKERS[question[0]]
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight })
   }, [msgs])
-  useEffect(() => save({ brief: { msgs, form, step, text } }), [msgs, form, step, text])
+  useEffect(() => save({ brief: { msgs, form, step, text, revisionId: revision?.id ?? null } }), [msgs, form, step, text, revision])
+  useEffect(() => {
+    if (!release.projectId) return
+    let active = true
+    api.project(release.projectId).then((project) => {
+      if (!active) return
+      setTitle(project.title)
+      setArtist(project.artist)
+      if (project.brief && saved?.revisionId) {
+        setRevision(project.brief)
+        const brief = project.brief
+        setForm({ freeText: brief.freeText, genre: brief.genre, keywords: brief.keywords.join(', '),
+          languages: brief.languages.join(', '), countries: brief.targetCountries.join(', '),
+          region: brief.targetRegion, budget: (brief.budgetMinor / 100).toFixed(2),
+          reserve: (brief.reserveBps / 100).toFixed(2), startDate: brief.startDate })
+        setStep(BRIEF_QUESTIONS.length)
+      }
+    }).catch((failure: unknown) => {
+      if (active) setSaveError(failure instanceof Error ? failure.message : 'Project request failed.')
+    })
+    return () => { active = false }
+  }, [api, release.projectId, saved])
+
+  /** Persist source, project, and brief through real endpoints, retaining IDs across retries. */
+  async function persistBrief(): Promise<void> {
+    if (!input || !title.trim() || !artist.trim() || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      let id = projectId
+      let audioId = uploadId
+      if (!id) {
+        if (!release.url && !audioId) {
+          if (!release.file) throw new Error('Attach the original audio file before saving.')
+          audioId = (await api.uploadAudio(release.file)).uploadId
+          setUploadId(audioId)
+          save({ release: { ...load().release!, uploadId: audioId } })
+        }
+        const project = await api.createProject({
+          title: title.trim(), artist: artist.trim(), tags: [],
+          sourceUrl: release.url, uploadId: release.url ? null : audioId,
+        })
+        id = project.id
+        setProjectId(id)
+        save({ release: { ...load().release!, title: project.title, artist: project.artist,
+          projectId: id, uploadId: project.uploadId } })
+      }
+      const saved = await api.saveBrief(id, input)
+      setRevision(saved)
+      save({ brief: { msgs, form, step, text, revisionId: saved.id } })
+      onDone()
+    } catch (failure: unknown) {
+      setSaveError(failure instanceof Error ? failure.message : 'The brief could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** Reopen the guided fields without altering any saved server revision. */
+  function editBrief(): void {
+    setRevision(null)
+    setSaveError('')
+    setStep(0)
+    setText(form.freeText)
+  }
 
   const send = (e: FormEvent) => {
     e.preventDefault()
@@ -127,20 +201,18 @@ export default function Brief({ onDone }: { onDone(): void }) {
   }
   const answer = (a: string) => {
     if (!a || input) return
-    // Тут буде запит до ІІ бекенду; до того — мок-скрипт.
-    const r = mockBriefTurn(form, step, a)
+
+    const r = advanceBrief(form, step, a)
     setMsgs([...msgs, { from: 'me', text: a }, { from: 'ai', text: r.reply }])
     setForm(r.form)
     setStep(r.step)
     setText('')
-    if (r.step === BRIEF_QUESTIONS.length) onDone()
   }
 
   return (
-    <section className="brief" aria-label="Brief chat">
+    <section className="brief" aria-label="Campaign brief">
       <div className="chat-head">
-        <span className="label">Brief assistant</span>
-        <MockTag />
+        <span className="label">Campaign brief questionnaire</span>
       </div>
       <ol className="chat-log" ref={log} aria-live="polite">
         {msgs.map((m, i) => (
@@ -173,7 +245,13 @@ export default function Brief({ onDone }: { onDone(): void }) {
               <dt>Start</dt>
               <dd>{input.startDate}</dd>
             </dl>
-            <p className="label">Not saved · saving is not connected yet</p>
+            {revision ? <p className="label" role="status">Saved · revision {revision.version}</p> : <>
+              <label>Track title<input maxLength={200} required value={title} onChange={(event) => setTitle(event.target.value)} disabled={!!projectId || saving} /></label>
+              <label>Artist<input maxLength={200} required value={artist} onChange={(event) => setArtist(event.target.value)} disabled={!!projectId || saving} /></label>
+              <button type="button" className="btn-primary" disabled={saving || !title.trim() || !artist.trim()} onClick={persistBrief}>{saving ? 'Saving…' : 'Save brief'}</button>
+            </>}
+            <button type="button" className="btn-ghost" disabled={saving} onClick={editBrief}>Edit brief</button>
+            {saveError && <p className="err" role="alert">{saveError}</p>}
           </li>
         )}
       </ol>
@@ -181,7 +259,7 @@ export default function Brief({ onDone }: { onDone(): void }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={input ? 'The brief is complete' : picker ? 'Pick above or type your own…' : 'Answer the assistant…'}
+          placeholder={input ? 'The brief is complete' : picker ? 'Pick above or type your own…' : 'Enter your answer…'}
           aria-label="Answer"
           disabled={!!input}
           autoFocus

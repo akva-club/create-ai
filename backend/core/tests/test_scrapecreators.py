@@ -571,7 +571,9 @@ def row(
 class QuotaCalculatorTests(SimpleTestCase):
     def status(self, rows: list[LedgerRow], manual: int | None = None) -> QuotaStatus:
         """Compute quota with an 80-credit limit and a 20-credit reserve."""
-        calculator = QuotaCalculator(spend_limit=80, demo_reserve=20, manual_initial_credits=manual)
+        calculator = QuotaCalculator(
+            spend_limit=80, credit_reserve=20, manual_initial_credits=manual
+        )
         return calculator.status(rows)
 
     def test_unknown_balance_blocks_spending(self) -> None:
@@ -603,7 +605,7 @@ class QuotaCalculatorTests(SimpleTestCase):
                 "creditsCommitted": 28,
                 "creditsRemaining": 72,
                 "spendLimit": 80,
-                "demoReserve": 20,
+                "creditReserve": 20,
                 "availableToSpend": 52,
                 "unresolvedCalls": 2,
             },
@@ -648,7 +650,7 @@ class QuotaCalculatorTests(SimpleTestCase):
 
     def test_manual_credits_apply_per_configured_key(self) -> None:
         """Apply confirmed initial credits to each configured key."""
-        calculator = QuotaCalculator(spend_limit=500, demo_reserve=20, manual_initial_credits=100)
+        calculator = QuotaCalculator(spend_limit=500, credit_reserve=20, manual_initial_credits=100)
         status = calculator.status([row(SEARCH, 1, 1, 99, "SUCCESS", "a")], key_ids=["a", "b"])
         self.assertEqual(dict(status.remaining_by_key), {"a": 99, "b": 100})
         self.assertEqual(status.available_to_spend, 179)

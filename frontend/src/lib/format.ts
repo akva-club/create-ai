@@ -1,4 +1,4 @@
-// Форматування без втрати точності: лічильники — decimal strings через BigInt, гроші — центи.
+
 
 const UNITS: [bigint, string][] = [
   [1_000_000_000n, 'B'],
@@ -48,12 +48,11 @@ export const STATUS_LABEL: Record<string, string> = {
   FAILED: 'Failed',
   SAVED_DATA: 'Saved data',
   OLLAMA: 'Ollama',
-  TEMPLATE_FALLBACK: 'Template',
   RENDERING: 'Rendering',
   READY: 'Ready',
 }
 
-/** Детермінований відтінок із рядка — для обкладинок та аватарів. */
+
 export function hue(s: string): number {
   let h = 0
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360
