@@ -1,6 +1,9 @@
 import type { ComponentType } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { Project } from '../api/types'
+import { getProjectApi } from '../api/client'
+import type { ProjectState } from '../projects/useProject'
+import { MockTag } from '../ui'
 import Creators from '../features/Creators'
 import Plan from '../features/Plan'
 import Budget from '../features/Budget'
@@ -13,7 +16,7 @@ export interface Section {
   desc: string
   tiles: [string, string][]
   peek: [string, string]
-  Body: ComponentType<{ project: Project }>
+  Body: ComponentType<{ project: Project; reload(): Promise<void> }>
 }
 
 
@@ -27,7 +30,7 @@ export const SECTIONS: Section[] = [
 ]
 
 
-export function SectionPage({ sec, index, mini, landed, onBack }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void }) {
+export function SectionPage({ sec, index, mini, landed, onBack, project }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState }) {
   return (
     <div className="sec">
       <header className="hero">
@@ -64,7 +67,26 @@ export function SectionPage({ sec, index, mini, landed, onBack }: { sec: Section
           )}
         </div>
       </header>
-      <main className="page-main">{landed && <div className="page-content"><p className="muted">The {sec.title} section comes next.</p></div>}</main>
+      <main className="page-main">
+        {landed && project && (
+          <div className="page-content">
+            {getProjectApi().mode === 'mock' && (
+              <p className="mock-note">
+                <MockTag /> Mock mode: data is generated in this browser, nothing is sent to TikTok or the backend.
+              </p>
+            )}
+            {project.project ? (
+              <sec.Body project={project.project} reload={project.reload} />
+            ) : project.error ? (
+              <p className="err" role="alert">
+                {project.error}
+              </p>
+            ) : (
+              <p className="muted">Loading the project…</p>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   )
 }

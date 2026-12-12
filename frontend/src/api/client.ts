@@ -1,9 +1,14 @@
 import { DomainError } from './errors'
 import { parseIntakeResponse } from '../lib/intake'
-import type { BriefInput, BriefRevision, CreateProjectInput, Health, Project, SessionState, UploadReceipt, IntakeMessage, IntakeResponse } from './types'
+import type {
+  AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
+  SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
+} from './types'
+import { mockApi } from './mock'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
 export { DomainError } from './errors'
+export { COST } from './costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
@@ -13,24 +18,81 @@ const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCh
     profile { providerId handle displayName bio profileUrl followerCount provenance { ${PROVENANCE} } }
     videos { ${VIDEO} } videoProvenance { ${PROVENANCE} } }
   references { ${VIDEO} }`
+const AUDIENCE = `creatorId countries { countryCode share } measurementWindow coverage completeness verification provenance { ${PROVENANCE} }`
+const CAMPAIGN = `id createdAt status model error result { briefRevisionId searchRunId strategy invitationBody invitationCreatorId evidenceIds assumptions generationMode generationError
+    planItems { dayOffset date creatorId task scriptId evidenceIds } videoScripts { id hook shots caption evidenceIds } }`
+const RESEARCH = 'id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data'
 const PROJECT = `id title artist sourceUrl uploadId filename duration tags createdAt
   brief { ${BRIEF} } briefs { ${BRIEF} }
   shortlist { creatorId handle rateMinor } searches { ${SEARCH} }
-  audiences { creatorId countries { countryCode share } measurementWindow coverage completeness verification provenance { ${PROVENANCE} } }
-  campaigns { id createdAt status model error result { briefRevisionId searchRunId strategy invitationBody invitationCreatorId evidenceIds assumptions generationMode generationError
-    planItems { dayOffset date creatorId task scriptId evidenceIds } videoScripts { id hook shots caption evidenceIds } } }
+  audiences { ${AUDIENCE} }
+  campaigns { ${CAMPAIGN} }
   drafts { id creatorId body createdAt }
   budget { currency budgetMinor reserveMinor knownCostsMinor remainingMinor unknownRates withinKnownBudget }
   videoTemplates { id createdAt briefRevisionId generationMode model error data }
   videoRenders { id templateId createdAt status config error filename uploadId audioDuration }
-  ideaResearchRuns { id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data }`
+  ideaResearchRuns { ${RESEARCH} }`
+
+
+export type Palette = VideoRenderConfig['palette']
+
+/** Saved search videos ranked by views for a template base. Not yet in the published backend contract. */
+export interface ReferenceOptions {
+  videos: VideoSnapshot[]
+  sampleSize: number
+  rankedSampleSize: number
+  rankingMetric: 'VIEWS'
+  scope: 'SAVED_SEARCH_SAMPLE'
+  searchRunId: string | null
+}
+
+/** Template base: a research idea, a saved search reference, or neither (own idea); never both. */
+export interface TemplateSource {
+  language: string
+  searchRunId: string | null
+  referenceVideoId: string | null
+  researchRunId: string | null
+  ideaId: string | null
+}
+
+/** Video template and render operations; the published backend contract does not offer them yet. */
+export interface VideoStudioApi {
+  videoReferenceOptions(projectId: string, searchRunId: string | null): Promise<ReferenceOptions>
+  createVideoTemplate(projectId: string, source: TemplateSource): Promise<VideoTemplate>
+  renderVideo(projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number, palette: Palette): Promise<VideoRender>
+}
+
+/** Project operations the release sections use; the live client and the in-browser mock both implement it. */
+export interface ProjectApi {
+  readonly mode: 'live' | 'mock'
+  /** Null while the backend does not offer video templates and renders. */
+  readonly video: VideoStudioApi | null
+  project(id: string): Promise<Project>
+  createProject(input: CreateProjectInput): Promise<Project>
+  saveBrief(projectId: string, input: BriefInput): Promise<BriefRevision>
+  uploadAudio(file: File): Promise<UploadReceipt>
+  searchCreators(projectId: string, query: string): Promise<SearchRun>
+  refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun>
+  verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot>
+  setShortlist(projectId: string, creatorIds: string[]): Promise<Project>
+  setCreatorRate(projectId: string, creatorId: string, rateMinor: number | null): Promise<Project>
+  generateCampaign(projectId: string, searchRunId: string): Promise<CampaignRun>
+  saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision>
+  /** With no queries the backend suggests them from the brief. */
+  ideaResearchPlan(projectId: string, queries: string[], days: number): Promise<IdeaResearchPlan>
+  runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun>
+  regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun>
+}
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
-export class ApiClient {
+export class ApiClient implements ProjectApi {
+  readonly mode = 'live'
+  readonly video = null
+
   constructor(private readonly baseUrl: string) {}
 
   /** Execute one bounded request without substituting a response after failure. */
@@ -58,8 +120,8 @@ export class ApiClient {
   }
 
   /** Execute a supported GraphQL operation and surface domain failures. */
-  private async graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const result = await this.request<{ data?: T; errors?: { message: string; extensions?: { code?: string } }[] }>('/graphql/', 'POST', { query, variables })
+  private async graphql<T>(query: string, variables: Record<string, unknown> = {}, timeoutMs: number = 15000): Promise<T> {
+    const result = await this.request<{ data?: T; errors?: { message: string; extensions?: { code?: string } }[] }>('/graphql/', 'POST', { query, variables }, timeoutMs)
     if (result.errors?.length) {
       if (result.errors[0].extensions?.code === 'AUTH_REQUIRED') window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       throw new DomainError(result.errors[0].extensions?.code ?? 'GRAPHQL_ERROR', result.errors[0].message)
@@ -115,6 +177,56 @@ export class ApiClient {
     form.set('file', file)
     return this.request('/uploads/', 'POST', form, 120000)
   }
+
+  /** Search creators for the latest brief; spends provider credits. */
+  async searchCreators(projectId: string, query: string): Promise<SearchRun> {
+    return (await this.graphql<{ searchCreators: SearchRun }>(`mutation($id:ID!,$q:String!){searchCreators(projectId:$id,query:$q){${SEARCH}}}`, { id: projectId, q: query }, 120000)).searchCreators
+  }
+
+  /** Refetch one candidate's profile and videos into a new run. */
+  async refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun> {
+    return (await this.graphql<{ refreshCreatorMetrics: SearchRun }>(`mutation($id:ID!,$run:ID!,$c:ID!){refreshCreatorMetrics(projectId:$id,searchRunId:$run,creatorId:$c){${SEARCH}}}`, { id: projectId, run: searchRunId, c: creatorId }, 120000)).refreshCreatorMetrics
+  }
+
+  /** Return the saved audience report, or fetch a new one when refresh is set. */
+  async verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot> {
+    return (await this.graphql<{ verifyAudience: AudienceSnapshot }>(`mutation($id:ID!,$c:ID!,$r:Boolean!){verifyAudience(projectId:$id,creatorId:$c,refresh:$r){${AUDIENCE}}}`, { id: projectId, c: creatorId, r: refresh }, 120000)).verifyAudience
+  }
+
+  /** Replace the shortlist with up to three creators from saved results. */
+  async setShortlist(projectId: string, creatorIds: string[]): Promise<Project> {
+    return (await this.graphql<{ setShortlist: Project }>(`mutation($id:ID!,$ids:[ID!]!){setShortlist(projectId:$id,creatorIds:$ids){${PROJECT}}}`, { id: projectId, ids: creatorIds })).setShortlist
+  }
+
+  /** Set or clear one shortlisted creator's rate in EUR cents. */
+  async setCreatorRate(projectId: string, creatorId: string, rateMinor: number | null): Promise<Project> {
+    return (await this.graphql<{ setCreatorRate: Project }>(`mutation($id:ID!,$c:ID!,$rate:Int){setCreatorRate(projectId:$id,creatorId:$c,rateMinor:$rate){${PROJECT}}}`, { id: projectId, c: creatorId, rate: rateMinor })).setCreatorRate
+  }
+
+  /** Generate a new campaign version from a search of the current brief. */
+  async generateCampaign(projectId: string, searchRunId: string): Promise<CampaignRun> {
+    return (await this.graphql<{ generateCampaign: CampaignRun }>(`mutation($id:ID!,$run:ID!){generateCampaign(projectId:$id,searchRunId:$run){${CAMPAIGN}}}`, { id: projectId, run: searchRunId }, 90000)).generateCampaign
+  }
+
+  /** Save a new invitation revision for one creator; nothing is sent. */
+  async saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision> {
+    return (await this.graphql<{ saveOutreachDraft: DraftRevision }>(`mutation($id:ID!,$c:ID!,$body:String!){saveOutreachDraft(projectId:$id,creatorId:$c,body:$body){id creatorId body createdAt}}`, { id: projectId, c: creatorId, body })).saveOutreachDraft
+  }
+
+  /** Estimate research cost; with no queries, suggest them from the brief. */
+  async ideaResearchPlan(projectId: string, queries: string[], days: number): Promise<IdeaResearchPlan> {
+    return (await this.graphql<{ ideaResearchPlan: IdeaResearchPlan }>(`query($id:ID!,$q:[String!]!,$d:Int!){ideaResearchPlan(projectId:$id,queries:$q,days:$d){queries maxQueries estimatedCredits maxVideos availableToSpend}}`, { id: projectId, q: queries, d: days })).ideaResearchPlan
+  }
+
+  /** Research ideas for the latest brief; spends one credit per query. */
+  async runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun> {
+    return (await this.graphql<{ runIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$q:[String!]!,$d:Int!){runIdeaResearch(projectId:$id,queries:$q,days:$d){${RESEARCH}}}`, { id: projectId, q: queries, d: days }, 120000)).runIdeaResearch
+  }
+
+  /** Regroup a saved run's videos into new ideas without provider calls. */
+  async regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun> {
+    return (await this.graphql<{ regroupIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$run:ID!){regroupIdeaResearch(projectId:$id,researchRunId:$run){${RESEARCH}}}`, { id: projectId, run: researchRunId }, 90000)).regroupIdeaResearch
+  }
 }
 
 let client: ApiClient | undefined
@@ -122,4 +234,9 @@ let client: ApiClient | undefined
 /** Construct the browser's API dependency once at its first application use. */
 export function getApiClient(): ApiClient {
   return client ??= new ApiClient('/api')
+}
+
+/** Project operations for the sections: the live client, or the in-browser mock with VITE_API=mock. */
+export function getProjectApi(): ProjectApi {
+  return import.meta.env.VITE_API === 'mock' ? mockApi : getApiClient()
 }

@@ -32,17 +32,36 @@ creation, and brief saving use actual API requests. A revision is marked saved a
 board navigation is unlocked only after the backend acknowledges persistence.
 Uploaded audio identifiers and project identifiers are retained across retries.
 
+After the brief, the release sections read the saved project and run explicit
+actions: Creators (search, metrics refresh, audience check, shortlist, invitation
+draft), Plan (campaign generation), Budget (creator rates against the brief budget)
+and Video (idea research and regrouping). Paid actions show their credit cost on
+the button. Video templates and renders are not in the published backend contract
+yet, so in live mode the Video section offers research only.
+
+`VITE_API=mock npm --prefix frontend run dev` runs the project operations
+(`ProjectApi` in `src/api/client.ts`) against an in-browser mock stored in
+localStorage under `akva:mock:v1`. It makes no provider or model calls, marks its
+results as mock, always reports `TEMPLATE_FALLBACK` generation, and saves every
+render as `FAILED` because it has no video encoder. Session and intake requests
+still go to the backend.
+
 | Module | Responsibility |
 | --- | --- |
 | `src/sessions/AccountSession.tsx` | Public board, account menu, and server session lifecycle |
 | `src/sessions/contracts.ts` | Session response validation and safe callback messages |
 | `src/api/client.ts` | Actual HTTP/GraphQL requests and cookie/CSRF handling |
 | `src/api/types.ts` | Re-exports of the published contracts |
+| `src/api/mock.ts` | In-browser `ProjectApi` for `VITE_API=mock` |
+| `src/projects/useProject.ts` | Loads the release's saved project for the sections |
 | `src/lib/brief.ts` | Guided field validation and minor-unit conversion |
 | `src/lib/persist.ts` | Account-scoped browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
 | `src/features/IntakeAnalysis.tsx` | Model replies and provider-observed source fields |
 | `src/features/Brief.tsx` | Guided input and server-acknowledged brief persistence |
+| `src/features/Creators.tsx`, `Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
+| `src/features/Plan.tsx`, `Budget.tsx` | Campaign plan and creator rates |
+| `src/features/Research.tsx`, `Video.tsx` | Idea research and the video template studio |
 
 Use the root README's live HTTP check for runtime acceptance. Pure parser checks
 are separate regression checks and do not stand in for backend integration testing.
@@ -55,6 +74,7 @@ npm --prefix frontend run check:session
 npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
 npm --prefix frontend run check:persist
+npm --prefix frontend run check:mock
 ```
 
 Real Google and Apple authorization still requires configured credentials and user

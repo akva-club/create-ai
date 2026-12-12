@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from '../lib/brief'
 import { load, save, type Msg } from '../lib/persist'
-import { getApiClient } from '../api/client'
+import { getProjectApi } from '../api/client'
 import type { BriefRevision } from '../api/types'
 import type { Release } from '../board/AskBox'
 
@@ -108,7 +108,7 @@ const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field
 
 
 export default function Brief({ release, onDone }: { release: Release; onDone(): void }) {
-  const [api] = useState(getApiClient)
+  const [api] = useState(getProjectApi)
   const [title, setTitle] = useState(release.title)
   const [artist, setArtist] = useState(release.artist ?? release.artistHint ?? '')
   const [projectId, setProjectId] = useState(release.projectId ?? null)

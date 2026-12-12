@@ -3,6 +3,7 @@ import { AskBox, type Release } from './AskBox'
 import { Feed } from './Feed'
 import { briefDone as savedDone, load, save } from '../lib/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
+import { useProject } from '../projects/useProject'
 import {
   CARD_H, CARD_W, EASE_UI, animateReveal, camTransform, cardEls, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
@@ -72,6 +73,7 @@ export default function Board() {
   const [ready, setReady] = useState(boot.ready)
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
+  const project = useProject(ready ? (release?.projectId ?? null) : null)
 
   const far = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
@@ -380,7 +382,7 @@ export default function Board() {
         <div className="vignette" />
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} index={open} landed={landed} onBack={back} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} index={open} landed={landed} onBack={back} project={project} />}
       </div>
     </div>
   )

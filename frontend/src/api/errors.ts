@@ -8,3 +8,6 @@ export class DomainError extends Error {
     this.code = code
   }
 }
+
+/** Readable message of any thrown value, for display next to the failed action. */
+export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e))

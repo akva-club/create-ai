@@ -50,6 +50,8 @@ export const STATUS_LABEL: Record<string, string> = {
   OLLAMA: 'Ollama',
   RENDERING: 'Rendering',
   READY: 'Ready',
+  API: 'Fresh data',
+  NOT_RUN: 'Not run',
 }
 
 

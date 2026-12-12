@@ -14,7 +14,8 @@
     "check:brief": "node scripts/brief.check.ts",
     "check:persist": "node scripts/persist.check.ts",
     "check:session": "node scripts/session.check.ts",
-    "check:intake": "node scripts/intake.check.ts"
+    "check:intake": "node scripts/intake.check.ts",
+    "check:mock": "node scripts/mock.check.ts"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

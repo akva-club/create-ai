@@ -1,0 +1,39 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getProjectApi } from '../api/client'
+import { errorText } from '../api/errors'
+import type { Project } from '../api/types'
+
+export interface ProjectState {
+  project: Project | null
+  error: string | null
+  reload(): Promise<void>
+}
+
+/** Read the release's saved project; a late response for a previous project ID is ignored. */
+export function useProject(projectId: string | null): ProjectState {
+  const [project, setProject] = useState<Project | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const current = useRef(projectId)
+  current.current = projectId
+
+  const reload = useCallback(async (): Promise<void> => {
+    const want = current.current
+    if (!want) return
+    try {
+      const p = await getProjectApi().project(want)
+      if (current.current === want) {
+        setProject(p)
+        setError(null)
+      }
+    } catch (e) {
+      if (current.current === want) setError(errorText(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    setProject(null)
+    void reload()
+  }, [projectId, reload])
+
+  return { project, error, reload }
+}
