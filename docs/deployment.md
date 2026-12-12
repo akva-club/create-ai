@@ -36,6 +36,7 @@ Optional repository variables:
 | Variable | Default and purpose |
 | --- | --- |
 | `SERVER_PORT` | `22`; SSH port |
+| `SERVER_FRONTEND_PORT` | `18080`; loopback port of the frontend container |
 | `SERVER_DEPLOY_PATH` | Existing backend Compose working directory when detected, otherwise `$HOME/akva-club` |
 | `SERVER_KNOWN_HOSTS` | Public OpenSSH known-hosts entries; when unset, the runner obtains them with `ssh-keyscan` at first contact |
 
@@ -77,14 +78,15 @@ Configure the private server `.env` for its real environment:
 The generated defaults permit local access while integrations are configured.
 They do not establish public OAuth or a working remote Qwen service.
 
-The frontend has its own `frontend.env`, created once with:
+The frontend has a deployment-managed `frontend.env` generated from
+`SERVER_FRONTEND_PORT` on each frontend delivery:
 
 ```dotenv
-FRONTEND_BIND=127.0.0.1
-FRONTEND_PORT=8080
+FRONTEND_PORT=18080
 ```
 
-Point the server's HTTPS ingress at `127.0.0.1:8080`. Nginx serves the compiled SPA
+Point the server's HTTPS ingress at `127.0.0.1:18080`, or the configured port.
+Choose a dedicated port that is not used by another service. Nginx serves the compiled SPA
 and forwards `/api/`, including WebSockets, to the backend over the Docker network.
 It preserves the browser Origin and the original request URI. Its published port
 should remain on loopback when it trusts forwarded protocol headers from the host

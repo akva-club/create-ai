@@ -5,7 +5,7 @@ services:
     image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE to the built frontend image}
     pull_policy: never
     ports:
-      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-8080}:8080"
+      - "127.0.0.1:${FRONTEND_PORT:-18080}:8080"
     networks: [application]
     read_only: true
     tmpfs: [/tmp]

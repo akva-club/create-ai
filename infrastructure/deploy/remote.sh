@@ -9,6 +9,7 @@ requested_root=$3
 primary_image=$4
 browser_image=$5
 registry_user=$6
+frontend_port=$7
 bundle_root="$HOME/$bundle_name"
 [[ "$bundle_name" =~ ^\.akva-deploy-(frontend|backend)-[0-9]+-[0-9]+$ ]]
 case "$component" in frontend|backend) ;; *) exit 1 ;; esac
@@ -47,9 +48,7 @@ if [[ "$component" == frontend ]]; then
       --label com.docker.compose.network=default akva-club_default > /dev/null
   fi
   cp "$bundle_root/compose.frontend.yaml" "$deploy_root/compose.frontend.yaml"
-  if [[ ! -f "$deploy_root/frontend.env" ]]; then
-    printf 'FRONTEND_BIND=127.0.0.1\nFRONTEND_PORT=8080\n' > "$deploy_root/frontend.env"
-  fi
+  printf 'FRONTEND_PORT=%s\n' "$frontend_port" > "$deploy_root/frontend.env"
   printf 'FRONTEND_IMAGE=%s\n' "$primary_image" > "$deploy_root/frontend.images.env.pending"
   docker --config "$registry_config" compose --project-directory "$deploy_root" \
     --env-file "$deploy_root/frontend.env" --env-file "$deploy_root/frontend.images.env.pending" \
@@ -92,7 +91,7 @@ PY
     --env-file "$deploy_root/.env" --env-file "$deploy_root/backend.images.env.pending" -f "$deploy_root/compose.yaml")
   "${compose[@]}" up -d --wait --wait-timeout 120 postgres redis redis-stream
   "${compose[@]}" stop web dispatcher browser
-  "${compose[@]}" run --rm --no-deps --no-build web python manage.py migrate --noinput
+  "${compose[@]}" run --rm --no-deps web python manage.py migrate --noinput
   "${compose[@]}" up -d --wait --wait-timeout 120 --no-build --pull never web dispatcher egress browser
   mv "$deploy_root/backend.images.env.pending" "$deploy_root/backend.images.env"
 fi

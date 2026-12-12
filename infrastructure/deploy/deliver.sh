@@ -8,6 +8,9 @@ umask 077
 : "${REGISTRY_USER:?REGISTRY_USER is required}"
 : "${REGISTRY_PASSWORD:?REGISTRY_PASSWORD is required}"
 : "${AKVA_SSH_CONFIG:?AKVA_SSH_CONFIG is required}"
+frontend_port=${FRONTEND_PORT:-18080}
+[[ "$frontend_port" =~ ^[0-9]+$ ]]
+((10#$frontend_port > 0 && 10#$frontend_port <= 65535))
 case "$COMPONENT" in
   frontend) files=(compose.frontend.yaml) ;;
   backend) files=(compose.yaml .env.example infrastructure/chromium-seccomp.json) ;;
@@ -25,7 +28,7 @@ bundle=".akva-deploy-${COMPONENT}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 archive="$RUNNER_TEMP/$bundle.tar.gz"
 tar -czf "$archive" infrastructure/deploy/remote.sh "${files[@]}"
 scp -F "$AKVA_SSH_CONFIG" "$archive" "akva-deploy:$bundle.tar.gz"
-printf -v arguments '%q ' "$bundle" "$COMPONENT" "${DEPLOY_PATH:-}" "$PRIMARY_IMAGE" "${BROWSER_IMAGE:-}" "$REGISTRY_USER"
+printf -v arguments '%q ' "$bundle" "$COMPONENT" "${DEPLOY_PATH:-}" "$PRIMARY_IMAGE" "${BROWSER_IMAGE:-}" "$REGISTRY_USER" "$frontend_port"
 remote_command="set -e; umask 077; mkdir -p $bundle; tar -xzf $bundle.tar.gz -C $bundle; bash $bundle/infrastructure/deploy/remote.sh $arguments"
 printf '%s' "$REGISTRY_PASSWORD" | ssh -F "$AKVA_SSH_CONFIG" akva-deploy "$remote_command"
 rm -f "$archive"
