@@ -87,7 +87,7 @@
 .brief-sum dd {
   margin: 0;
 }
-/* Inline 3:2 flag sized to the surrounding text, in the summary and in the chips. */
+/* Inline 3:2 flag sized to the surrounding text in the summary. */
 .flag {
   display: inline-block;
   flex: none;
@@ -104,169 +104,6 @@
 .brief .ask-row .square {
   width: 52px;
   height: 52px;
-}
-/* Quick answers in the chat: chips, slider, calendar. */
-.msg.pick {
-  max-width: 92%;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.chip {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 15px;
-}
-.chip {
-  background: var(--surface-2);
-  color: var(--text);
-  border: 1px solid var(--line-2);
-}
-.chip:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-}
-.chip[aria-pressed='true'] {
-  background: rgba(122, 22, 38, 0.35);
-  border-color: var(--accent-hi);
-}
-.slider {
-  width: 340px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.slider output {
-  font: 600 26px/1 var(--f-head);
-  font-variant-numeric: tabular-nums;
-}
-/* Custom track: the part left of the thumb is filled with the accent (--fill is set from the value). */
-.slider input[type='range'] {
-  appearance: none;
-  width: 100%;
-  height: 20px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  background: none;
-  cursor: pointer;
-}
-.slider input[type='range']::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-  background: linear-gradient(to right, var(--accent-hi) var(--fill), var(--surface-2) var(--fill));
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.slider input[type='range']::-moz-range-track {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.slider input[type='range']::-moz-range-progress {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent-hi);
-}
-.slider input[type='range']::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -6px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  border: 4px solid var(--accent-hi);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
-}
-.slider input[type='range']::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  border: 4px solid var(--accent-hi);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-  transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
-}
-.slider input[type='range']:hover::-webkit-slider-thumb,
-.slider input[type='range']:active::-webkit-slider-thumb {
-  transform: scale(1.15);
-}
-.slider input[type='range']:hover::-moz-range-thumb,
-.slider input[type='range']:active::-moz-range-thumb {
-  transform: scale(1.15);
-}
-.slider input[type='range']:focus-visible {
-  outline: none;
-}
-.slider input[type='range']:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-hi) 40%, transparent);
-}
-.slider input[type='range']:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-hi) 40%, transparent);
-}
-.slider-foot {
-  display: flex;
-  justify-content: space-between;
-  margin-top: -4px;
-}
-/* Calendar in the chat: the start date question. */
-/* Calendar picker in a light frame. */
-.cal {
-  display: inline-block;
-  padding: 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 14px;
-}
-.cal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.cal-head strong {
-  font: 500 19px var(--f-head);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.cal-nav {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border-radius: 8px;
-}
-.cal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 48px);
-  gap: 4px;
-  text-align: center;
-}
-.cal-wd {
-  padding: 6px 0;
-  font: 500 12px var(--f-mono);
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.cal-day {
-  height: 42px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  font-size: 16px;
-}
-.cal-day:hover {
-  background: var(--surface-2);
-}
-.cal-day.today {
-  box-shadow: inset 0 0 0 1px var(--accent-hi);
 }
 .brief :disabled {
   opacity: 0.45;
@@ -349,7 +186,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 24px;
+  bottom: calc(15px / var(--chatZ, 1));
   z-index: 1;
 }
 /* Chat scrollbar: a thin pill without arrows. Chrome ignores ::-webkit-scrollbar when scrollbar-color is set, so the standard properties are only for Firefox. */
@@ -386,10 +223,11 @@
 }
 /* Release block: the block itself runs to the panel and window edges; its content is one centred column up to 1200 px wide,
    with at least 32 px of side room (like a chat app's message column). */
+/* Edge room is in screen px (÷ --chatZ, the block's zoom), so it matches the panel's 15 px on a short window too (app/sidebar.css). */
 section.ask {
-  padding-top: 24px;
+  padding-top: calc(15px / var(--chatZ, 1));
   padding-left: var(--chatPad, 32px); /* geometry pad (engine.ts): wider on the board while the panel toggle is beside it */
-  padding-right: 32px;
+  padding-right: calc(32px / var(--chatZ, 1));
 }
 section.ask > .ask-head,
 section.ask > .brief {
@@ -397,11 +235,31 @@ section.ask > .brief {
   max-width: 1200px;
   margin-inline: auto;
 }
-/* Send time on hover, in a small dark tooltip under the message. */
-.msg[data-at] {
+/* "3 minutes ago" under the message on hover; the full send time shows in a tooltip over that line. */
+.msg:has(> .msg-at) {
   position: relative;
+  margin-bottom: 22px;
 }
-.msg[data-at]::after {
+.msg-at {
+  position: absolute;
+  top: 100%;
+  padding-top: 4px;
+  color: var(--muted);
+  font: 400 13px var(--f-text);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.msg.ai > .msg-at {
+  left: 0;
+}
+.msg.me > .msg-at {
+  right: 0;
+}
+.msg:hover > .msg-at {
+  opacity: 1;
+}
+.msg-at::after {
   content: attr(data-at);
   position: absolute;
   top: calc(100% + 6px);
@@ -411,19 +269,18 @@ section.ask > .brief {
   background: var(--surface-2);
   border: 1px solid var(--line-2);
   color: var(--text);
-  font: 400 13px var(--f-text);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s 0.3s;
 }
-.msg.ai[data-at]::after {
+.msg.ai > .msg-at::after {
   left: 0;
 }
-.msg.me[data-at]::after {
+.msg.me > .msg-at::after {
   right: 0;
 }
-.msg[data-at]:hover::after {
+.msg-at:hover::after {
   opacity: 1;
 }
 /* The release block fills the screen height and meets the panel and window edges: square corners. */

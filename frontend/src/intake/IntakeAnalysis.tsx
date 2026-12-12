@@ -47,14 +47,11 @@ export function IntakeAnalysis({ messages, result, pendingText, launch }: { mess
     li.animate([{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], { duration: 280, easing: EASE_UI })
   }, [pendingText, launch])
   // One keyed list keeps the sent bubble mounted when the confirmed reply replaces the pending state.
-  const rows = messages.map((message, index) => <li key={index} className={`intake-message ${message.role}`}>
-    <span className="label">{message.role === 'user' ? 'You' : result?.model}</span>
-    <p>{message.content}</p>
-  </li>)
-  if (result?.source) rows.push(<li key="source"><SourceFacts key={result.source.url} source={result.source} /></li>)
+  const rows = messages.map((message, index) => <li key={index} className={`msg ${message.role === 'user' ? 'me' : 'ai'}`}>{message.content}</li>)
+  if (result?.source) rows.push(<li key="source" className="msg ai pick"><SourceFacts key={result.source.url} source={result.source} /></li>)
   if (pendingText !== null) rows.push(
-    <li key={messages.length} ref={sent} className="intake-message user"><span className="label">You</span><p>{pendingText}</p></li>,
-    <li key="thinking" className="intake-message assistant" role="status" aria-label="Reading sources and analyzing your task"><p className="typing">Thinking<span /><span /><span /></p></li>,
+    <li key={messages.length} ref={sent} className="msg me">{pendingText}</li>,
+    <li key="thinking" className="msg ai typing" role="status" aria-label="Reading sources and analyzing your task">Thinking<span /><span /><span /></li>,
   )
-  return <ol ref={log} className="intake-log" role="log" aria-label="Task analysis" aria-live="polite">{rows}</ol>
+  return <ol ref={log} className="chat-log" role="log" aria-label="Task analysis" aria-live="polite">{rows}</ol>
 }

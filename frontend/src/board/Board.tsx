@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { AskBox, type Release } from './AskBox'
 import { Feed } from './Feed'
-import { briefDone as savedDone, load, save } from '../sessions/persist'
+import { briefDone as savedDone, load, save, type Msg } from '../sessions/persist'
+import { EMPTY_BRIEF } from '../briefs/briefForm'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import type { Project } from '../api/types'
@@ -17,7 +18,7 @@ const side = () => parseFloat(getComputedStyle(document.documentElement).getProp
 const panel = () => (document.documentElement.classList.contains('side-on') ? side() : 0)
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
-// On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and a chat with cards morphs from it.
+// On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
 let lastAsk: DOMRect | null = null
 
 const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
@@ -125,26 +126,26 @@ export default function Board() {
     if (c) setOpenInline(cardEls(c), g)
   }, [g])
 
-  // Track added: the camera moves smoothly from the track field to the release block (smaller scale on a short screen).
-  useLayoutEffect(() => {
-    if (!release || release === boot.release || reduced()) return
-    const G = gRef.current
-    const a = geometry(G.vw, G.vh, 'intake', G.side, G.panel).overview
-    if (a.s === G.overview.s) return
-    const o = { duration: 900, easing: EASE_UI }
-    const anims = [
-      board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, G.overview) }], o),
-      far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, G.overview) }], o),
-    ]
-    return () => anims.forEach((x) => x.cancel())
-  }, [release])
+  const stage = useRef<Stage>(boot.stage)
+  /** Switch the board to a stage, moving the camera smoothly from where it is now; a camera already in place does not move. */
+  const enter = useCallback((next: Stage, duration: number) => {
+    const a = gRef.current.overview
+    const G = geometry(innerWidth, innerHeight, next, side(), panel())
+    stage.current = next
+    setG(G)
+    const b = G.overview
+    if (!duration || reduced() || (a.x === b.x && a.y === b.y && a.s === b.s)) return
+    const o = { duration, easing: EASE_UI }
+    board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, b) }], o)
+    far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, b) }], o)
+  }, [])
 
-  // Chat switch into a chat with cards: the chat block slides from the previous chat's place and width to its own.
+  // Chat switch into a chat with a release: the chat block slides from the previous chat's place and width to its own.
   useLayoutEffect(() => {
     const el = board.current!.querySelector<HTMLElement>('.ask')!
     const from = lastAsk
     let anim: Animation | undefined
-    if (from && boot.ready && !reduced()) {
+    if (from && boot.release && !reduced()) {
       const G = gRef.current
       const to = el.getBoundingClientRect()
       const [w, h] = G.ask
@@ -169,13 +170,19 @@ export default function Board() {
     }
   }, [])
 
-  const stage = useRef<Stage>(boot.stage)
-  const create = useCallback((r: Release) => {
-    save({ release: { title: r.title, url: r.url, cover: r.cover, source: r.source, artistHint: r.artistHint }, brief: null })
-    stage.current = 'brief'
+  // The brief continues the intake conversation in the same chat: its history opens the brief log.
+  const create = useCallback((r: Release, history: Msg[]) => {
+    save({ release: { title: r.title, url: r.url, cover: r.cover, source: r.source, artistHint: r.artistHint },
+      brief: history.length ? { msgs: history, form: EMPTY_BRIEF, text: '' } : null })
     setRelease(r)
-    setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
-  }, [])
+    enter('brief', 900)
+  }, [enter])
+  // The intake conversation opens in the brief chat block (full height, right of the panel); the bare field keeps the intake layout.
+  // 280 ms: the same time the chat block takes to grow out of the field (AskBox.tsx); closing it snaps back like the field does.
+  const talk = useCallback((talking: boolean) => {
+    const next: Stage = talking ? 'brief' : 'intake'
+    if (stage.current !== next) enter(next, talking ? 280 : 0)
+  }, [enter])
   const briefDone = useCallback(() => {
     const confirmed = load().release
     if (confirmed) setRelease((current) => current && { ...current, ...confirmed })
@@ -424,6 +431,8 @@ export default function Board() {
     '--askH': `${g.ask[1]}px`,
     '--askQ': g.askQ,
     '--chatPad': `${g.pad}px`,
+    // On-screen zoom of the release block: its paddings divide by it to match the panel's (brief.css).
+    '--chatZ': g.askQ * g.overview.s,
   } as CSSProperties
 
   return (
@@ -445,6 +454,7 @@ export default function Board() {
             release={release}
             onCreate={create}
             onBriefDone={briefDone}
+            onTalking={talk}
           />
           {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} onOpen={openSection} setRef={setRef} />)}
         </div>

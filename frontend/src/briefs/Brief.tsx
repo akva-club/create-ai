@@ -1,60 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, ChevronLeft, ChevronRight, Square } from 'lucide-react'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from './briefForm'
-import { load, save, type Msg } from '../sessions/persist'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowUp, Square } from 'lucide-react'
+import { EMPTY_BRIEF, countryName, parseBrief } from './briefForm'
+import { load, save, signedIn, type Msg } from '../sessions/persist'
+import { INTAKE_MESSAGE_CHARS, intakeWindow } from '../intake/intake'
 import { getApiClient } from '../api/client'
-import type { BriefRevision } from '../api/types'
+import type { BriefRevision, IntakeMessage } from '../api/types'
 import type { Release } from '../board/AskBox'
 import { EASE_UI } from '../board/engine'
 
 const eur = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' })
-const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' })
-const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' })
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-
-/** Month grid (weeks start on Monday) for the start date question; clicking a day answers YYYY-MM-DD. */
-function Calendar({ onPick }: { onPick(date: string): void }) {
-  const today = new Date()
-  const [m, setM] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
-  const lead = (m.getDay() + 6) % 7
-  const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()
-  const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1))
-  return (
-    <div className="cal">
-      <div className="cal-head">
-        <button type="button" className="btn-ghost cal-nav" aria-label="Previous month" onClick={() => shift(-1)}>
-          <ChevronLeft size={16} />
-        </button>
-        <strong aria-live="polite">{monthName.format(m)}</strong>
-        <button type="button" className="btn-ghost cal-nav" aria-label="Next month" onClick={() => shift(1)}>
-          <ChevronRight size={16} />
-        </button>
-      </div>
-      <div className="cal-grid">
-        {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((w) => (
-          <span key={w} className="cal-wd" aria-hidden>
-            {w}
-          </span>
-        ))}
-        {Array.from({ length: days }, (_, i) => {
-          const d = new Date(m.getFullYear(), m.getMonth(), i + 1)
-          return (
-            <button
-              key={i}
-              type="button"
-              className={`cal-day${iso(d) === iso(today) ? ' today' : ''}`}
-              style={i ? undefined : { gridColumnStart: lead + 1 }}
-              aria-label={fullDate.format(d)}
-              onClick={() => onPick(iso(d))}
-            >
-              {i + 1}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
 
 const stripes = (dir: 'h' | 'v', colors: string[]) =>
   colors.map((c, i) =>
@@ -134,73 +88,18 @@ const Flag = ({ code }: { code: string }) =>
     </svg>
   ) : null
 
-/** Option chips: a single choice answers at once; multiple (multi) are collected into the answer field as "a, b" and sent with the field button. */
-function Chips({ options, multi, icon, onPick }: { options: [string, string][]; multi?: { text: string; setText(t: string): void }; icon?(v: string): ReactNode; onPick(a: string): void }) {
-  const on = multi ? splitList(multi.text) : []
-  const has = (v: string) => on.some((x) => x.toLowerCase() === v.toLowerCase())
-  const toggle = (v: string) => multi!.setText((has(v) ? on.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...on, v]).join(', '))
-  return (
-    <div className="chips">
-      {options.map(([v, label]) => (
-        <button key={v} type="button" className="chip" aria-pressed={multi ? has(v) : undefined} onClick={() => (multi ? toggle(v) : onPick(v))}>
-          {icon?.(v)}
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
-/** Slider over fixed steps: moving it writes the value (an integer) into the answer field, which sends it. */
-function Slider({ label, stops, start, format, field }: { label: string; stops: number[]; start: number; format(v: number): string; field: { text: string; setText(t: string): void } }) {
-  const typed = stops.indexOf(Number(field.text))
-  const i = typed >= 0 ? typed : stops.indexOf(start)
-  useEffect(() => {
-    if (!field.text.trim()) field.setText(String(start))
-  }, []) // prefill once when the question opens
-  return (
-    <div className="slider" style={{ '--fill': `${(i / (stops.length - 1)) * 100}%` } as CSSProperties}>
-      <output>{format(stops[i])}</output>
-      <input type="range" min={0} max={stops.length - 1} value={i} onChange={(e) => field.setText(String(stops[+e.target.value]))} aria-label={label} aria-valuetext={format(stops[i])} />
-      <div className="slider-foot">
-        <span className="label">{format(stops[0])}</span>
-        <span className="label">{format(stops[stops.length - 1])}</span>
-      </div>
-    </div>
-  )
-}
-
-const langName = new Intl.DisplayNames(['en'], { type: 'language' })
-const named = (codes: string[], name: (c: string) => string | undefined): [string, string][] => codes.map((c) => [c, name(c) ?? c])
-
-/** Country hints per region; the region is asked first so the country chips narrow to it. */
-const REGION_COUNTRIES: Record<string, string[]> = {
-  'Eastern Europe': ['UA', 'PL', 'RO', 'MD', 'CZ', 'SK', 'HU', 'BG', 'LT', 'LV', 'EE'],
-  'Western Europe': ['GB', 'IE', 'FR', 'DE', 'NL', 'BE', 'ES', 'PT', 'IT', 'AT', 'CH'],
-  'Central Europe': ['PL', 'CZ', 'SK', 'HU', 'DE', 'AT', 'CH', 'SI'],
-  Baltics: ['LT', 'LV', 'EE'],
-  Balkans: ['RS', 'HR', 'SI', 'BG', 'RO', 'GR'],
-  'North America': ['US', 'CA', 'MX'],
-  'Latin America': ['MX', 'BR', 'AR', 'CO', 'CL'],
-}
-const POPULAR_COUNTRIES = ['UA', 'PL', 'RO', 'MD', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'CZ', 'LT']
-
-// Popular options are hints for a quick answer; a custom option can always be typed in the field.
-const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field: { text: string; setText(t: string): void }, form: BriefForm) => ReactNode>> = {
-  genre: (p) => <Chips options={['Pop', 'Hip-hop', 'Rap', 'Drill', 'R&B', 'Indie', 'Rock', 'Electronic', 'House', 'Techno', 'Phonk', 'Folk'].map((g) => [g, g])} onPick={p} />,
-  languages: (p, f) => <Chips multi={f} options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} icon={(c) => <Flag code={LANG_COUNTRY[c] ?? c.toUpperCase()} />} onPick={p} />,
-  region: (p) => <Chips options={[...[...Object.keys(REGION_COUNTRIES), 'Worldwide'].map((r): [string, string] => [r, r]), ['skip', 'Skip']]} onPick={p} />,
-  countries: (p, f, form) => <Chips multi={f} options={named(REGION_COUNTRIES[form.region] ?? POPULAR_COUNTRIES, countryName)} icon={(c) => <Flag code={c} />} onPick={p} />,
-  budget: (_, f) => (
-    <Slider label="Budget, EUR" stops={[0, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000]} start={1000} format={(v) => eur.format(v).replace('.00', '')} field={f} />
-  ),
-  reserve: (_, f) => <Slider label="Reserve, %" stops={Array.from({ length: 21 }, (_, n) => n * 5)} start={10} format={(v) => `${v} %`} field={f} />,
-  startDate: (p) => <Calendar onPick={p} />,
-}
-
-
-// Hover tooltip on a message: "Dec 12, 2026, 4:46 PM".
+// Hover tooltip on the send time: "Dec 12, 2026, 4:46 PM".
 const SENT_AT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536e6], ['month', 2592e6], ['week', 6048e5], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]]
+
+/** Formats how long ago `at` was, relative to `now`: "3 minutes ago", "yesterday", "just now". */
+function ago(at: number, now: number): string {
+  const elapsed = now - at
+  const unit = UNITS.find(([, ms]) => elapsed >= ms)
+  return unit ? RELATIVE.format(-Math.floor(elapsed / unit[1]), unit[0]) : 'just now'
+}
 
 export default function Brief({ release, onDone }: { release: Release; onDone(): void }) {
   const [api] = useState(getApiClient)
@@ -212,24 +111,25 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved] = useState(() => load().brief)
-  const [msgs, setMsgs] = useState<Msg[]>(() => saved?.msgs ?? [{ from: 'ai', text: BRIEF_QUESTIONS[0][1], at: Date.now() }])
+  const [guest] = useState(() => !signedIn())
+  const [local, setLocal] = useState(saved?.local ?? false)
+  const [msgs, setMsgs] = useState<Msg[]>(() => saved?.msgs ?? [])
   const [form, setForm] = useState(saved?.form ?? EMPTY_BRIEF)
-  const [step, setStep] = useState(saved?.step ?? 0)
   const [text, setText] = useState(saved?.text ?? '')
-  // The reply is computed locally at once but shown after a short delay, with typing dots meanwhile.
+  const [answerError, setAnswerError] = useState('')
+  // Clock for the "time ago" line: refreshed when a message is hovered.
+  const [now, setNow] = useState(Date.now)
+  // The model reply comes from POST /api/intake/; the sent answer is shown with typing dots until it arrives.
   const [typing, setTyping] = useState(false)
-  const typingTimer = useRef(0)
-  const undo = useRef<{ msgs: Msg[]; form: BriefForm; step: number; text: string } | null>(null)
-  useEffect(() => () => clearTimeout(typingTimer.current), [])
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
   const log = useRef<HTMLOListElement>(null)
-  const input = step === BRIEF_QUESTIONS.length ? parseBrief(form).input : null
-  const question = BRIEF_QUESTIONS[step]
-  const picker = input || !question ? undefined : PICKERS[question[0]]
+  // The form holds a saved brief (server revision or finished guest brief); while it is incomplete the chat runs.
+  const input = parseBrief(form).input
 
   const launch = useRef<DOMRect | null>(null)
   // What was on screen when the chat opened: it appears at once, without the bubble pop-in or a scroll animation.
   const [opened] = useState(() => msgs.length)
-  const [openedStep] = useState(step)
   const settled = (now: boolean) => (now ? ' settled' : '')
   const first = useRef(true)
   // The sent answer flies from the input into its bubble, then the log scrolls to it smoothly.
@@ -246,7 +146,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     const dy = from.top - to.top + (el!.scrollHeight - el!.clientHeight - el!.scrollTop)
     li.animate([{ transform: `translate(${from.left - to.left}px,${dy}px)`, opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: EASE_UI })
   }, [msgs, typing])
-  useEffect(() => save({ brief: { msgs, form, step, text, revisionId: revision?.id ?? null } }), [msgs, form, step, text, revision])
+  useEffect(() => save({ brief: { msgs, form, text, revisionId: revision?.id ?? null, local: local || undefined } }), [msgs, form, text, revision, local])
   useEffect(() => {
     if (!release.projectId) return
     let active = true
@@ -261,7 +161,6 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
           languages: brief.languages.join(', '), countries: brief.targetCountries.join(', '),
           region: brief.targetRegion, budget: (brief.budgetMinor / 100).toFixed(2),
           reserve: (brief.reserveBps / 100).toFixed(2), startDate: brief.startDate })
-        setStep(BRIEF_QUESTIONS.length)
       }
     }).catch((failure: unknown) => {
       if (active) setSaveError(failure instanceof Error ? failure.message : 'Project request failed.')
@@ -295,7 +194,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
       }
       const saved = await api.saveBrief(id, input)
       setRevision(saved)
-      save({ brief: { msgs, form, step, text, revisionId: saved.id } })
+      save({ brief: { msgs, form, text, revisionId: saved.id } })
       onDone()
     } catch (failure: unknown) {
       setSaveError(failure instanceof Error ? failure.message : 'The brief could not be saved.')
@@ -304,51 +203,74 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     }
   }
 
-  /** Reopen the guided fields without altering any saved server revision. */
+  /** Open the board for a guest; the brief stays in this browser until the user signs in and saves it. */
+  function continueAsGuest(): void {
+    setLocal(true)
+    onDone()
+  }
+
+  /** Reopen the chat without altering any saved server revision. */
   function editBrief(): void {
     setRevision(null)
+    setLocal(false)
     setSaveError('')
-    setStep(0)
-    setText(form.freeText)
+    setForm(EMPTY_BRIEF)
   }
 
   const send = (e: FormEvent) => {
     e.preventDefault()
-    answer(text.trim())
+    void answer(text.trim())
   }
-  const answer = (a: string) => {
-    if (!a || input || typing) return
+  /** Send the message to the backend model and commit it with the reply; a failure returns it to the input. */
+  async function answer(a: string): Promise<void> {
+    if (!a || input || request.current) return
     launch.current = document.querySelector('.brief .ask-row input')?.getBoundingClientRect() ?? null
-
-    const r = advanceBrief(form, step, a)
-    undo.current = { msgs, form, step, text: a }
-    const at = Date.now()
-    setMsgs([...msgs, { from: 'me', text: a, at }, { from: 'ai', text: r.reply, at }])
-    setForm(r.form)
-    setStep(r.step)
+    const controller = new AbortController()
+    request.current = controller
+    const sent: Msg[] = [...msgs, { from: 'me', text: a, at: Date.now() }]
+    setMsgs(sent)
     setText('')
+    setAnswerError('')
     setTyping(true)
-    typingTimer.current = window.setTimeout(() => setTyping(false), 600 + Math.random() * 700)
+    try {
+      const turns = intakeWindow(sent.map((m): IntakeMessage => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text })))
+      const result = await api.analyzeIntake(turns, controller.signal)
+      if (controller.signal.aborted) return
+      setMsgs([...sent, { from: 'ai', text: result.reply, at: Date.now() }])
+    } catch (failure: unknown) {
+      if (controller.signal.aborted) return
+      setMsgs(msgs)
+      setText(a)
+      setAnswerError(failure instanceof Error ? failure.message : 'The reply could not be loaded.')
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setTyping(false)
+      }
+    }
   }
-  // Stop while the reply is pending: the answer is taken back and returns to the input, as if it was never sent.
+  // Stop while the reply is pending: the request is cancelled and the answer returns to the input, as if it was never sent.
   const stop = () => {
-    const u = undo.current
-    clearTimeout(typingTimer.current)
+    const sent = msgs[msgs.length - 1]
+    request.current?.abort()
+    request.current = null
     setTyping(false)
-    if (!u) return
-    setMsgs(u.msgs)
-    setForm(u.form)
-    setStep(u.step)
-    setText(u.text)
+    if (sent?.from !== 'me') return
+    setMsgs(msgs.slice(0, -1))
+    setText(sent.text)
   }
-  const shown = typing ? msgs.slice(0, -1) : msgs
 
   return (
     <section className="brief" aria-label="Campaign brief">
       <ol className="chat-log" ref={log} aria-live="polite">
-        {shown.map((m, i) => (
-          <li key={i} className={`msg ${m.from}${settled(i < opened)}`} data-at={m.at === undefined ? undefined : SENT_AT.format(m.at)}>
+        {msgs.map((m, i) => (
+          <li key={i} className={`msg ${m.from}${settled(i < opened)}`} onMouseEnter={() => setNow(Date.now())}>
             {m.text}
+            {m.at !== undefined && (
+              <time className="msg-at" dateTime={new Date(m.at).toISOString()} data-at={SENT_AT.format(m.at)}>
+                {ago(m.at, now)}
+              </time>
+            )}
           </li>
         ))}
         {typing && (
@@ -356,13 +278,13 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
             Thinking<span /><span /><span />
           </li>
         )}
-        {!typing && picker && (
-          <li key={`pick-${step}`} className={`msg ai pick${settled(step === openedStep && msgs.length === opened)}`}>
-            {picker(answer, { text, setText }, form)}
+        {answerError && (
+          <li className="msg ai">
+            <p className="err" role="alert">{answerError}</p>
           </li>
         )}
         {!typing && input && (
-          <li className={`msg ai${settled(step === openedStep && msgs.length === opened)}`}>
+          <li className={`msg ai${settled(msgs.length === opened)}`}>
             <dl className="brief-sum">
               <dt>Genre</dt>
               <dd>{input.genre}</dd>
@@ -398,7 +320,9 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
               <dd>{input.startDate}</dd>
             </dl>
             <div className="brief-save">
-            {revision ? <p className="label" role="status">Saved · revision {revision.version}</p> : <>
+            {revision ? <p className="label" role="status">Saved · revision {revision.version}</p>
+              : local ? <p className="label" role="status">Kept in this browser</p>
+              : guest ? <button type="button" className="btn-primary" onClick={continueAsGuest}>Continue to board</button> : <>
               <div className="brief-fields">
               <label>Track title<input maxLength={200} required value={title} onChange={(event) => setTitle(event.target.value)} disabled={!!projectId || saving} /></label>
               <label>Artist<input maxLength={200} required value={artist} onChange={(event) => setArtist(event.target.value)} disabled={!!projectId || saving} /></label>
@@ -415,8 +339,9 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={input ? 'The brief is complete' : picker ? 'Pick above or type your own…' : 'Enter your answer…'}
-          aria-label="Answer"
+          placeholder={input ? 'The brief is complete' : 'Tell me about the release…'}
+          aria-label="Message"
+          maxLength={INTAKE_MESSAGE_CHARS}
           disabled={!!input}
           autoFocus
         />

@@ -3,9 +3,8 @@ import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IntakeMessage } from '../api/types'
 import { IntakeAnalysis } from '../intake/IntakeAnalysis'
-import { BrowserResearch } from '../browser/BrowserResearch'
 import Brief from '../briefs/Brief'
-import { load, save } from '../sessions/persist'
+import { load, save, type Msg } from '../sessions/persist'
 import { EASE_UI, ease3, finished } from './engine'
 
 export interface Release {
@@ -25,6 +24,12 @@ export interface Release {
 
 const MAX = 20 * 1024 * 1024
 
+/** The element's box in its parent's layout units (computed left/top/width/height), as a keyframe. */
+function frame(el: HTMLElement): Keyframe {
+  const { left, top, width, height } = getComputedStyle(el)
+  return { left, top, width, height }
+}
+
 
 function fromFile(f: File): Release | string {
   if (!/\.(wav|mp3)$/i.test(f.name)) return 'A WAV or MP3 file is required.'
@@ -32,23 +37,31 @@ function fromFile(f: File): Release | string {
   return { title: f.name.replace(/\.[^.]+$/, ''), url: null, file: f, audioUrl: URL.createObjectURL(f), cover: null, source: null, artistHint: null }
 }
 
-export function AskBox({ release, onCreate, onBriefDone }: { release: Release | null; onCreate(r: Release): void; onBriefDone(): void }) {
+export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release: Release | null; onCreate(r: Release, history: Msg[]): void; onBriefDone(): void; onTalking(talking: boolean): void }) {
   const [api] = useState(getApiClient)
   const [text, setText] = useState(() => load().text)
   const [conversation, setConversation] = useState(() => load().intake ?? null)
   const [pending, setPending] = useState(false)
   const [asked, setAsked] = useState('')
   const launch = useRef<DOMRect | null>(null)
-  const opened = useRef<number | null>(null)
+  const opened = useRef<Keyframe | null>(null)
   const talking = !!conversation || pending
-  // The chat panel grows from the bare input height instead of snapping open on the first message.
+  useLayoutEffect(() => { if (!release) onTalking(talking) }, [release, talking, onTalking])
+  // The chat panel grows out of the bare input box: the input stays in place and slides down instead of jumping to the panel top.
+  // The bare field has no backdrop, so the panel's fades in while it grows; the chat inside is clipped to it until it is open.
   useLayoutEffect(() => {
     const f = intake.current
-    const h = opened.current
+    const from = opened.current
     opened.current = null
-    if (!talking || !f || h === null || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const to = f.getBoundingClientRect().height
-    if (Math.abs(to - h) > 1) f.animate([{ height: `${h}px` }, { height: `${to}px` }], { duration: 280, easing: EASE_UI })
+    if (!talking || !f || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const { backgroundColor, boxShadow } = getComputedStyle(f)
+    f.animate(
+      [
+        { ...from, backgroundColor: 'transparent', boxShadow: 'none', overflow: 'clip' },
+        { ...frame(f), backgroundColor, boxShadow, overflow: 'clip' },
+      ],
+      { duration: 280, easing: EASE_UI },
+    )
   }, [talking])
   const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
@@ -63,19 +76,23 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   const intake = useRef<HTMLFormElement>(null)
   const box = useRef<HTMLElement>(null)
 
-  const from = useRef<{ s: number; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
+  // chat: the open intake conversation, already in the brief chat block's place; the release block grows from it, not from the field.
+  const from = useRef<{ s: number; chat?: DOMRect; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
 
   const ghost = useRef<HTMLElement | null>(null)
-  const take = (r: Release | string) => {
+  const take = (r: Release | string, history: IntakeMessage[] = conversation?.messages ?? []) => {
     if (typeof r === 'string') return setError(r)
     setError('')
     setText('')
     const f = intake.current
+    // Read from the DOM: take() also runs from submit(), whose closure predates the conversation opening.
+    const open = !!f?.classList.contains('talking')
     const rect = (sel: string) => f?.querySelector(sel)?.getBoundingClientRect()
     const input = rect('.ask-row input[aria-label]')
     if (f && input)
       from.current = {
         s: input.width / f.querySelector<HTMLElement>('.ask-row input[aria-label]')!.offsetWidth,
+        chat: open ? f.getBoundingClientRect() : undefined,
         card: rect('.link-card'),
         cover: rect('.link-card .cover'),
         title: rect('.link-card h2'),
@@ -83,7 +100,8 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
         input,
         send: rect('.ask-row [type=submit]'),
       }
-    if (f && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    // The open conversation carries on in the brief: nothing of it fades out, so it needs no ghost copy.
+    if (f && !open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const g = f.cloneNode(true) as HTMLElement
       g.classList.add('ghost')
       g.inert = true
@@ -93,7 +111,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       f.after(g)
       ghost.current = g
     }
-    onCreate(r)
+    onCreate(r, history.map((m): Msg => ({ from: m.role === 'user' ? 'me' : 'ai', text: m.content })))
   }
 
 
@@ -128,7 +146,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
 
     const bg = q('.ask-bg')!
     const E = bg.getBoundingClientRect()
-    const S = f.card ?? f.input!
+    const S = f.card ?? f.chat ?? f.input!
     const r0 = 10
     const frames = Array.from({ length: 25 }, (_, n): Keyframe => {
       const p = ease3(n / 24)
@@ -155,7 +173,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       ...flip(q('.brief .ask-row button'), f.send, () => [1, 1]),
 
       ...late(q('.ask-url') ?? q('.player'), D * 0.85),
-      ...late(q('.chat-log'), D * 0.95),
+      ...(f.chat ? [] : late(q('.chat-log'), D * 0.95)),
     ]
 
     if (!f.cover) anims.push(...late(q('.ask-head .cover'), D * 0.5))
@@ -182,7 +200,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const controller = new AbortController()
     request.current = controller
     const messages: IntakeMessage[] = [...(conversation?.messages ?? []), { role: 'user', content: message }]
-    opened.current = intake.current?.getBoundingClientRect().height ?? null
+    opened.current = intake.current ? frame(intake.current) : null
     launch.current = intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null
     setAsked(message)
     setText('')
@@ -191,7 +209,13 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     try {
       const result = await api.analyzeIntake(messages, controller.signal)
       if (controller.signal.aborted) return
-      setConversation({ messages: [...messages, { role: 'assistant', content: result.reply }], result })
+      const history: IntakeMessage[] = [...messages, { role: 'assistant', content: result.reply }]
+      setConversation({ messages: history, result })
+      // A recognized track continues straight into the brief, carrying this conversation along.
+      const source = result.source
+      if (source?.kind === 'track' && source.title)
+        take({ title: source.title, url: source.url, file: null, audioUrl: null,
+          cover: source.coverUrl, source: source.provider, artistHint: source.artist }, history)
     } catch (failure: unknown) {
       if (controller.signal.aborted) return
       setText(message)
@@ -210,13 +234,6 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     setText(asked)
   }
 
-  /** Continue with provider-observed track fields, leaving artist confirmation to the brief. */
-  function useTrack(): void {
-    const source = conversation?.result.source
-    if (!source || source.kind !== 'track' || !source.title || pending) return
-    take({ title: source.title, url: source.url, file: null, audioUrl: null,
-      cover: source.coverUrl, source: source.provider, artistHint: source.artist })
-  }
   const reattach = (f: File) => {
     const r = fromFile(f)
     if (typeof r === 'string') return setError(r)
@@ -260,16 +277,10 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   }
 
   return (
-    <><form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
-      <h1 className="greet">Hi! What are we releasing?</h1>
+    <form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
+      {!talking && <h1 className="greet">Hi! What are we releasing?</h1>}
 
-      {talking && <>
-        <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? asked : null} launch={launch} />
-        <div className="intake-tools">
-          <button type="button" className="btn-ghost" disabled={pending} onClick={() => { setConversation(null); setError('') }}>New task</button>
-          {conversation?.result.source?.kind === 'track' && <button type="button" className="btn-primary" disabled={pending} onClick={useTrack}>Use this track</button>}
-        </div>
-      </>}
+      {talking && <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? asked : null} launch={launch} />}
       {/* Only file drags are intercepted: dropping text into the input keeps the native behavior. */}
       <div
         className={`ask-row${dragging ? ' dragging' : ''}`}
@@ -305,6 +316,6 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       <p className="err" role="alert" aria-live="polite">
         {error}
       </p>
-    </form><BrowserResearch target={text} /></>
+    </form>
   )
 }

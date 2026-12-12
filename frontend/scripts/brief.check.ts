@@ -1,6 +1,6 @@
 
 import assert from 'node:assert/strict'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, hundredths, advanceBrief, parseBrief } from '../src/briefs/briefForm.ts'
+import { EMPTY_BRIEF, hundredths, parseBrief } from '../src/briefs/briefForm.ts'
 
 assert.equal(hundredths('1500'), 150000)
 assert.equal(hundredths('1 500,5'), 150050)
@@ -21,12 +21,3 @@ assert.equal(bad.errors.countries, 'Unknown code: XX, ZZ.')
 assert.deepEqual(Object.keys(parseBrief(EMPTY_BRIEF).errors).sort(), ['budget', 'countries', 'genre', 'keywords', 'languages', 'reserve', 'startDate'])
 console.log('brief: ok')
 
-
-let s = { form: EMPTY_BRIEF, step: 0, reply: '' }
-for (const a of ['Night drive single', 'drill', 'night, drive', 'uk', 'UA, XX']) s = advanceBrief(s.form, s.step, a)
-assert.equal(s.step, 4)
-assert.match(s.reply, /^Unknown code: XX\./)
-for (const a of ['ua', 'skip', '2500,50', '10', '2027-03-01']) s = advanceBrief(s.form, s.step, a)
-assert.equal(s.step, BRIEF_QUESTIONS.length)
-assert.deepEqual(parseBrief(s.form).input, { freeText: 'Night drive single', genre: 'drill', keywords: ['night', 'drive'], languages: ['uk'], targetCountries: ['UA'], targetRegion: '', budgetMinor: 250050, reserveBps: 1000, startDate: '2027-03-01' })
-console.log('brief chat: ok')

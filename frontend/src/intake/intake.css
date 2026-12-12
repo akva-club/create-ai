@@ -1,24 +1,23 @@
 .ask.intake.talking {
-  height: min(660px, 72dvh);
-  padding: 18px;
+  /* The conversation uses the brief chat block (geometry stage 'brief'): full height, the width right of the panel. */
+  left: calc(var(--askW) / -2);
+  top: calc(var(--askH) / -2);
+  width: var(--askW);
+  height: var(--askH);
+  transform: scale(var(--askQ, 1));
+  padding: 24px 32px 24px var(--chatPad, 32px);
   justify-content: flex-end;
   border-radius: 14px;
   background: var(--well);
   box-shadow: var(--lift-shadow);
 }
-.intake-log { min-height: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 0 4px; margin: 0; list-style: none; }
-.intake-message { padding: 12px 14px; border-radius: 10px; background: var(--surface); animation: intake-in 260ms cubic-bezier(.2,.8,.2,1) backwards; }
-.intake-message.user { transform-origin: 100% 100%; }
-.intake-message.assistant { transform-origin: 0 100%; }
-/* Scale from the bottom corner only: a downward offset would overflow the log and flash its scrollbar. */
-@keyframes intake-in { from { opacity: 0; transform: scale(.85); } }
-.intake-log > :first-child { margin-top: auto; }
-.intake-tools { animation: intake-in 260ms cubic-bezier(.2,.8,.2,1) 80ms backwards; }
-.intake-message.user { margin-left: 32px; }
-.intake-message.assistant { margin-right: 20px; }
-.intake-message p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.intake-tools { display: flex; justify-content: space-between; gap: 12px; }
-.intake-tools button { padding: 8px 12px; border-radius: 8px; }
+.ask.intake.talking > * { width: 100%; max-width: 1200px; margin-inline: auto; }
+/* The input sits below the log here, not over it, so the log needs no bottom room or bottom fade. */
+.ask.intake.talking .chat-log {
+  padding-bottom: 12px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.15) 0, #000 36px);
+}
+.ask.intake.talking .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .intake-source { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .intake-source summary { cursor: pointer; }
 .intake-source dl { display: grid; gap: 8px; }
@@ -27,14 +26,12 @@
 .intake-source dt { color: var(--muted); }
 .intake-source iframe { width: 100%; border: 0; margin-top: 12px; }
 .ask.intake.talking > .err { position: static; margin: 0; }
+/* An empty error row would take a line plus a gap from the chat log. */
+.ask.intake.talking > .err:empty { display: none; }
 .ask.intake.talking .ask-row input { min-width: 0; }
 @media (max-width: 600px) {
-  .ask.intake.talking { height: min(1100px, 130dvh); gap: 20px; }
-  .intake-message { font-size: 28px; line-height: 1.4; }
-  .intake-message .label { font-size: 18px; }
   .intake-source { font-size: 24px; }
   .intake-source dl > div { grid-template-columns: 170px 1fr; }
-  .intake-tools button { font-size: 24px; min-height: 64px; }
   .ask.intake.talking .ask-row input { font-size: 28px; height: 72px; }
   .ask.intake.talking .ask-row .square { width: 64px; height: 64px; }
 }

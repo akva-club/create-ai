@@ -158,8 +158,11 @@
   height: 40px;
 }
 /* Paperclip to the left of the field; in the DOM it comes after the input so Tab goes to the field first. */
-.ask.intake .ask-row [type='button'] {
+.ask.intake .ask-row .btn-ghost {
   order: -1;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 /* The preview hangs under the field outside the flow: otherwise centering (translateY(-50%)) jerks the field up when the card appears. */
 .ask.intake > .err,

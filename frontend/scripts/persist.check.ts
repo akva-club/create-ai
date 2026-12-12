@@ -1,17 +1,17 @@
 
 import assert from 'node:assert/strict'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF } from '../src/briefs/briefForm.ts'
+import { EMPTY_BRIEF } from '../src/briefs/briefForm.ts'
 import { EMPTY, briefDone, parse, parseStore, load, save, scopeToUser } from '../src/sessions/persist.ts'
 
 const release = { title: 'Night drive', url: 'https://open.spotify.com/track/x', cover: 'https://i.scdn.co/a.jpg', source: 'Spotify', artistHint: null }
-const brief = { msgs: [{ from: 'ai', text: 'Q' }, { from: 'me', text: 'A' }], form: { ...EMPTY_BRIEF, freeText: 'A' }, step: 1, text: 'dra' }
+const brief = { msgs: [{ from: 'ai', text: 'Q' }, { from: 'me', text: 'A' }], form: { ...EMPTY_BRIEF, freeText: 'A' }, text: 'dra' }
 const ok = { text: '', release, brief }
 
 assert.deepEqual(parse(JSON.stringify(ok)), ok)
 assert.deepEqual(parse(JSON.stringify({ text: 'https://x', release: null, brief: null })), { text: 'https://x', release: null, brief: null })
 assert.equal(briefDone(parse(JSON.stringify(ok))), false)
-assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length } }))), false)
-assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length, revisionId: 'saved-revision' } }))), true)
+assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, revisionId: 'saved-revision' } }))), true)
+assert.equal(briefDone(parse(JSON.stringify({ ...ok, brief: { ...brief, local: true } }))), true)
 
 
 for (const raw of [null, '', '{', '[]', '42', JSON.stringify({ release })]) assert.equal(parse(raw), EMPTY)
@@ -21,8 +21,7 @@ const bad = [
   { ...ok, release: { ...release, cover: 'data:image/png;base64,' } },
   { ...ok, release: { ...release, title: null } },
   { ...ok, release: null },
-  { ...ok, brief: { ...brief, step: BRIEF_QUESTIONS.length + 1 } },
-  { ...ok, brief: { ...brief, step: 1.5 } },
+  { ...ok, brief: { ...brief, local: 'yes' } },
   { ...ok, brief: { ...brief, msgs: [{ from: 'bot', text: 'x' }] } },
   { ...ok, brief: { ...brief, form: { genre: 'pop' } } },
 ]

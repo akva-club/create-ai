@@ -47,10 +47,9 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
       setSigningIn(false)
       setAttempt((value) => value + 1)
     }
-    /** Offer sign-in after a protected API action is rejected by the server. */
+    /** Record a rejected protected API action; the sign-in menu opens only on user request. */
     function expired(): void {
       refresh()
-      setMenuOpen(true)
       setError('Sign in to save changes to your account.')
     }
     /** Recheck authentication when the browser restores an earlier page from its cache. */

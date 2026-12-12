@@ -26,8 +26,8 @@ require authentication.
 The release board keeps guest drafts separate from account-scoped browser drafts.
 The home input sends tasks and supported source URLs to the actual Qwen-backed
 intake endpoint. Responses and observed source fields remain in the current draft.
-Source or model failures are shown explicitly; no model response is simulated. The guided brief
-questionnaire is a deterministic form. Confirmed artist/title, audio upload, project
+Source or model failures are shown explicitly; no model response is simulated. The brief chat
+sends every message to the same intake endpoint and shows only the model reply. Confirmed artist/title, audio upload, project
 creation, and brief saving use actual API requests. A revision is marked saved and
 board navigation is unlocked only after the backend acknowledges persistence.
 Uploaded audio identifiers and project identifiers are retained across retries.
@@ -47,12 +47,12 @@ yet, so the Video section offers research only.
 | `src/api/types.ts` | Re-exports of the published contracts |
 | `src/projects/useProject.ts` | Loads the release's saved project for the sections |
 | `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
-| `src/briefs/briefForm.ts` | Guided field validation and minor-unit conversion |
+| `src/briefs/briefForm.ts` | Brief field validation and minor-unit conversion |
 | `src/sessions/persist.ts` | Account-scoped browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
 | `src/browser/` | Live Chromium frames, controls, source captures, and response validation |
 | `src/intake/` | Model replies and provider-observed source fields |
-| `src/briefs/Brief.tsx` | Guided input and server-acknowledged brief persistence |
+| `src/briefs/Brief.tsx` | Brief chat with the intake model and server-acknowledged brief persistence |
 | `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and creator rates |
 | `src/research/Research.tsx`, `src/videos/Video.tsx` | Idea research and the video template studio |

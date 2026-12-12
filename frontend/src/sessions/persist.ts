@@ -1,6 +1,6 @@
 
 
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from '../briefs/briefForm.ts'
+import { EMPTY_BRIEF, type BriefForm } from '../briefs/briefForm.ts'
 import type { IntakeMessage, IntakeResponse } from '../api/types'
 import { isIntakeResponse } from '../intake/intake.ts'
 
@@ -26,8 +26,9 @@ export interface Msg {
 export interface SavedBrief {
   msgs: Msg[]
   form: BriefForm
-  step: number
   revisionId?: string | null
+  /** Completed without an account: the brief lives only in this browser and has no server revision. */
+  local?: boolean
 
   text: string
 }
@@ -66,9 +67,7 @@ function valid(d: unknown): d is Session {
     obj(b) &&
     Array.isArray(b.msgs) &&
     b.msgs.every((m) => obj(m) && (m.from === 'ai' || m.from === 'me') && str(m.text) && (m.at === undefined || Number.isFinite(m.at))) &&
-    Number.isInteger(b.step) &&
-    (b.step as number) >= 0 &&
-    (b.step as number) <= BRIEF_QUESTIONS.length &&
+    (b.local === undefined || typeof b.local === 'boolean') &&
     str(b.text) &&
     obj(f) &&
     Object.keys(EMPTY_BRIEF).every((k) => str(f[k]))
@@ -85,7 +84,7 @@ export function parse(raw: string | null): Session {
   }
 }
 
-export const briefDone = (s: Session): boolean => !!s.brief?.revisionId
+export const briefDone = (s: Session): boolean => !!s.brief?.revisionId || !!s.brief?.local
 
 
 /** Release history (sidebar): each release is its own session; load/save work with the current one. */
@@ -145,6 +144,9 @@ export function scopeToUser(userId: string | null): boolean {
   return true
 }
 
+/** Whether drafts belong to a signed-in account rather than this browser's guest history. */
+export const signedIn = (): boolean => account !== null
+
 /** Keep public browser drafts separate from every authenticated account's history. */
 function historyKey(): string {
   return account === null ? HKEY : `${HKEY}:${encodeURIComponent(account)}`
@@ -177,9 +179,9 @@ export function save(patch: Partial<Session>) {
 
 
 
-/** New release; the current one stays in history. An empty draft (no release) is not duplicated: it is the new release. */
+/** New release; the current one stays in history. A draft without a release is not listed, so it is cleared into the new release. */
 export function newChat() {
-  if (!load().release) return
+  if (!load().release) return save({ ...EMPTY, intake: undefined })
   const c = fresh()
   db().chats.push(c)
   db().cur = c.id

@@ -28,7 +28,7 @@ export interface Geo {
   askQ: number
   /** Sidebar width: the board fills the screen but fits with this margin on both sides, so the center stays at the window center. */
   side: number
-  /** Left padding of the release block in block px (--chatPad, brief.css); the right one stays CHAT_PAD. */
+  /** Left padding of the release block in block px (--chatPad, brief.css): CHAT_PAD on screen at any zoom, like the other sides (--chatZ). */
   pad: number
   /** Width the open panel covers now (side, or 0 while collapsed); the board chat grows left into the rest. */
   panel: number
@@ -136,7 +136,7 @@ export function geometry(vw: number, vh: number, stage: Stage, side = 0, panel =
       : stage === 'brief'
         ? brief
         : { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / Math.min(ask[0], 640)) }
-  return { ...base, centers, overview, ask: stage === 'brief' ? briefAsk : ask, askQ: 1, pad: CHAT_PAD }
+  return { ...base, centers, overview, ask: stage === 'brief' ? briefAsk : ask, askQ: 1, pad: stage === 'brief' ? CHAT_PAD / bs : CHAT_PAD }
 }
 
 export const ease3 = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)

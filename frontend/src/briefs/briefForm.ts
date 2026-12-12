@@ -78,27 +78,3 @@ export function parseBrief(f: BriefForm): { input: BriefInput | null; errors: Br
     errors: e,
   }
 }
-
-/** Brief interview questions: one per BriefInput field, in conversation order. */
-export const BRIEF_QUESTIONS: [keyof BriefForm, string][] = [
-  ['freeText', 'Tell me about the release: the mood, the story, who it is for.'],
-  ['genre', 'What genre is it?'],
-  ['keywords', 'Give me a few keywords or hashtags for the creator search, comma-separated.'],
-  ['languages', 'Which languages should the creators speak?'],
-  ['region', 'Which region are you targeting? Say "skip" if it does not matter.'],
-  ['countries', 'Which countries are you targeting? Two-letter codes, like UA, PL.'],
-  ['budget', 'What is the total budget in EUR?'],
-  ['reserve', 'How much of it stays in reserve, in %?'],
-  ['startDate', 'When should the campaign start? YYYY-MM-DD.'],
-]
-
-/** Validate one guided form answer and select the next field; no inference is performed. */
-export function advanceBrief(f: BriefForm, step: number, answer: string): { form: BriefForm; step: number; reply: string } {
-  const [k] = BRIEF_QUESTIONS[step]
-  const value = k === 'region' && /^(skip|no|none|-)$/i.test(answer.trim()) ? '' : answer
-  const form = { ...f, [k]: value }
-  const err = parseBrief(form).errors[k]
-  if (err) return { form: f, step, reply: `${err} ${BRIEF_QUESTIONS[step][1]}` }
-  const next = BRIEF_QUESTIONS[step + 1]
-  return { form, step: step + 1, reply: next ? next[1] : 'That covers the brief. Here is what I got:' }
-}

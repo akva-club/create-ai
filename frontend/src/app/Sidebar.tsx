@@ -75,7 +75,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   // The chat is already open: no reload and no opening animation, only the conversation scrolls to its latest message.
   const toBottom = () => {
     if (!matchMedia(WIDE).matches) setOpen(false)
-    const log = document.querySelector('.chat-log, .intake-log')
+    const log = document.querySelector('.chat-log')
     log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
   }
   // ⋯ opens the menu under the button; right click opens it under the cursor.
@@ -118,31 +118,33 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
         <button type="button" className="side-item side-new" aria-current={!load().release || undefined} onClick={() => go(newChat)}>
           <SquarePen size={16} /> New release
         </button>
-        {secs.map((s) => (
-          <div key={s.id}>
-            <div className="side-row side-sec" onContextMenu={(e) => openMenu(e, { section: s })}>
-              <p className="side-h">{s.name}</p>
-              <button type="button" className="side-more" aria-label={`Section options: ${s.name}`} aria-haspopup="menu" onClick={(e) => openMenu(e, { section: s })}>
-                <Ellipsis size={16} />
-              </button>
+        <div className="side-scroll">
+          {secs.map((s) => (
+            <div key={s.id}>
+              <div className="side-row side-sec" onContextMenu={(e) => openMenu(e, { section: s })}>
+                <p className="side-h">{s.name}</p>
+                <button type="button" className="side-more" aria-label={`Section options: ${s.name}`} aria-haspopup="menu" onClick={(e) => openMenu(e, { section: s })}>
+                  <Ellipsis size={16} />
+                </button>
+              </div>
+              <ul className="side-list">{list.filter((x) => x.section === s.id).map(row)}</ul>
             </div>
-            <ul className="side-list">{list.filter((x) => x.section === s.id).map(row)}</ul>
-          </div>
-        ))}
-        {list.some((x) => !x.section) && (
-          <>
-            <p className="side-h">Releases</p>
-            <ul className="side-list">{list.filter((x) => !x.section).map(row)}</ul>
-          </>
-        )}
-        {archived.length > 0 && (
-          <details className="side-arch">
-            <summary className="side-h">
-              <ChevronRight size={12} /> Archived ({archived.length})
-            </summary>
-            <ul className="side-list">{archived.map(row)}</ul>
-          </details>
-        )}
+          ))}
+          {list.some((x) => !x.section) && (
+            <>
+              <p className="side-h">Releases</p>
+              <ul className="side-list">{list.filter((x) => !x.section).map(row)}</ul>
+            </>
+          )}
+          {archived.length > 0 && (
+            <details className="side-arch">
+              <summary className="side-h">
+                <ChevronRight size={12} /> Archived ({archived.length})
+              </summary>
+              <ul className="side-list">{archived.map(row)}</ul>
+            </details>
+          )}
+        </div>
       </aside>
       {menu && (
         <Menu at={menu} onClose={close}>
