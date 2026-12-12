@@ -22,7 +22,9 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `integrations/scrapecreators/provenance.py` | Stored provenance and read-time `isCached`/`isStale` flags |
 | `integrations/scrapecreators/quota.py` | Spendable credits from ledger rows, per key |
 | `creators/discovery.py` | `CreatorDiscovery`: search, audience verification, metric refresh |
-| `creators/matches.py` | `CreatorMatch` assembly, search result and status |
+| `creators/matches.py` | `CreatorMatch` assembly, search result, status and saved-result access |
+| `creators/runs.py` | `SearchRunRecorder`: run start, final state and charged credits |
+| `common/concurrency.py` | `ThreadedRunner`: bounded worker threads with per-thread DB connections |
 | `common/text.py` | Text normalization and whole-word keyword matching |
 | `common/copy.py` | English-copy, claim and placeholder rules shared with campaigns |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
@@ -35,25 +37,30 @@ Creator discovery is published through GraphQL; research operations are not yet.
 
 ## Vendor endpoints
 
-Source: docs.scrapecreators.com (read 2026-12-12). Not yet confirmed against live
-responses; fixtures in `backend/core/tests/fixtures/scrapecreators/` are synthetic.
+Source: docs.scrapecreators.com (read 2026-12-12). Fixtures in
+`backend/core/tests/fixtures/scrapecreators/` are synthetic.
 
 | Endpoint | Params | Credits | Envelope | Mapped fields |
 | --- | --- | --- | --- | --- |
 | `GET /v1/tiktok/search/users` | `query` | 1 | `users[].user_info` or `user_list[]` | `uid`, `unique_id`, `nickname`, `follower_count` |
 | `GET /v1/tiktok/profile` | `handle` | 1 | `user`, `stats` | `user.id`, `uniqueId`, `nickname`, `signature`, `stats.followerCount` |
-| `GET /v3/tiktok/profile/videos` | `handle`, `sort_by=latest`, `include_pinned=false` | 1 | `aweme_list` | `aweme_id`, `author.uid`, `create_time`, `desc`, `statistics.*` |
+| `GET /v3/tiktok/profile/videos` | `handle`, `sort_by=latest`, `include_pinned=false` | 1 | `aweme_list`; private accounts: `account_private` only | `aweme_id`, `author.uid`, `create_time`, `desc`, `statistics.*` |
 | `GET /v1/tiktok/search/keyword` | `query`, `date_posted`, `sort_by` | 1 | `search_item_list[].aweme_info` | as profile videos |
 | `GET /v1/tiktok/user/audience` | `handle` | 26 | `audienceLocations[]` | `countryCode`, `percentage` |
 | `GET /v1/account/credit-balance` | none | 0 | `creditCount` | `creditCount` |
 
 Search results carry no bio; it comes from the profile. Counters stay exact decimal
 strings, and 0 is distinct from unknown. Audience data is a partial provider estimate
-without a measurement window. An unknown envelope raises `SCHEMA_CHANGED`.
+without a measurement window. An unknown envelope raises `SCHEMA_CHANGED`; a private
+account's video page raises `ACCOUNT_PRIVATE` (still charged).
+
+Live checks (2026-12-12) confirmed the users search, profile, video page, keyword
+search, audience and balance envelopes. Latency was 2-8 s, with video pages up to 27 s.
 
 ## Calls and credits
 
-The client sends one GET with one key, an 18 s timeout and a 4 MiB response limit,
+The client sends one GET with one key, a 30 s socket timeout (per blocking read, as
+the vendor recommends) and a 4 MiB response limit,
 and never follows redirects or retries.
 
 - 4xx/5xx responses cost 0 credits and fail with outcome `ERROR`. Status mapping:
@@ -140,11 +147,13 @@ under the run's operation ID; `creditsCharged` is their known charge.
 
 **Search.** The query comes from the user (1-200 characters) and scoring uses the
 latest brief's keywords. The upper bound of 12 credits must be spendable before
-the run starts. One users search, then for each of the first five creators a
-profile and one page of newest videos, then one references page. Fresh snapshots
-of the project are reused. After 75 s no new enrichment call starts; skipped steps
-are recorded as `DEADLINE_EXCEEDED`. A failed profile drops the creator, a failed
-video page keeps it with `VIDEO_PAGE_INCOMPLETE`; both add a partial error.
+the run starts. One users search, then the first five creators are enriched in
+parallel (a profile and one page of newest videos each, on up to five worker
+threads with their own database connections), then one references page. Fresh
+snapshots of the project are reused. After 75 s no new call starts; skipped steps
+are recorded as `DEADLINE_EXCEEDED`. A failed profile drops the creator; a failed or
+private (`ACCOUNT_PRIVATE`) video page keeps it with `VIDEO_PAGE_INCOMPLETE`; both
+add a partial error. Live video pages answered in 3-27 s; a parallel search took 17 s.
 
 | Status | Meaning |
 | --- | --- |
@@ -184,8 +193,6 @@ not confirmed by the brief are dropped; if none remain the run fails with
 
 ## Open questions
 
-- The vendor recommends a client timeout of at least 30 s; 18 s may record a slow,
-  charged request as `UNKNOWN`.
 - Whether `https://www.tiktok.com/@/video/<id>` resolves when the author is unknown.
 
 ```bash

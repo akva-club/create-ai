@@ -10,7 +10,7 @@ from pydantic import JsonValue
 
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
-from backend.core.integrations.scrapecreators.errors import SCHEMA_CHANGED
+from backend.core.integrations.scrapecreators.errors import ACCOUNT_PRIVATE, SCHEMA_CHANGED
 from backend.core.integrations.scrapecreators.requests import HANDLE_PATTERN, TikTokUrls
 from backend.core.videos.metrics import format_timestamp
 
@@ -218,7 +218,13 @@ class ResponseParser:
     def profile_videos(
         self, payload: Mapping[str, JsonValue], handle: str | None = None
     ) -> VideoPage:
-        """Parse one page of creator videos; ``handle`` fills missing author handles."""
+        """Parse one page of creator videos; ``handle`` fills missing author handles.
+
+        Raises ACCOUNT_PRIVATE when the vendor reports a private account, which has
+        no video list.
+        """
+        if payload.get("account_private") is True:
+            raise DomainError(ACCOUNT_PRIVATE, "The creator's account is private.")
         return self._page(self._list(payload, "aweme_list"), handle)
 
     def keyword_videos(self, payload: Mapping[str, JsonValue]) -> VideoPage:

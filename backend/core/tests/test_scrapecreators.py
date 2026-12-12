@@ -446,6 +446,12 @@ class ResponseParserTests(SimpleTestCase):
             ["creatorId", "caption", "publishedAt", "likes", "comments", "shares"],
         )
 
+    def test_private_account_has_no_video_page(self) -> None:
+        """Report a private account explicitly instead of schema drift."""
+        with self.assertRaises(DomainError) as raised:
+            self.parser.profile_videos(fixture("profile_videos_private"), "fixture.private")
+        self.assertEqual(raised.exception.code, "ACCOUNT_PRIVATE")
+
     def test_video_page_bounds(self) -> None:
         """Keep at most 30 videos and treat null as an empty page."""
         rows: list[JsonValue] = [{"aweme_id": str(10**18 + i), "desc": "x"} for i in range(45)]
