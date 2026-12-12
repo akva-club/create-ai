@@ -3,8 +3,10 @@ import { ArrowUp, Square } from 'lucide-react'
 import { EMPTY_BRIEF, countryName, parseBrief } from './briefForm'
 import { load, save, signedIn, type Msg } from '../sessions/persist'
 import { INTAKE_MESSAGE_CHARS, intakeWindow } from '../intake/intake'
-import { getApiClient } from '../api/client'
-import type { BriefRevision, IntakeMessage } from '../api/types'
+import { ConversationFacts } from '../intake/ConversationFacts'
+import { importable } from '../intake/conversations'
+import { DomainError, getApiClient } from '../api/client'
+import type { BriefRevision, ConversationFact, IntakeMessage } from '../api/types'
 import type { Release } from '../board/AskBox'
 import { EASE_UI } from '../board/engine'
 
@@ -90,6 +92,9 @@ const Flag = ({ code }: { code: string }) =>
 
 
 // Hover tooltip on the send time: "Dec 12, 2026, 4:46 PM".
+/** A brief message as a conversation turn. */
+const turn = (m: Msg): IntakeMessage => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text })
+
 const SENT_AT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536e6], ['month', 2592e6], ['week', 6048e5], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]]
@@ -114,6 +119,9 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   const [guest] = useState(() => !signedIn())
   const [local, setLocal] = useState(saved?.local ?? false)
   const [msgs, setMsgs] = useState<Msg[]>(() => saved?.msgs ?? [])
+  // The account conversation the brief chat continues; guests have none.
+  const [memory, setMemory] = useState(() => load().conversation ?? null)
+  useEffect(() => save({ conversation: memory ?? undefined }), [memory])
   const [form, setForm] = useState(saved?.form ?? EMPTY_BRIEF)
   const [text, setText] = useState(saved?.text ?? '')
   const [answerError, setAnswerError] = useState('')
@@ -221,6 +229,13 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     e.preventDefault()
     void answer(text.trim())
   }
+  /** Store the facts the user keeps for this conversation. */
+  async function saveFacts(facts: Pick<ConversationFact, 'key' | 'value'>[]): Promise<void> {
+    if (!memory) return
+    const stored = await api.updateConversationFacts(memory.id, facts)
+    setMemory({ id: stored.id, facts: stored.facts })
+  }
+
   /** Send the message to the backend model and commit it with the reply; a failure returns it to the input. */
   async function answer(a: string): Promise<void> {
     if (!a || input || request.current) return
@@ -233,14 +248,31 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     setAnswerError('')
     setTyping(true)
     try {
-      const turns = intakeWindow(sent.map((m): IntakeMessage => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text })))
-      const result = await api.analyzeIntake(turns, controller.signal)
-      if (controller.signal.aborted) return
-      setMsgs([...sent, { from: 'ai', text: result.reply, at: Date.now() }])
+      let reply: string
+      if (signedIn()) {
+        // Accounts continue the stored conversation: the server keeps the turns and the facts.
+        let id = memory?.id
+        if (!id) {
+          const started = await api.startConversation(importable(msgs.map(turn)))
+          id = started.id
+          setMemory({ id, facts: started.facts })
+        }
+        const stored = await api.sendConversationMessage(id, a, controller.signal)
+        if (controller.signal.aborted) return
+        setMemory({ id: stored.id, facts: stored.facts })
+        reply = stored.messages[stored.messages.length - 1].content
+      } else {
+        const result = await api.analyzeIntake(intakeWindow(sent.map(turn)), controller.signal)
+        if (controller.signal.aborted) return
+        reply = result.reply
+      }
+      setMsgs([...sent, { from: 'ai', text: reply, at: Date.now() }])
     } catch (failure: unknown) {
       if (controller.signal.aborted) return
       setMsgs(msgs)
       setText(a)
+      // A conversation deleted elsewhere is unlinked, so the next message stores it again.
+      if (failure instanceof DomainError && failure.code === 'NOT_FOUND') setMemory(null)
       setAnswerError(failure instanceof Error ? failure.message : 'The reply could not be loaded.')
     } finally {
       if (request.current === controller) {
@@ -335,6 +367,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
           </li>
         )}
       </ol>
+      {memory && <ConversationFacts facts={memory.facts} disabled={typing} onSave={saveFacts} />}
       <form className="ask-row" onSubmit={send}>
         <input
           value={text}

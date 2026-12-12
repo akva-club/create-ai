@@ -1,4 +1,4 @@
-"""Public intake routes."""
+"""Guest intake routes."""
 
 from django.urls import path
 

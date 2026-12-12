@@ -1,12 +1,51 @@
-"""CSRF-protected task analysis for the public home input."""
+"""CSRF-protected task analysis for guests and stored conversations for accounts."""
 
-from django.http import HttpRequest, JsonResponse
-from pydantic import ValidationError
+from uuid import UUID
+
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from pydantic import BaseModel, ValidationError
 
 from backend.core.api.http import http_error, method_error, read_json
-from backend.core.application import intake_service
+from backend.core.application import conversation_service, intake_service
+from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
-from backend.core.intake.contracts import IntakeRequest
+from backend.core.intake.contracts import (
+    ConversationHistory,
+    FactsUpdate,
+    IntakeRequest,
+    TurnRequest,
+)
+from backend.core.intake.serialization import conversation_payload, conversation_summary
+from backend.core.sessions.decorators import authenticated_http
+
+STATUS = {
+    "AUTH_REQUIRED": 401,
+    "NOT_FOUND": 404,
+    "VALIDATION_ERROR": 400,
+    "UNSUPPORTED_SOURCE": 400,
+    "CONVERSATION_LIMIT": 409,
+    "CONVERSATION_CHANGED": 409,
+}
+
+
+def private(payload: JsonObject, status: int = 200) -> JsonResponse:
+    """Return a JSON response that no shared cache may keep."""
+    response = JsonResponse(payload, status=status)
+    response["Cache-Control"] = "private,no-store"
+    return response
+
+
+def failure(error: DomainError) -> JsonResponse:
+    """Map a domain error to its HTTP status; provider and model failures are 503."""
+    return http_error(error.code, error.message, STATUS.get(error.code, 503))
+
+
+def parsed[T: BaseModel](request: HttpRequest, contract: type[T], message: str) -> T:
+    """Validate a JSON body against a contract; raise VALIDATION_ERROR with ``message``."""
+    try:
+        return contract.model_validate(read_json(request))
+    except ValidationError:
+        raise DomainError("VALIDATION_ERROR", message) from None
 
 
 def analyze(request: HttpRequest) -> JsonResponse:
@@ -14,17 +53,81 @@ def analyze(request: HttpRequest) -> JsonResponse:
     if request.method != "POST":
         return method_error(["POST"])
     try:
-        try:
-            payload = IntakeRequest.model_validate(read_json(request))
-        except ValidationError:
-            raise DomainError(
-                "VALIDATION_ERROR",
-                "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
-            ) from None
+        payload = parsed(
+            request,
+            IntakeRequest,
+            "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
+        )
         result = intake_service().analyze(payload)
     except DomainError as error:
-        status = 400 if error.code in {"VALIDATION_ERROR", "UNSUPPORTED_SOURCE"} else 503
-        return http_error(error.code, error.message, status)
-    response = JsonResponse(result.model_dump(mode="json", by_alias=True))
-    response["Cache-Control"] = "private,no-store"
-    return response
+        return failure(error)
+    return private(result.model_dump(mode="json", by_alias=True))
+
+
+@authenticated_http
+def conversations(request: HttpRequest) -> HttpResponse:
+    """List the account's conversations or start one from complete earlier turns."""
+    if request.method not in {"GET", "POST"}:
+        return method_error(["GET", "POST"])
+    service = conversation_service()
+    try:
+        if request.method == "GET":
+            return private(
+                {
+                    "conversations": [
+                        conversation_summary(item, item.message_count)
+                        for item in service.conversations(request.user)
+                    ]
+                }
+            )
+        history = parsed(
+            request,
+            ConversationHistory,
+            "Use complete alternating turns starting with user; limit 40 messages.",
+        )
+        return private(conversation_payload(service.start(request.user, history)), 201)
+    except DomainError as error:
+        return failure(error)
+
+
+@authenticated_http
+def conversation(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
+    """Read or delete one conversation of the account."""
+    if request.method not in {"GET", "DELETE"}:
+        return method_error(["GET", "DELETE"])
+    service = conversation_service()
+    try:
+        if request.method == "GET":
+            return private(conversation_payload(service.owned(request.user, conversation_id)))
+        service.delete(request.user, conversation_id)
+        return HttpResponse(status=204)
+    except DomainError as error:
+        return failure(error)
+
+
+@authenticated_http
+def messages(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
+    """Answer the next user message of a conversation and return the stored conversation."""
+    if request.method != "POST":
+        return method_error(["POST"])
+    try:
+        turn = parsed(request, TurnRequest, "Send one message of 1-2000 characters.")
+        result = conversation_service().send(request.user, conversation_id, turn)
+        return private(conversation_payload(result))
+    except DomainError as error:
+        return failure(error)
+
+
+@authenticated_http
+def facts(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
+    """Replace the facts the user keeps for a conversation."""
+    if request.method != "PUT":
+        return method_error(["PUT"])
+    try:
+        update = parsed(
+            request, FactsUpdate, "List each known fact once with a value of 1-120 characters."
+        )
+        result = conversation_service().update_facts(request.user, conversation_id, update)
+        return private(conversation_payload(result))
+    except DomainError as error:
+        return failure(error)

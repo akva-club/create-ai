@@ -83,9 +83,88 @@ class TaskAnalysis(BaseModel):
     reply: str = Field(min_length=1, max_length=1800)
 
 
+FACT_KEYS = ("goal", "niche", "region", "available_time", "budget")
+type FactKey = Literal["goal", "niche", "region", "available_time", "budget"]
+
+
+class FactProposal(BaseModel):
+    """One user fact the model read from the conversation, with the user's exact words."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    key: FactKey
+    value: str = Field(min_length=1, max_length=120)
+    quote: str = Field(min_length=2, max_length=300)
+
+
+class TurnAnalysis(TaskAnalysis):
+    """The model's answer plus the facts it read from the user's messages."""
+
+    facts: list[FactProposal] = Field(default_factory=list, max_length=5)
+
+
 class IntakeResponse(TaskAnalysis):
     """One attributed answer and the facts actually available to its generator."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     model: str
     source: SourceObservation | None
+
+
+class ConversationHistory(BaseModel):
+    """Complete earlier turns imported into a new account conversation."""
+
+    model_config = ConfigDict(extra="forbid")
+    messages: list[IntakeMessage] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def validate_history(self) -> "ConversationHistory":
+        """Require complete alternating turns that start with the user."""
+        if len(self.messages) % 2 or any(
+            message.role != ("user" if index % 2 == 0 else "assistant")
+            for index, message in enumerate(self.messages)
+        ):
+            raise ValueError("History must alternate user and assistant and end with assistant.")
+        return self
+
+
+class TurnRequest(BaseModel):
+    """The next user message of an account conversation."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class FactEdit(BaseModel):
+    """A fact value written by the user."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    key: FactKey
+    value: str = Field(min_length=1, max_length=120)
+
+
+class FactsUpdate(BaseModel):
+    """The complete set of facts the user keeps; omitted facts are removed."""
+
+    model_config = ConfigDict(extra="forbid")
+    facts: list[FactEdit] = Field(max_length=len(FACT_KEYS))
+
+    @model_validator(mode="after")
+    def validate_keys(self) -> "FactsUpdate":
+        """Reject a fact listed twice."""
+        if len({fact.key for fact in self.facts}) != len(self.facts):
+            raise ValueError("Each fact may be listed once.")
+        return self
+
+
+class StoredFact(BaseModel):
+    """A fact as kept on a conversation; a null value records a removal.
+
+    ``position`` is the index of the message that grounds the fact, or of the last
+    message when the user edited it. Only a later message may replace it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    value: str | None
+    quote: str | None
+    position: int = Field(ge=-1)
+    edited: bool

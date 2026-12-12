@@ -5,6 +5,7 @@ from backend.core.browser.models import PageCapture
 from backend.core.campaigns.models import CampaignRun
 from backend.core.common.models import OperationLock, Record
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
+from backend.core.intake.models import Conversation, ConversationMessage
 from backend.core.integrations.models import ApiCall
 from backend.core.jobs.models import Job, JobCommand, JobEvent, Outbox
 from backend.core.outreach.models import DraftRevision
@@ -17,6 +18,8 @@ __all__ = [
     "ApiCall",
     "BriefRevision",
     "CampaignRun",
+    "Conversation",
+    "ConversationMessage",
     "Creator",
     "DataSnapshot",
     "DraftRevision",

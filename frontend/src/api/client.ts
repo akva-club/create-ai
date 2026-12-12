@@ -1,9 +1,9 @@
 import { DomainError } from './errors'
-import { parseIntakeResponse } from '../intake/intake'
+import { parseConversation, parseConversationList, parseIntakeResponse } from '../intake/intake'
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
-  AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
+  AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, Conversation, ConversationFact, ConversationSummary, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
   SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -108,6 +108,7 @@ export class ApiClient implements ProjectApi {
       body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     })
+    if (response.status === 204) return undefined as T
     const text = await response.text()
     let payload: unknown
     try {
@@ -172,6 +173,36 @@ export class ApiClient implements ProjectApi {
   async analyzeIntake(messages: IntakeMessage[], signal: AbortSignal): Promise<IntakeResponse> {
     await this.session()
     return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', { messages }, 90000, signal))
+  }
+
+  /** List the account's stored conversations, newest activity first. */
+  async conversations(): Promise<ConversationSummary[]> {
+    return parseConversationList(await this.request<unknown>('/conversations/'))
+  }
+
+  /** Read one stored conversation with its messages and facts. */
+  async conversation(id: string): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/`))
+  }
+
+  /** Store a new conversation, keeping complete earlier turns from this browser. */
+  async startConversation(messages: IntakeMessage[]): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>('/conversations/', 'POST', { messages }))
+  }
+
+  /** Answer the next message with the stored facts and recent turns as context. */
+  async sendConversationMessage(id: string, content: string, signal: AbortSignal): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content }, 90000, signal))
+  }
+
+  /** Keep exactly these facts; a fact left out is removed. */
+  async updateConversationFacts(id: string, facts: Pick<ConversationFact, 'key' | 'value'>[]): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/facts/`, 'PUT', { facts }))
+  }
+
+  /** Delete a stored conversation and its messages. */
+  async deleteConversation(id: string): Promise<void> {
+    await this.request<undefined>(`/conversations/${encodeURIComponent(id)}/`, 'DELETE')
   }
 
   /** Read the authenticated account's persisted project list. */

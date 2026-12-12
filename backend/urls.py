@@ -7,6 +7,7 @@ from backend.core.schema import schema
 urlpatterns = [
     path("api/browser/", include("backend.core.browser.urls")),
     path("api/intake/", include("backend.core.intake.urls")),
+    path("api/conversations/", include("backend.core.intake.conversation_urls")),
     path("api/session/", include("backend.core.sessions.urls")),
     path("api/uploads/", include("backend.core.uploads.urls")),
     path("api/projects/", include("backend.core.projects.urls")),

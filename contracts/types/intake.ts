@@ -28,3 +28,33 @@ export interface IntakeResponse {
   model: string;
   source: SourceObservation | null;
 }
+
+/** A fact the user stated; `quote` holds their words, null when they typed the value. */
+export interface ConversationFact {
+  key: 'goal' | 'niche' | 'region' | 'available_time' | 'budget';
+  value: string;
+  quote: string | null;
+  edited: boolean;
+}
+
+export interface ConversationMessage extends IntakeMessage {
+  /** The model that wrote an assistant message; null for user and imported messages. */
+  model: string | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+}
+
+/** An account conversation; the last source is the one of the latest turn that had one. */
+export interface Conversation extends ConversationSummary {
+  task: IntakeResponse['task'] | null;
+  messages: ConversationMessage[];
+  facts: ConversationFact[];
+  sources: SourceObservation[];
+  askedQuestions: string[];
+}
