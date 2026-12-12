@@ -40,12 +40,14 @@ export function SectionPage({ sec, index, mini, landed, onBack, project, data }:
           <span className="cat" aria-hidden>
             AKV—{String(index + 1).padStart(3, '0')}
           </span>
-          <button type="button" className="back mini-hide" onClick={onBack} tabIndex={mini ? -1 : 0}>
-            <ArrowLeft size={15} /> Board
-          </button>
-          <p className="kicker mini-hide">
-            <b>{String(index + 1).padStart(2, '0')}</b> / {String(SECTIONS.length).padStart(2, '0')} · {sec.title}
-          </p>
+          <div className="hero-top mini-hide">
+            <button type="button" className="back" onClick={onBack} tabIndex={mini ? -1 : 0}>
+              <ArrowLeft size={15} /> Board
+            </button>
+            <p className="kicker">
+              <b>{String(index + 1).padStart(2, '0')}</b> / {String(SECTIONS.length).padStart(2, '0')} · {sec.title}
+            </p>
+          </div>
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>
           <dl className="tiles">

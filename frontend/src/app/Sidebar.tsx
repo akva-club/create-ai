@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, FolderInput, FolderPlus, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2 } from 'lucide-react'
 import {
   addSection,
@@ -20,6 +20,11 @@ import {
 
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
+const WIDTH_KEY = 'akva:side-width'
+// Range the user can drag the panel width in (--sideW, app/sidebar.css).
+const MIN_WIDTH = 180
+const MAX_WIDTH = 360
+const fitWidth = (w: number): number => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(w)))
 
 /** Sidebar: new release and release history. A separate component, so list updates do not re-render the board. */
 export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
@@ -35,8 +40,30 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   const on = all.length > 0 && open
   // The class is set during render: the board (rendered after the panel) fits with the --side margin from the first frame.
   document.documentElement.classList.toggle('side-on', on)
-  // The panel appeared or hid: the board recomputes its fit (resize handler in Board.tsx).
-  useLayoutEffect(() => void dispatchEvent(new Event('resize')), [on])
+  const [width, setWidth] = useState(() => {
+    const saved = Number(localStorage.getItem(WIDTH_KEY))
+    return saved > 0 ? fitWidth(saved) : 220
+  })
+  // Set during render like the class above, so the board's first fit already uses this width.
+  document.documentElement.style.setProperty('--sideW', `${width}px`)
+  // The panel appeared, hid or changed width: the board recomputes its fit (resize handler in Board.tsx).
+  useLayoutEffect(() => void dispatchEvent(new Event('resize')), [on, width])
+  /** Drag the panel's right edge: the width follows the pointer within the range and is remembered on release. */
+  const startResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    document.documentElement.classList.add('side-resizing')
+    let last = width
+    const move = (ev: PointerEvent) => setWidth((last = fitWidth(ev.clientX)))
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      document.documentElement.classList.remove('side-resizing')
+      localStorage.setItem(WIDTH_KEY, String(last))
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up, { once: true })
+    handle.addEventListener('pointercancel', up, { once: true })
+  }
   const toggle = (v: boolean) => {
     setOpen(v)
     if (matchMedia(WIDE).matches) localStorage.setItem(SIDE_KEY, v ? 'open' : 'closed')
@@ -44,6 +71,12 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   const go = (f: () => void) => {
     if (!matchMedia(WIDE).matches) setOpen(false)
     onGo(f)
+  }
+  // The chat is already open: no reload and no opening animation, only the conversation scrolls to its latest message.
+  const toBottom = () => {
+    if (!matchMedia(WIDE).matches) setOpen(false)
+    const log = document.querySelector('.chat-log, .intake-log')
+    log?.scrollTo({ top: log.scrollHeight, behavior: 'smooth' })
   }
   // ⋯ opens the menu under the button; right click opens it under the cursor.
   const openMenu = (e: MouseEvent, at: Omit<MenuAt, 'x' | 'y'>) => {
@@ -55,7 +88,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   if (!all.length) return null
   const row = (c: ChatItem) => (
     <li key={c.id} className="side-row" onContextMenu={(e) => openMenu(e, { chat: c })}>
-      <button type="button" className="side-item" title={c.title} aria-current={c.active || undefined} onClick={() => go(() => openChat(c.id))}>
+      <button type="button" className="side-item" title={c.title} aria-current={c.active || undefined} onClick={() => (c.active ? toBottom() : go(() => openChat(c.id)))}>
         {c.title}
       </button>
       <button type="button" className="side-more" aria-label={`Options: ${c.title}`} aria-haspopup="menu" onClick={(e) => openMenu(e, { chat: c })}>
@@ -73,6 +106,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
           <PanelLeftOpen size={18} />
         </button>
       )}
+      <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={startResize} />
       <aside className="side" aria-label="Releases">
         <div className="side-brand">
           <span className="logo">A</span>

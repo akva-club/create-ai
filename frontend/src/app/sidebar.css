@@ -3,11 +3,13 @@
    An open section page (.page, z 40) fills the screen under it; section content starts right of the panel (--pad, board/styles/page.css). */
 :root {
   --side: 0px;
+  /* Panel width; the user drags its right edge within 180–360 px (Sidebar.tsx sets it inline on <html>). */
+  --sideW: 220px;
 }
 @media (min-width: 1100px) {
 
   :root {
-    --side: 220px;
+    --side: var(--sideW);
   }
 }
 /* The collapsed panel (or one without releases) slides out to the left; visibility keeps its buttons out of Tab order. */
@@ -19,12 +21,12 @@
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 41; /* above the section page (.page, z 40): the panel stays while a section is open */
-  width: 220px;
+  width: var(--sideW);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 10px 8px 60px;
+  padding: 24px 8px 74px; /* top and bottom match the chat's 24 px (section.ask, briefs/brief.css) */
   background: var(--well);
   border-right: 1px solid var(--surface);
   overflow-y: auto;
@@ -253,9 +255,6 @@
   padding: 0;
   border-radius: 8px;
 }
-body.flying .side-toggle {
-  visibility: hidden;
-}
 /* Narrow window: the panel is a drawer over the board, the board has no margin (--side 0). */
 @media (max-width: 1099px) {
   .side {
@@ -269,4 +268,36 @@ body.flying .side-toggle {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 8px;
+}
+/* Drag handle on the panel's right edge (wide window only): resizes the panel. */
+.side-resize {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sideW) - 3px);
+  width: 6px;
+  cursor: col-resize;
+  z-index: 43;
+  display: none;
+}
+.side-on .side-resize {
+  display: block;
+}
+.side-resize:hover,
+.side-resize:active {
+  background: var(--line-2);
+}
+@media (max-width: 1099px) {
+  .side-on .side-resize {
+    display: none;
+  }
+}
+/* While dragging, the panel and the board follow the pointer without easing. */
+.side-resizing .side,
+.side-resizing .account-menu {
+  transition: none;
+}
+.side-resizing body {
+  cursor: col-resize;
+  user-select: none;
 }

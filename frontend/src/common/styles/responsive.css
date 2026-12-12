@@ -24,8 +24,7 @@
   .chips {
     gap: 10px;
   }
-  .chip,
-  .chip-send {
+  .chip {
     height: 50px;
     padding: 0 20px;
     font-size: 20px;
@@ -58,13 +57,16 @@
     left: -300px;
     width: 600px;
   }
-  .back {
-    top: 64px;
-    left: 18px;
-  }
   .hero-body {
-    padding: 110px 18px 24px;
-    min-height: 260px;
+    padding: 12px 18px 18px;
+  }
+  /* clear the fixed panel toggle (top-left 8..42 px) */
+  .hero-top {
+    padding-left: 32px;
+  }
+  /* no room beside the top row */
+  .page .cat {
+    display: none;
   }
   .num,
   .cat {

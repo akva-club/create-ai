@@ -19,6 +19,8 @@ export interface SavedRelease {
 export interface Msg {
   from: 'ai' | 'me'
   text: string
+  /** Send time, epoch ms; absent on messages saved before it was recorded. */
+  at?: number
 }
 
 export interface SavedBrief {
@@ -63,7 +65,7 @@ function valid(d: unknown): d is Session {
     r !== null &&
     obj(b) &&
     Array.isArray(b.msgs) &&
-    b.msgs.every((m) => obj(m) && (m.from === 'ai' || m.from === 'me') && str(m.text)) &&
+    b.msgs.every((m) => obj(m) && (m.from === 'ai' || m.from === 'me') && str(m.text) && (m.at === undefined || Number.isFinite(m.at))) &&
     Number.isInteger(b.step) &&
     (b.step as number) >= 0 &&
     (b.step as number) <= BRIEF_QUESTIONS.length &&

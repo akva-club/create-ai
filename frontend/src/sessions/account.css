@@ -1,5 +1,5 @@
-/* Pinned to the bottom of the sidebar (.side, 220px wide) and slides with it; .side reserves room for it with padding-bottom. */
-.account-menu { position: fixed; bottom: 10px; left: 8px; z-index: 42; width: 204px; box-sizing: border-box; display: flex; gap: 8px; align-items: center; transform: translateX(-240px); visibility: hidden; transition: transform 0.3s cubic-bezier(0.65, 0, 0.35, 1), visibility 0s 0.3s; }
+/* Pinned to the bottom of the sidebar (.side, --sideW wide) and slides with it; .side reserves room for it with padding-bottom. */
+.account-menu { position: fixed; bottom: 24px; left: 8px; z-index: 42; width: calc(var(--sideW) - 16px); box-sizing: border-box; display: flex; gap: 8px; align-items: center; transform: translateX(calc(-1 * var(--sideW) - 20px)); visibility: hidden; transition: transform 0.3s cubic-bezier(0.65, 0, 0.35, 1), visibility 0s 0.3s; }
 .side-on .account-menu { transform: none; visibility: visible; transition: transform 0.3s cubic-bezier(0.65, 0, 0.35, 1); }
 .account-menu > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .account-menu > button { padding: 8px 12px; border-radius: 8px; }

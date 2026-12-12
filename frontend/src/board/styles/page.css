@@ -34,12 +34,15 @@
 .hero-body {
   position: relative;
   box-sizing: border-box;
-  min-height: max(230px, 34vh);
-  /* the top leaves room for the "Board" button (top 72 + 34) */
-  padding: 118px 48px 30px calc(48px + var(--pad));
+  padding: 14px 48px 20px calc(48px + var(--pad));
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+}
+.hero-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 /* Large catalog number: decor, not animated; the right edge follows the width visible in the card (CARD_W/k). */
 .num {
@@ -47,7 +50,7 @@
   left: calc(var(--cardW) * var(--ck) - 40px);
   bottom: 0;
   transform: translateX(-100%);
-  font: 700 calc(max(230px, 34vh) * 0.82) / 0.8 var(--f-head);
+  font: 700 180px / 0.8 var(--f-head);
   letter-spacing: -0.03em;
   color: rgba(255, 255, 255, 0.045);
   pointer-events: none;
@@ -55,7 +58,7 @@
 }
 .cat {
   position: absolute;
-  top: 36px;
+  top: 22px;
   left: calc(var(--cardW) * var(--ck) - 40px);
   transform: translateX(-100%);
   font: 500 12px var(--f-mono);
@@ -68,10 +71,7 @@
   height: var(--heroExt, 0px);
 }
 .back {
-  position: absolute;
-  top: 72px;
-  left: calc(48px + var(--pad));
-  height: 34px;
+  height: 30px;
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
@@ -100,8 +100,8 @@
   position: relative;
   z-index: 2;
   width: fit-content;
-  margin: 10px 0 10px;
-  font: 600 clamp(52px, 7.5vw, 112px) / 0.9 var(--f-head);
+  margin: 14px 0 6px;
+  font: 600 clamp(36px, 4.5vw, 64px) / 0.9 var(--f-head);
   text-transform: uppercase;
   letter-spacing: -0.005em;
   transform-origin: 0 0;
@@ -118,7 +118,7 @@
   display: grid;
   grid-template-columns: repeat(3, auto);
   justify-content: start;
-  margin: 22px 0 0;
+  margin: 14px 0 0;
   transform-origin: 0 0;
 }
 .tiles > div {
@@ -137,7 +137,7 @@
 }
 .tiles dd {
   margin: 4px 0 0;
-  font: 500 24px/1.1 var(--f-head);
+  font: 500 20px/1.1 var(--f-head);
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -186,7 +186,7 @@
   transform-origin: 0 0;
 }
 .page-content {
-  padding: 32px 48px 32px calc(48px + var(--pad));
+  padding: 24px 48px 32px calc(48px + var(--pad));
   animation: fade-up 0.35s var(--ease) both;
 }
 @keyframes fade-up {

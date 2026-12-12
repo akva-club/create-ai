@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowUp, Paperclip } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IntakeMessage } from '../api/types'
 import { IntakeAnalysis } from '../intake/IntakeAnalysis'
@@ -204,6 +204,12 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     }
   }
 
+  /** Cancel the pending analysis; the asked text returns to the input and nothing is committed. */
+  function stop(): void {
+    request.current?.abort()
+    setText(asked)
+  }
+
   /** Continue with provider-observed track fields, leaving artist confirmation to the brief. */
   function useTrack(): void {
     const source = conversation?.result.source
@@ -286,9 +292,15 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
         <button type="button" className="btn-ghost square" disabled={pending} aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} />
         </button>
-        <button type="submit" className="btn-primary square" disabled={pending || !text.trim()} aria-label="Analyze task">
-          <ArrowUp size={18} />
-        </button>
+        {pending ? (
+          <button type="button" className="btn-primary square" aria-label="Stop analysis" onClick={stop}>
+            <Square size={14} fill="currentColor" />
+          </button>
+        ) : (
+          <button type="submit" className="btn-primary square" disabled={!text.trim()} aria-label="Analyze task">
+            <ArrowUp size={24} />
+          </button>
+        )}
       </div>
       <p className="err" role="alert" aria-live="polite">
         {error}

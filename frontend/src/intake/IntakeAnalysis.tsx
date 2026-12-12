@@ -32,8 +32,11 @@ function SourceFacts({ source }: { source: SourceObservation }): ReactNode {
 export function IntakeAnalysis({ messages, result, pendingText, launch }: { messages: IntakeMessage[]; result: IntakeResponse | null; pendingText: string | null; launch: RefObject<DOMRect | null> }): ReactNode {
   const sent = useRef<HTMLLIElement>(null)
   const log = useRef<HTMLOListElement>(null)
+  // A conversation that is already there when the view opens shows at its end at once; only new messages scroll smoothly.
+  const first = useRef(true)
   useLayoutEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
+    log.current?.scrollTo({ top: log.current.scrollHeight, behavior: first.current ? 'auto' : 'smooth' })
+    first.current = false
   }, [messages.length, pendingText])
   useLayoutEffect(() => {
     const from = launch.current
@@ -51,7 +54,7 @@ export function IntakeAnalysis({ messages, result, pendingText, launch }: { mess
   if (result?.source) rows.push(<li key="source"><SourceFacts key={result.source.url} source={result.source} /></li>)
   if (pendingText !== null) rows.push(
     <li key={messages.length} ref={sent} className="intake-message user"><span className="label">You</span><p>{pendingText}</p></li>,
-    <li key="thinking" className="intake-message assistant" role="status">Reading sources and analyzing your task…</li>,
+    <li key="thinking" className="intake-message assistant" role="status" aria-label="Reading sources and analyzing your task"><p className="typing">Thinking<span /><span /><span /></p></li>,
   )
   return <ol ref={log} className="intake-log" role="log" aria-label="Task analysis" aria-live="polite">{rows}</ol>
 }

@@ -244,8 +244,9 @@
   height: 64px;
 }
 .ask-head .cover {
-  width: 40px;
-  height: 40px;
+  /* the full height of the three header lines (title, label, URL) */
+  width: 65px;
+  height: 65px;
 }
 .ask-head .cover img {
   display: block;
@@ -254,10 +255,10 @@
   object-fit: cover;
 }
 .ask-head .disc {
-  left: 14px;
-  top: 4px;
-  width: 32px;
-  height: 32px;
+  left: 24px;
+  top: 6px;
+  width: 54px;
+  height: 54px;
 }
 .err {
   /* Exactly one line: 1em is less than line-height, so text appearing would shift the centered field. */

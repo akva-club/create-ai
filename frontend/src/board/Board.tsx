@@ -17,6 +17,8 @@ const side = () => parseFloat(getComputedStyle(document.documentElement).getProp
 const panel = () => (document.documentElement.classList.contains('side-on') ? side() : 0)
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
+// On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and a chat with cards morphs from it.
+let lastAsk: DOMRect | null = null
 
 const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
@@ -127,7 +129,7 @@ export default function Board() {
   useLayoutEffect(() => {
     if (!release || release === boot.release || reduced()) return
     const G = gRef.current
-    const a = geometry(G.vw, G.vh, 'intake', G.side).overview
+    const a = geometry(G.vw, G.vh, 'intake', G.side, G.panel).overview
     if (a.s === G.overview.s) return
     const o = { duration: 900, easing: EASE_UI }
     const anims = [
@@ -136,6 +138,36 @@ export default function Board() {
     ]
     return () => anims.forEach((x) => x.cancel())
   }, [release])
+
+  // Chat switch into a chat with cards: the chat block slides from the previous chat's place and width to its own.
+  useLayoutEffect(() => {
+    const el = board.current!.querySelector<HTMLElement>('.ask')!
+    const from = lastAsk
+    let anim: Animation | undefined
+    if (from && boot.ready && !reduced()) {
+      const G = gRef.current
+      const to = el.getBoundingClientRect()
+      const [w, h] = G.ask
+      // Block size scales by camera zoom × askQ; its centre moves with the camera zoom only.
+      const f = to.width / w
+      const s = G.overview.s
+      const [dx, dy] = [(from.x + from.width / 2 - to.x - to.width / 2) / s, (from.y + from.height / 2 - to.y - to.height / 2) / s]
+      const [wp, hp] = [from.width / f, from.height / f]
+      if (Math.abs(from.width - to.width) > 1 || Math.abs(dx * s) > 1) {
+        anim = el.animate(
+          [
+            { width: `${wp}px`, height: `${hp}px`, left: `${dx - wp / 2}px`, top: `${dy - hp / 2}px` },
+            { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px` },
+          ],
+          { duration: 450, easing: EASE_UI },
+        )
+      }
+    }
+    return () => {
+      lastAsk = el.getBoundingClientRect()
+      anim?.cancel()
+    }
+  }, [])
 
   const stage = useRef<Stage>(boot.stage)
   const create = useCallback((r: Release) => {
@@ -158,7 +190,7 @@ export default function Board() {
   useLayoutEffect(() => {
     if (!ready || boot.ready || reduced()) return
     const G = gRef.current
-    const B = geometry(G.vw, G.vh, 'brief', G.side)
+    const B = geometry(G.vw, G.vh, 'brief', G.side, G.panel)
     const { cams } = flight(G, B.overview, G.overview)
     const calm = 'cubic-bezier(.3,0,.15,1)' // zero speed at the start, long deceleration
     const anims: Animation[] = [
@@ -346,7 +378,9 @@ export default function Board() {
       const G = gRef.current
       const [from, to] = [G.side, side()]
       const [p0, p1] = [G.panel, panel()]
-      if ((from === to && p0 === p1) || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to, p1))
+      // Dragging the panel edge (.side-resizing, Sidebar.tsx): the board follows the pointer at once, without easing.
+      const dragging = document.documentElement.classList.contains('side-resizing')
+      if ((from === to && p0 === p1) || dragging || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to, p1))
       const t0 = performance.now()
       const el = document.querySelector('.side')
       // The chat follows the panel's real edge, read each frame: a parallel timer lags the CSS transition by a frame.
@@ -389,6 +423,7 @@ export default function Board() {
     '--askW': `${g.ask[0]}px`,
     '--askH': `${g.ask[1]}px`,
     '--askQ': g.askQ,
+    '--chatPad': `${g.pad}px`,
   } as CSSProperties
 
   return (
