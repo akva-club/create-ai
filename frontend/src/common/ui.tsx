@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { CircleAlert, Info, TriangleAlert } from 'lucide-react'
+import { CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
 import { STATUS_LABEL } from './format'
 import type { Notice } from './notices'
 
@@ -7,13 +7,19 @@ const TONE: Record<string, string> = {
   LIVE: 'ok', READY: 'ok', OLLAMA: 'ok',
   FAILED: 'err',
   PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn', TEMPLATE_FALLBACK: 'warn',
-  RUNNING: 'info', RENDERING: 'info',
+  RENDERING: 'info',
 }
 
-/** Status pill: tone comes from `tone`, or from the API `status`; text from `children` or the status label. */
+/** Status pill: tone comes from `tone`, or from the API `status`; text from `children` or the status label. A running status shows a spinner. */
 export function Badge({ status, tone, children }: { status?: string; tone?: string; children?: ReactNode }) {
   const t = tone ?? (status ? TONE[status] : undefined) ?? 'muted'
-  return <span className={`badge badge-${t}`}>{children ?? (status ? (STATUS_LABEL[status] ?? status) : null)}</span>
+  const loading = !children && status === 'RUNNING'
+  return (
+    <span className={`badge badge-${t}`} role={loading ? 'status' : undefined}>
+      {loading && <Loader2 size={11} className="cr-spin" aria-hidden />}
+      {children ?? (status ? (STATUS_LABEL[status] ?? status) : null)}
+    </span>
+  )
 }
 
 /** Placeholder for a section or list with nothing to show yet. */

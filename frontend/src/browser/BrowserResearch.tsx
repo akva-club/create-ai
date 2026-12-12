@@ -4,6 +4,7 @@ import { getApiClient } from '../api/client'
 import type { BrowserControl, BrowserJob } from '../api/types'
 import { browserObject, parseBrowserJob, TERMINAL_BROWSER_STATES } from './contracts'
 import { notice } from '../common/notices'
+import { STATUS_LABEL } from '../common/format'
 
 /** Observe actual Chromium work and submit durable guidance without treating frames as HTML. */
 export function BrowserResearch({ target }: { target: string }): ReactNode {
@@ -131,7 +132,7 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
     <button type="button" className="btn-ghost browser-hide" aria-label="Hide browser panel" onClick={() => setOpen(false)}>Hide</button>
     <div className="browser-toolbar">
       <button type="button" className="btn-ghost" disabled={pending || active || !target.trim()} onClick={start}>Research sources in Chromium</button>
-      {job && <span role="status">{job.status.replaceAll('_', ' ')} · {connected ? 'Live' : 'Disconnected'}</span>}
+      {job && <span role="status">{STATUS_LABEL[job.status] ?? job.status.replaceAll('_', ' ')} · {connected ? 'Live' : 'Disconnected'}</span>}
     </div>
     <p className="muted small">Uses the task input above. Sign in to browse public sources. Guidance can provide a revised search or an HTTPS reference.</p>
     {job && <>
