@@ -117,6 +117,7 @@ class IntakeService:
             "(400 EUR = 40000) and reserveBps (10% = 1000). Each action is a distinct "
             "English sentence of 6-12 words starting with a verb. Cover creator fit, post "
             "sequence, funded posts, opening shot and a channel test with a metric. "
+            "In actions describe what to fund, never repeat amounts or percentages. "
             + self.rules.plain_text_instruction(QUOTABLE)
         )
         result = self.generator.generate(
@@ -174,6 +175,7 @@ class IntakeService:
                 "return just the changed fields. Confirm the result without repeating the request. "
                 "Use action only to replace the selected card recommendation. Use integer EUR "
                 "cents (600 EUR = 60000) and reserve basis points (10% = 1000). "
+                "A budget change alone must leave reserveBps and action null. "
                 "Do not start a questionnaire, spend money or replace unrelated fields. "
                 "Respect facts in memory. In facts include only details stated by the user, "
                 "with an exact quote from their message and a short English value. "
@@ -189,7 +191,7 @@ class IntakeService:
         self._validate_copy([result.copy.reply], release.source)
         if result.copy.changes is not None:
             try:
-                updated = result.copy.changes.apply(release.brief, section)
+                updated = result.copy.changes.apply(release.brief, section, messages[-1].content)
             except ValueError as error:
                 raise DomainError("LLM_UNAVAILABLE", "The model returned invalid edits.") from error
             self._validate_copy(

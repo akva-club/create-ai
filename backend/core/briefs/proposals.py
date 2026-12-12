@@ -1,5 +1,6 @@
 """Structured recommendations for a release and optional changes requested in chat."""
 
+import re
 from datetime import date
 from typing import Annotated, Literal
 
@@ -10,9 +11,8 @@ from backend.core.briefs.countries import valid_country_code
 from backend.core.common.validation import MAX_MONEY
 
 type Section = Literal["creators", "plan", "budget", "video", "marketing"]
-type Action = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=12, max_length=400)
-]
+ACTION_TEXT = StringConstraints(strip_whitespace=True, min_length=12, max_length=400)
+type Action = Annotated[str, ACTION_TEXT]
 type Topic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 type Keywords = Annotated[list[Topic], Field(min_length=1, max_length=8)]
 type Languages = Annotated[list[Topic], Field(min_length=1, max_length=5)]
@@ -28,7 +28,7 @@ class BriefActions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     creators: Action
     plan: Action
-    budget: Action
+    budget: Annotated[str, ACTION_TEXT] = Field(json_schema_extra={"pattern": r"^[^0-9%]+$"})
     video: Action
     marketing: Action
 
@@ -107,10 +107,24 @@ class BriefChanges(BaseModel):
     start_date: str | None = Field(default=None, max_length=10)
     action: Action | None = None
 
-    def apply(self, current: ReleaseBrief, section: Section | None) -> ReleaseBrief:
+    def apply(self, current: ReleaseBrief, section: Section | None, message: str) -> ReleaseBrief:
         """Update supplied fields and only the active card, then validate the entire result."""
         fields = current.model_dump(mode="json")
-        fields.update(self.model_dump(exclude_none=True, exclude={"action"}))
+        edits = self.model_dump(exclude_none=True, exclude={"action"})
+        # The model can emit a spurious reserveBps when only the total was mentioned.
+        if self.reserve_bps is not None and not re.search(
+            r"%|\b(?:reserve|buffer|contingency|bps|percent|basis points)\b", message, re.I
+        ):
+            edits.pop("reserve_bps")
+        fields.update(edits)
+        if current.budget_minor != fields["budget_minor"]:
+            # An earlier recommendation can quote the former total in cents.
+            fields["actions"]["budget"] = re.sub(
+                rf"(?<![\d.,]){current.budget_minor}\s+cents?\b",
+                f"{fields['budget_minor']} cents",
+                current.actions.budget,
+                flags=re.I,
+            )
         if self.action is not None:
             if section is None:
                 raise ValueError("A card action requires an active section.")

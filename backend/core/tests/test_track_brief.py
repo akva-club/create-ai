@@ -73,6 +73,20 @@ def proposal() -> ReleaseBrief:
 
 
 class ProposalSchemaTests(SimpleTestCase):
+    def test_total_edit_preserves_reserve_and_replaces_outdated_total(self) -> None:
+        """A budget-only message cannot change the reserve or leave an old quote in the card."""
+        brief = proposal()
+        brief.actions.budget = "Allocate 43000 cents for two clips."
+        updated = BriefChanges(budgetMinor=60000, reserveBps=1).apply(
+            brief, "budget", "Set the budget to 600 EUR, leave everything else unchanged."
+        )
+        self.assertEqual(updated.reserve_bps, 1000)
+        self.assertEqual(updated.budget_minor, 60000)
+        self.assertEqual(updated.actions.budget, "Allocate 60000 cents for two clips.")
+        self.assertEqual(brief.actions.budget, "Allocate 43000 cents for two clips.")
+        changed = BriefChanges(reserveBps=500).apply(updated, "budget", "Use a 5% reserve.")
+        self.assertEqual(changed.reserve_bps, 500)
+
     def test_country_generation_uses_bounded_syntax_and_validates_actual_markets(self) -> None:
         """Keep constrained decoding small and normalize the common UK label to ISO GB."""
         items = ReleaseBrief.model_json_schema()["$defs"]["Country"]
