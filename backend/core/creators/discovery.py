@@ -1,7 +1,7 @@
-"""Creator discovery: provider search, enrichment, scoring and saved search runs."""
+"""Creator discovery: provider search, parallel enrichment, scoring and saved runs."""
 
 from collections.abc import Callable
-from copy import deepcopy
+from dataclasses import dataclass, field
 from datetime import datetime
 from time import monotonic
 from typing import Protocol
@@ -10,11 +10,19 @@ from uuid import UUID
 from django.utils import timezone
 
 from backend.core.briefs.models import BriefRevision
+from backend.core.common.concurrency import TaskRunner
 from backend.core.common.operations import operation
-from backend.core.common.types import Actor, Identifier, JsonObject
+from backend.core.common.types import Actor, Identifier
 from backend.core.common.validation import identifier, invalid
-from backend.core.creators.matches import MatchAssembler, SearchResult, SearchStatus, public_video
+from backend.core.creators.matches import (
+    MatchAssembler,
+    SavedSearch,
+    SearchResult,
+    SearchStatus,
+    public_video,
+)
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun
+from backend.core.creators.runs import Outcome, SearchRunRecorder
 from backend.core.creators.services import result_creator
 from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.errors import QUOTA_EXCEEDED
@@ -26,8 +34,6 @@ from backend.core.projects.services import owned
 
 MAX_CANDIDATES = 5
 ENRICHMENT_DEADLINE_SECONDS = 75.0
-
-type Outcome = tuple[str, JsonObject]
 
 
 class CreatorSource(Protocol):
@@ -64,39 +70,53 @@ class CreatorSource(Protocol):
         ...
 
 
-class CreditMeter(Protocol):
-    """Spendable provider credits and the charges of one operation."""
+class QuotaReader(Protocol):
+    """Spendable provider credits."""
 
     def status(self) -> QuotaStatus:
         """Return the current quota."""
         ...
 
-    def charged(self, operation_id: UUID) -> int:
-        """Return the credits charged for ``operation_id``."""
-        ...
+
+@dataclass(frozen=True)
+class Enrichment:
+    """Profile and video page of one candidate, and the errors of steps that failed."""
+
+    handle: str
+    profile: FetchedSnapshot | None = None
+    videos: FetchedSnapshot | None = None
+    errors: list[DomainError] = field(default_factory=list)
+
+    @property
+    def fetched(self) -> list[FetchedSnapshot]:
+        """Return the snapshots this enrichment produced."""
+        return [snapshot for snapshot in (self.profile, self.videos) if snapshot is not None]
 
 
 class CreatorDiscovery:
     """Search, enrich and score creators for a project and save each run.
 
-    Every entrypoint holds the project's operation lock; provider calls happen
-    outside database transactions. A failed run is saved as FAILED and its domain
-    error is raised.
+    Every entrypoint holds the project's operation lock. Candidates are enriched in
+    parallel; provider calls happen outside database transactions.
     """
 
     def __init__(
         self,
         source: CreatorSource,
-        meter: CreditMeter,
+        quota: QuotaReader,
+        runs: SearchRunRecorder,
         assembler: MatchAssembler,
+        runner: TaskRunner,
         *,
         clock: Callable[[], datetime] = timezone.now,
         timer: Callable[[], float] = monotonic,
     ) -> None:
-        """Bind the provider source, the credit meter, the match assembler and clocks."""
+        """Bind the provider source, quota, run recorder, match assembler and runner."""
         self.source = source
-        self.meter = meter
+        self.quota = quota
+        self.runs = runs
         self.assembler = assembler
+        self.runner = runner
         self._clock = clock
         self._timer = timer
 
@@ -109,10 +129,10 @@ class CreatorDiscovery:
             invalid("Confirm a brief before searching for creators.")
         with operation(project) as operation_id:
             self._require_credits(OperationCosts.SEARCH)
-            run = SearchRun.objects.create(
-                id=operation_id, project=project, brief=brief, query=query
+            run = self.runs.start(project, brief, query, operation_id)
+            return self.runs.complete(
+                run, lambda: self._search(project, brief, query, operation_id)
             )
-            return self._complete(run, lambda: self._search(project, brief, query, operation_id))
 
     def verify_audience(
         self, user: Actor, project_id: Identifier, creator_id: Identifier, refresh: bool
@@ -142,78 +162,93 @@ class CreatorDiscovery:
         )
         if source is None or source.status in (SearchStatus.RUNNING, SearchStatus.FAILED):
             invalid("A completed search from this project is required.")
+        saved = SavedSearch(source.result)
         creator_key = str(identifier(creator_id))
-        if creator_key not in {match.get("creatorId") for match in source.result["matches"]}:
+        if creator_key not in saved.creator_ids:
             invalid("The creator is absent from this search.")
         creator = Creator.objects.get(pk=creator_key)
         with operation(project) as operation_id:
             self._require_credits(OperationCosts.REFRESH_CREATOR)
-            run = SearchRun.objects.create(
-                id=operation_id, project=project, brief=source.brief, query=source.query
-            )
-            return self._complete(
-                run, lambda: self._refreshed(project, source, creator, operation_id)
+            run = self.runs.start(project, source.brief, source.query, operation_id)
+            return self.runs.complete(
+                run, lambda: self._refreshed(project, source, saved, creator, operation_id)
             )
 
     def _search(
         self, project: Project, brief: BriefRevision, query: str, operation_id: UUID
     ) -> Outcome:
-        """Fetch candidates, their profiles and videos, then references."""
+        """Fetch candidates, enrich them in parallel, then fetch references."""
         started = self._timer()
         search = self.source.users_search(project, query, refresh=False, operation_id=operation_id)
-        candidates = search.snapshot.data["creators"][:MAX_CANDIDATES]
-        result = SearchResult(search, len(candidates))
+        handles = [str(row["handle"]) for row in search.snapshot.data["creators"]]
+        handles = handles[:MAX_CANDIDATES]
+        result = SearchResult(search, len(handles))
+        enrichments = self.runner.map(
+            lambda handle: self._enrich(project, handle, operation_id, started), handles
+        )
         now = self._clock()
-        for candidate in candidates:
-            handle = str(candidate["handle"])
-            if self._timer() - started > ENRICHMENT_DEADLINE_SECONDS:
-                result.fail(self._deadline(), handle=handle)
-                continue
-            try:
-                profile = result.fetched(
-                    self.source.profile(project, handle, refresh=False, operation_id=operation_id)
-                )
-            except DomainError as error:
-                result.fail(error, handle=handle)
-                continue
-            creator = self._profile_creator(profile)
-            try:
-                videos = result.fetched(
-                    self.source.profile_videos(
-                        project, creator, refresh=False, operation_id=operation_id
+        for enrichment in enrichments:
+            for error in enrichment.errors:
+                result.fail(error, handle=enrichment.handle)
+            for snapshot in enrichment.fetched:
+                result.record(snapshot)
+            if enrichment.profile is not None:
+                creator = self._profile_creator(enrichment.profile)
+                result.matches.append(
+                    self.assembler.match(
+                        creator,
+                        enrichment.profile,
+                        enrichment.videos,
+                        search_snapshot_id=result.search_snapshot_id,
+                        keywords=brief.data["keywords"],
+                        audience_verified=self._audience_verified(project, creator),
+                        now=now,
                     )
                 )
-            except DomainError as error:
-                result.fail(error, handle=handle)
-                videos = None
-            result.matches.append(
-                self.assembler.match(
-                    creator,
-                    profile,
-                    videos,
-                    search_snapshot_id=result.search_snapshot_id,
-                    keywords=brief.data["keywords"],
-                    audience_verified=self._audience_verified(project, creator),
-                    now=now,
-                )
-            )
-        if self._timer() - started > ENRICHMENT_DEADLINE_SECONDS:
+        if self._expired(started):
             result.fail(self._deadline(), query=query)
+            return result.status, result.payload()
+        try:
+            references = self.source.references(
+                project, query, refresh=False, operation_id=operation_id
+            )
+        except DomainError as error:
+            result.fail(error, query=query)
         else:
-            try:
-                references = result.fetched(
-                    self.source.references(project, query, refresh=False, operation_id=operation_id)
-                )
-                result.references = [
-                    public_video(video, references.provenance)
-                    for video in references.snapshot.data["videos"]
-                ]
-            except DomainError as error:
-                result.fail(error, query=query)
+            result.record(references)
+            result.references = [
+                public_video(video, references.provenance)
+                for video in references.snapshot.data["videos"]
+            ]
         return result.status, result.payload()
 
+    def _enrich(
+        self, project: Project, handle: str, operation_id: UUID, started: float
+    ) -> Enrichment:
+        """Fetch one candidate's profile and video page; runs on a worker thread."""
+        if self._expired(started):
+            return Enrichment(handle, errors=[self._deadline()])
+        try:
+            profile = self.source.profile(project, handle, refresh=False, operation_id=operation_id)
+        except DomainError as error:
+            return Enrichment(handle, errors=[error])
+        if self._expired(started):
+            return Enrichment(handle, profile, errors=[self._deadline()])
+        try:
+            videos = self.source.profile_videos(
+                project, self._profile_creator(profile), refresh=False, operation_id=operation_id
+            )
+        except DomainError as error:
+            return Enrichment(handle, profile, errors=[error])
+        return Enrichment(handle, profile, videos)
+
     def _refreshed(
-        self, project: Project, source: SearchRun, creator: Creator, operation_id: UUID
+        self,
+        project: Project,
+        source: SearchRun,
+        saved: SavedSearch,
+        creator: Creator,
+        operation_id: UUID,
     ) -> Outcome:
         """Refetch one creator and reuse every other saved source of ``source``."""
         profile = self.source.profile(
@@ -228,52 +263,23 @@ class CreatorDiscovery:
             creator,
             profile,
             videos,
-            search_snapshot_id=str(source.result["provenance"]["snapshotId"]),
+            search_snapshot_id=saved.search_snapshot_id,
             keywords=source.brief.data["keywords"],
             audience_verified=self._audience_verified(project, creator),
             now=self._clock(),
         )
-        result = {
-            key: deepcopy(source.result[key])
-            for key in ("matches", "references", "partialErrors", "provenance")
-        }
-        result["matches"] = [
-            refreshed if match["creatorId"] == str(creator.pk) else match
-            for match in result["matches"]
-        ]
-        return SearchStatus.MIXED, result
-
-    def _complete(self, run: SearchRun, build: Callable[[], Outcome]) -> SearchRun:
-        """Save the outcome of ``build``; save FAILED and re-raise when it fails."""
-        try:
-            status, result = build()
-            self._finish(run, status, result)
-        except DomainError as error:
-            failure = {"code": error.code, "message": error.message, "query": run.query}
-            self._finish(run, SearchStatus.FAILED, {"partialErrors": [failure]})
-            raise
-        finally:
-            SearchRun.objects.filter(pk=run.pk, status=SearchStatus.RUNNING).update(
-                status=SearchStatus.FAILED, finished_at=self._clock()
-            )
-        run.refresh_from_db()
-        return run
-
-    def _finish(self, run: SearchRun, status: str, result: JsonObject) -> None:
-        """Write the final status, result and charged credits of a running run."""
-        SearchRun.objects.filter(pk=run.pk, status=SearchStatus.RUNNING).update(
-            status=status,
-            result=result,
-            credits=self.meter.charged(run.pk),
-            finished_at=self._clock(),
-        )
+        return SearchStatus.MIXED, saved.replacing(refreshed)
 
     def _require_credits(self, cost: int) -> None:
         """Raise QUOTA_EXCEEDED unless the operation's upper credit bound is spendable."""
-        if not self.meter.status().can_spend(cost):
+        if not self.quota.status().can_spend(cost):
             raise DomainError(
                 QUOTA_EXCEEDED, f"This operation may need up to {cost} provider credits."
             )
+
+    def _expired(self, started: float) -> bool:
+        """Return True once the enrichment time budget has run out."""
+        return self._timer() - started > ENRICHMENT_DEADLINE_SECONDS
 
     @staticmethod
     def _profile_creator(profile: FetchedSnapshot) -> Creator:

@@ -1,6 +1,8 @@
 """Creator matches and search results assembled from provider snapshots."""
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import JsonValue
@@ -15,6 +17,7 @@ from backend.core.integrations.scrapecreators.snapshots import FetchedSnapshot
 
 AUDIENCE_VERIFIED = "PROVIDER_ESTIMATE"
 AUDIENCE_UNKNOWN = "UNKNOWN"
+RESULT_KEYS = ("matches", "references", "partialErrors", "provenance")
 
 
 class SearchStatus:
@@ -101,10 +104,9 @@ class SearchResult:
         self.partial_errors: list[JsonObject] = []
         self._cached = [search.cached]
 
-    def fetched(self, snapshot: FetchedSnapshot) -> FetchedSnapshot:
-        """Record whether a snapshot came from the cache and return it."""
+    def record(self, snapshot: FetchedSnapshot) -> None:
+        """Record whether a snapshot used by this run came from the cache."""
         self._cached.append(snapshot.cached)
-        return snapshot
 
     def fail(
         self, error: DomainError, *, handle: str | None = None, query: str | None = None
@@ -132,9 +134,31 @@ class SearchResult:
 
     def payload(self) -> JsonObject:
         """Return the stored SearchRun result."""
-        return {
-            "matches": self.matches,
-            "references": self.references,
-            "partialErrors": self.partial_errors,
-            "provenance": self.provenance,
-        }
+        values = (self.matches, self.references, self.partial_errors, self.provenance)
+        return dict(zip(RESULT_KEYS, values, strict=True))
+
+
+@dataclass(frozen=True)
+class SavedSearch:
+    """Read and derive from the stored result of a completed search run."""
+
+    result: JsonObject
+
+    @property
+    def creator_ids(self) -> set[str]:
+        """Return the IDs of the creators matched by the run."""
+        return {str(match["creatorId"]) for match in self.result["matches"]}
+
+    @property
+    def search_snapshot_id(self) -> str:
+        """Return the ID of the creator search snapshot the run started from."""
+        return str(self.result["provenance"]["snapshotId"])
+
+    def replacing(self, match: JsonObject) -> JsonObject:
+        """Return a copy of the result with the same creator's match replaced."""
+        copy = {key: deepcopy(self.result[key]) for key in RESULT_KEYS}
+        copy["matches"] = [
+            match if saved["creatorId"] == match["creatorId"] else saved
+            for saved in copy["matches"]
+        ]
+        return copy

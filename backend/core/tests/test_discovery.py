@@ -2,22 +2,25 @@
 
 import json
 import uuid
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.test import Client, TestCase, TransactionTestCase
 from django.utils import timezone
 from pydantic import JsonValue
 
 from backend.core.briefs.models import BriefRevision
 from backend.core.campaigns.context import retrieve_context
+from backend.core.common.concurrency import ThreadedRunner
 from backend.core.common.models import OperationLock
 from backend.core.common.types import JsonObject
 from backend.core.creators.discovery import CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
+from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import (
     WARNING_AUDIENCE_UNVERIFIED,
     WARNING_VIDEO_PAGE_INCOMPLETE,
@@ -69,6 +72,7 @@ class SyntheticVendor(Vendor):
         super().__init__({})
         self.failures = failures or {}
         self.creators = HANDLES
+        self.private: set[str] = set()
 
     def answer(self, key: str, path: str, params: dict[str, str]) -> FakeResponse:
         """Return a synthetic response, or the configured failure."""
@@ -98,6 +102,8 @@ class SyntheticVendor(Vendor):
                 },
                 "stats": {"followerCount": 5000},
             }
+        if path == VIDEOS and params["handle"] in self.private:
+            return reply(200, fixture("profile_videos_private"))
         if path == VIDEOS:
             handle = params["handle"]
             rows = [video(handle, n, days) for n, days in enumerate((2, 5, 9, 40))]
@@ -106,6 +112,14 @@ class SyntheticVendor(Vendor):
             rows = [{"aweme_info": video(HANDLES[0], 9, 1)}]
             bodies[KEYWORDS] = {**ENVELOPE, "search_item_list": rows}
         return reply(200, bodies[path])
+
+
+class InlineRunner:
+    """Run tasks one after another on the calling thread, inside the test transaction."""
+
+    def map[T, R](self, function: Callable[[T], R], items: Sequence[T]) -> list[R]:
+        """Return ``function(item)`` for every item, in order."""
+        return [function(item) for item in items]
 
 
 class Timer:
@@ -123,8 +137,10 @@ class Timer:
         return current
 
 
-class DiscoveryTestCase(TestCase):
-    def setUp(self) -> None:
+class DiscoverySetup:
+    """Project, brief and funded provider shared by discovery tests."""
+
+    def prepare(self) -> None:
         """Create a project with a confirmed brief and a funded provider key."""
         self.user = get_user_model().objects.create_user(username=f"discovery-{uuid.uuid4()}")
         self.project = Project.objects.create(
@@ -138,12 +154,16 @@ class DiscoveryTestCase(TestCase):
         self.provider.account.refresh()
         self.discovery = self.build_discovery()
 
-    def build_discovery(self, timer: Timer | None = None) -> CreatorDiscovery:
-        """Compose discovery over the stubbed provider."""
+    def build_discovery(
+        self, timer: Timer | None = None, runner: InlineRunner | ThreadedRunner | None = None
+    ) -> CreatorDiscovery:
+        """Compose discovery over the stubbed provider as the application does."""
         return CreatorDiscovery(
             self.provider.gateway,
             self.provider.ledger,
+            SearchRunRecorder(self.provider.ledger),
             MatchAssembler(ContentScorer()),
+            runner or InlineRunner(),
             timer=timer or Timer(0.1),
         )
 
@@ -154,6 +174,12 @@ class DiscoveryTestCase(TestCase):
     def paid(self) -> list[str]:
         """Return the paths of paid vendor requests in order."""
         return [path for _, path in self.vendor.log if path != BALANCE]
+
+
+class DiscoveryTestCase(DiscoverySetup, TestCase):
+    def setUp(self) -> None:
+        """Prepare the shared fixtures inside the test transaction."""
+        self.prepare()
 
 
 class SearchTests(DiscoveryTestCase):
@@ -219,6 +245,20 @@ class SearchTests(DiscoveryTestCase):
             [(e["code"], e["handle"]) for e in run.result["partialErrors"]],
             [("UPSTREAM_UNAVAILABLE", "indie.two"), ("UPSTREAM_UNAVAILABLE", "indie.three")],
         )
+
+    def test_private_account_keeps_the_creator_without_videos(self) -> None:
+        """Report ACCOUNT_PRIVATE for a private video page and keep the profile match."""
+        self.vendor.private = {"indie.four"}
+        run = self.search()
+        self.assertEqual(run.status, "PARTIAL")
+        self.assertEqual(
+            [(e["code"], e["handle"]) for e in run.result["partialErrors"]],
+            [("ACCOUNT_PRIVATE", "indie.four")],
+        )
+        private = run.result["matches"][3]
+        self.assertEqual(private["profile"]["handle"], "indie.four")
+        self.assertIn(WARNING_VIDEO_PAGE_INCOMPLETE, private["warnings"])
+        self.assertEqual(run.credits, 12)
 
     def test_deadline_stops_enrichment(self) -> None:
         """Skip enrichment and references after the time budget, without spending."""
@@ -410,3 +450,16 @@ class GraphQLTests(DiscoveryTestCase):
         )
         self.assertEqual(result["errors"][0]["extensions"]["code"], "VALIDATION_ERROR")
         self.assertFalse(DataSnapshot.objects.exists())
+
+
+class ThreadedSearchTests(DiscoverySetup, TransactionTestCase):
+    def test_parallel_enrichment_matches_sequential_order(self) -> None:
+        """Enrich on worker threads with their own connections and keep candidate order."""
+        self.prepare()
+        discovery = self.build_discovery(runner=ThreadedRunner(5))
+        run = discovery.search(self.user, self.project.pk, "indie pop")
+        self.assertEqual((run.status, run.credits), ("LIVE", 12))
+        handles = [m["profile"]["handle"] for m in run.result["matches"]]
+        self.assertEqual(handles, list(HANDLES[:5]))
+        self.assertEqual(ApiCall.objects.filter(operation_id=run.pk).count(), 12)
+        self.assertFalse(OperationLock.objects.exists())

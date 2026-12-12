@@ -71,7 +71,7 @@ class ScrapeCreatorsClient:
     """Thread-safe vendor transport: one GET with the given key, no retries, no key state."""
 
     BASE_URL = "https://api.scrapecreators.com"
-    TIMEOUT_SECONDS = 18.0
+    TIMEOUT_SECONDS = 30.0  # per blocking socket operation; vendor guidance
     MAX_RESPONSE_BYTES = 4 * 1024 * 1024
     STATUS_ERRORS = {
         400: (SCHEMA_CHANGED, "Provider rejected the request parameters."),
