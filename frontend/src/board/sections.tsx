@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
-import { ReleaseChat, type ReleaseChatState } from '../intake/ReleaseChat'
+import type { ReleaseChatState } from '../intake/ReleaseChat'
 import type { ProjectState } from '../projects/useProject'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
@@ -68,11 +68,6 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, chat, br
       <main className="page-main">
         {landed && project && (
           <div className="page-content">
-            {brief?.actions && <section className="card-guidance">
-              <h2 className="label">Suggested next step</h2>
-              <p>{brief.actions[sec.id]}</p>
-              {chat?.conversation?.result?.brief && <ReleaseChat chat={chat} section={sec.id} label={`Ask about ${sec.title.toLowerCase()} or add details`} />}
-            </section>}
             {project.project && sec.Body ? (
               <sec.Body key={project.project.brief?.id} project={project.project} reload={project.reload} />
             ) : project.error ? (

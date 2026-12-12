@@ -3,7 +3,7 @@ import { parseConversation, parseConversationList, parseDraftResponse, parseInta
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
-  AudienceSnapshot, BriefDraftRequest, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, BriefSection, IntakeMessage, IntakeRequest, IntakeResponse, Project,
+  AudienceSnapshot, BriefDraftRequest, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -202,8 +202,8 @@ export class ApiClient implements ProjectApi {
   }
 
   /** Answer the next message with the stored facts and recent turns as context. */
-  async sendConversationMessage(id: string, content: string, signal: AbortSignal, section?: BriefSection, revisionId?: string): Promise<Conversation> {
-    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, section, revisionId }, RELEASE_TIMEOUT_MS, signal))
+  async sendConversationMessage(id: string, content: string, signal: AbortSignal, revisionId?: string): Promise<Conversation> {
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, revisionId }, RELEASE_TIMEOUT_MS, signal))
   }
 
   /** Keep exactly these facts; a fact left out is removed. */
