@@ -17,10 +17,13 @@ class IdeaValidator:
     IGNORED_NAMES = frozenset({"pov", "tiktok", "fyp", "foryou", "foryoupage", "viral", "trend"})
     APOSTROPHE = re.compile(r"['’]")
 
-    def __init__(self, sample: ResearchSample, allowed_texts: Iterable[str]) -> None:
+    def __init__(
+        self, sample: ResearchSample, allowed_texts: Iterable[str], examples: Iterable[str] = ()
+    ) -> None:
         """Bind the aliases and captions the model saw and the names the brief confirms."""
         self.visible = {str(video["evidenceAlias"]): video for video in sample.visible}
         captions = [str(video.get("caption") or "") for video in self.visible.values()]
+        captions.extend(examples)
         self.sources = SourceCaptions(captions)
         self.foreign = self.foreign_names(captions, allowed_texts)
 

@@ -16,7 +16,7 @@ from backend.core.errors import DomainError
 def is_search_host(url: str) -> bool:
     """Keep search and tracking pages out of original-source evidence."""
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    return host == "bing.com" or host.endswith(".bing.com")
+    return host in {"bing.com", "google.com"} or host.endswith((".bing.com", ".google.com"))
 
 
 def original(capture: PageCapture) -> bool:
@@ -38,8 +38,21 @@ def subject_key(text: str) -> str:
     return re.sub(r"[\W_]", "", normalize_text(text))
 
 
+def result_url(url: str) -> str:
+    """Unwrap only known result redirects locally before validating the destination."""
+    parsed = urlsplit(url)
+    if parsed.hostname in {"www.google.com", "google.com"} and parsed.path == "/url":
+        params = parse_qs(parsed.query)
+        return (params.get("url") or params.get("q") or [""])[0]
+    if parsed.hostname in {"www.bing.com", "bing.com"} and parsed.path == "/ck/a":
+        encoded = parse_qs(parsed.query).get("u", [""])[0]
+        if encoded.startswith("a1"):
+            return base64.urlsafe_b64decode(encoded[2:] + "===").decode()
+    return url
+
+
 def destinations(links: JsonValue, subject: str = "") -> list[str]:
-    """Resolve Bing result wrappers locally and validate up to three distinct public pages."""
+    """Validate up to three distinct public pages matching the optional subject."""
     selected: list[str] = []
     required = subject_key(subject)
     if not isinstance(links, list):
@@ -50,11 +63,7 @@ def destinations(links: JsonValue, subject: str = "") -> list[str]:
         try:
             if len(url) > 4000:
                 continue
-            if is_search_host(url):
-                encoded = parse_qs(urlsplit(url).query).get("u", [""])[0]
-                if not encoded.startswith("a1"):
-                    continue
-                url = base64.urlsafe_b64decode(encoded[2:] + "===").decode()
+            url = result_url(url)
             if required and (
                 required not in subject_key(str(link.get("title", "")))
                 and required not in subject_key(unquote(url))
@@ -63,6 +72,7 @@ def destinations(links: JsonValue, subject: str = "") -> list[str]:
             if (
                 len(url) <= 2000
                 and url.startswith("https://")
+                and "\\" not in url
                 and not is_search_host(url)
                 and url not in selected
                 and navigation_url(url) == url

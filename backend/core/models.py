@@ -20,6 +20,7 @@ from backend.core.marketing.models import (
     MarketingPlan,
     MarketingResult,
     MarketingSearch,
+    MarketingTrend,
     Placement,
 )
 from backend.core.outreach.models import DraftRevision
@@ -47,6 +48,7 @@ __all__ = [
     "MarketingPlan",
     "MarketingResult",
     "MarketingSearch",
+    "MarketingTrend",
     "Placement",
     "OperationLock",
     "Outbox",

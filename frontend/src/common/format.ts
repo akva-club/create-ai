@@ -6,6 +6,13 @@ const UNITS: [bigint, string][] = [
   [1_000n, 'K'],
 ]
 
+const REGIONS = new Intl.DisplayNames(['en'], { type: 'region' })
+
+/** Display the English region name or the supplied country code if it is unknown. */
+export function countryName(code: string): string {
+  return /^[A-Z]{2}$/.test(code) ? REGIONS.of(code) ?? code : code
+}
+
 /** "1900000" → "1.9M"; null → "—". */
 export function compact(v: string | null): string {
   if (v == null) return '—'

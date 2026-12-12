@@ -102,4 +102,5 @@ SOURCE_SHAPES = {
     "AUDIENCE": fields("creatorId measurementWindow coverage completeness verification")
     | {"countries": [fields("countryCode share")]},
     "RESEARCH": {"videos": [VIDEO]},
+    "TRENDING": {"videos": [VIDEO]},
 }

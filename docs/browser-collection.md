@@ -1,8 +1,9 @@
 # Chromium source collection
 
 Signed-in track submissions open the [artist research pane](intake.md#artist-research)
-beside the draft. The search can include a server-selected public reference and
-limits search results to matching titles or URL slugs. The same browser worker,
+beside the draft. Artist searches use Google and can include a server-selected
+public reference. The worker limits automatic visits to matching titles or URL
+slugs plus the reference. The same browser worker,
 session checks, stream and capacity limits apply to both intake and Marketing.
 Chromium requests a dark color scheme and applies automatic dark rendering
 to light pages before streaming. Search capture waits up to six seconds for
@@ -13,6 +14,10 @@ select **Find opportunities**. Automatic mode checks up to three search results
 and then closes. A direct HTTPS reference opens a single page. Uncheck automatic
 inspection to guide the session manually. Use **View Chromium research** to see
 live frames, a cursor labelled `Agent`, source captures and search results.
+The cursor follows the worker's actual mouse movements as it opens a page,
+reviews visible headings and scrolls through the content. The viewer scales
+coordinates to the image and stops the animation outside an active session.
+Reduced motion removes interpolation and decorative particles.
 In manual mode, **Inspect** sends a result as the next reference. Guidance can
 be a revised search query or an explicit HTTPS URL.
 
@@ -54,6 +59,10 @@ The broker uses AOF and no eviction. PostgreSQL retains accepted jobs, ordered
 events, control commands, ownership epochs, and outbox publications.
 
 Captured HTML is written atomically under `data/browser/<job-id>/<sha256>.html`.
+YouTube watch pages use the rendered video metadata element
+(`youtube-metadata-v1`), excluding comments and recommendations. If the
+description is in a separate panel, the capture includes the public description
+meta tag and its text from the same document.
 PostgreSQL retains URL, title, observed time, checksum, parser version, bounded
 plain text, and the artifact reference. Raw HTML is not served as executable UI.
 This is the initial capture store; cross-project reuse, object storage, retention
@@ -100,9 +109,14 @@ applies before the first navigation as well as between subsequent actions.
   deadline, bounded DNS/connect/read/write waits.
 - Stream: up to five frames per second when Chromium produces changing frames;
   slow viewers drop obsolete frames. Static pages can retain the same frame.
+  Ordered `pointer` events carry `x` and `y` in the 1280 × 800 viewport even
+  when the page does not repaint. Scroll events report observed vertical movement.
 
-Bing is the sole supported web search engine in this block. A missing result
-structure produces `SEARCH_BLOCKED`, not another engine or synthetic results.
+Artist research submits explicit Google searches. Free-form Marketing queries
+and manual guidance use Bing. Neither switches engines on failure. A verification
+challenge or missing visible results produces `SEARCH_BLOCKED`. When the artist
+job includes an independent reference, the worker records the search failure and
+still inspects that reference. The viewer reports the unavailable search.
 An unavailable capture directory produces `CAPTURE_STORAGE_UNAVAILABLE`.
 The browser job records the error even when [intake](intake.md#artist-research)
 continues the brief automatically with the original metadata.
@@ -129,7 +143,7 @@ Start PostgreSQL, both Redis instances, and egress first. The check creates a
 uniquely named temporary PostgreSQL database and isolated artifact directory,
 then starts actual ASGI, dispatcher, and Celery processes. It sends real HTTP and
 WebSocket requests, opens public pages and a real Bing query in sandboxed Chromium,
-and verifies capture, JPEG frames, guidance, pause/resume, cancellation, ownership,
+and verifies capture, JPEG frames, pointer movement, guidance, pause/resume, cancellation, ownership,
 CSRF, Origin rejection, logout revocation, and private-address egress rejection.
 It also kills the isolated prefork worker process and verifies recovery with a new
 ownership epoch while retaining the accepted operation. It destroys the temporary

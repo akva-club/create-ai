@@ -81,7 +81,6 @@
 }
 .cr-filter[aria-pressed='true'] {
   color: var(--warn);
-  border-color: rgba(242, 196, 107, 0.5);
 }
 .cr-partial {
   display: grid;
@@ -102,11 +101,10 @@
   border-radius: 10px;
   min-width: 0;
 }
-/* On an open page a card lies on the table: bevel and contact shadow; under the cursor it lifts and tilts toward it
-   (common/cardTilt.ts) with a glare. Not inside a board card: extra shadows there cost GPU per frame in flight. */
+/* Limit shadows and tilt to the open page to keep board transitions lightweight. */
 .page .cr-card {
   position: relative;
-  box-shadow: var(--edge-light), var(--rest-shadow);
+  box-shadow: var(--rest-shadow);
   transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease), opacity 0.2s var(--ease);
 }
 .page .cr-card::after {
@@ -123,7 +121,7 @@
 .page .cr-card:hover,
 .page .cr-card:focus-within {
   z-index: 1;
-  box-shadow: var(--edge-light), var(--hover-shadow);
+  box-shadow: var(--hover-shadow);
 }
 .page .cr-card:hover::after {
   opacity: 1;
@@ -255,7 +253,6 @@
   display: grid;
   gap: 10px;
   padding-top: 18px;
-  border-top: 1px solid var(--line);
 }
 .dr-h {
   font: 600 18px var(--f-head);
@@ -312,7 +309,7 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--card);
 }
 .cr-progress-bar {
   height: 3px;

@@ -1,6 +1,7 @@
 """Regression coverage for research ownership, evidence and campaign cost assumptions."""
 
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from django.contrib.auth.models import AnonymousUser, User
@@ -59,7 +60,9 @@ class ArtistResearchTests(TestCase):
         """Block generation during browsing and preserve bounded, attributable evidence."""
         draft = self.start(track())
         job = Job.objects.get(pk=draft.research.job_id, owner=self.user)
-        self.assertIn("Test Artist", job.input["target"])
+        target = urlsplit(job.input["target"])
+        self.assertEqual((target.hostname, target.path), ("www.google.com", "/search"))
+        self.assertIn("Test Artist", parse_qs(target.query)["q"][0])
         self.assertNotIn("Private goal", str(job.input))
         self.assertTrue(job.input["automatic"])
         self.assertEqual(self.advance(draft).draft.research.job_id, job.id)
@@ -67,7 +70,7 @@ class ArtistResearchTests(TestCase):
         for actor in (AnonymousUser(), User.objects.create_user(username="other")):
             with self.assertRaises(DomainError):
                 self.service.draft(DraftRequest(draft_token=draft.token), actor, today=TODAY)
-        capture(job, "https://www.bing.com/search?q=artist", "Test Artist album snippets")
+        capture(job, job.input["target"], "Test Artist album snippets")
         capture(job, "https://127.0.0.1/", "Test Artist music")
         capture(job, "https://news.example/other", "Other band's chart history.")
         capture(job, "https://news.example/terms", "Test Artist permission is required.")
@@ -100,7 +103,7 @@ class ArtistResearchTests(TestCase):
         """Empty evidence defaults to metadata and an explicit retry reuses the next job."""
         draft = self.start(track())
         job = Job.objects.get()
-        capture(job, "https://www.bing.com/search?q=artist", "Test Artist topped music charts.")
+        capture(job, job.input["target"], "Test Artist topped music charts.")
         job.status = Job.Status.SUCCEEDED
         job.save()
         failed = self.advance(draft).draft
@@ -189,7 +192,7 @@ class ArtistResearchTests(TestCase):
         job.status = Job.Status.SUCCEEDED
         job.save()
         next_draft = self.advance(draft).draft
-        self.assertIn("Test Artist", next_draft.research.target)
+        self.assertIn("Test Artist", parse_qs(urlsplit(next_draft.research.target).query)["q"][0])
         self.assertEqual(next_draft.source, source)
         self.assertEqual(self.advance(draft).draft.research, next_draft.research)
         self.assertEqual(Job.objects.count(), 2)
@@ -218,7 +221,7 @@ class ArtistResearchTests(TestCase):
         )
         draft = self.start(source)
         job = Job.objects.get()
-        self.assertIn("The Signals", job.input["target"])
+        self.assertIn("The Signals", parse_qs(urlsplit(job.input["target"]).query)["q"][0])
         self.assertNotIn("Archive", job.input["target"])
         capture(
             job,
@@ -236,6 +239,32 @@ class ArtistResearchTests(TestCase):
         self.assertNotIn("unrelated", result.artist_sources[0].excerpt)
         for clue in ("trip hop", "Evening Light", "2 awards"):
             self.assertIn(clue, result.artist_sources[0].excerpt)
+
+    def test_uncredited_mix_uses_the_video_and_does_not_infer_a_performer(self) -> None:
+        """Use the canonical video without crediting its inspiration."""
+        source = track().model_copy(
+            update={
+                "provider": "YouTube",
+                "url": "https://www.youtube.com/watch?v=abcdefghijk",
+                "artist": "Archive channel",
+                "artist_role": "uploader",
+                "title": "The Signals Inspired Mix | Late Night Beats",
+            }
+        )
+        draft = self.start(source)
+        job = Job.objects.get()
+        self.assertEqual(job.input["reference"], source.url)
+        self.assertEqual(job.input["subject"], "The Signals Inspired Mix")
+        query = parse_qs(urlsplit(job.input["target"]).query)
+        self.assertEqual(query["q"], ["The Signals Inspired Mix music"])
+        capture(job, "https://consent.google.com/", f"{source.title} music snippets")
+        capture(job, source.url, f"{source.title}\nAn independent electronic music collection.")
+        job.status = Job.Status.SUCCEEDED
+        job.save()
+        result = self.advance(draft).draft.source
+        self.assertEqual(result.artist_role, "uploader")
+        self.assertEqual(result.artist, source.artist)
+        self.assertEqual([page.url for page in result.artist_sources], [source.url])
 
     def test_guests_do_not_launch_a_browser_and_cannot_supply_sources(self) -> None:
         """Only server-verified pages can enter a signed draft."""

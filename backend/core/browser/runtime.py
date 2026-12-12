@@ -10,11 +10,11 @@ from uuid import UUID, uuid4
 
 from channels.db import database_sync_to_async
 from django.conf import settings
-from playwright.async_api import Browser, CDPSession, Error, Page, Route, async_playwright
+from playwright.async_api import Browser, CDPSession, Error, Locator, Page, Route, async_playwright
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from pydantic import JsonValue
 
-from backend.core.browser.contracts import navigation_url
+from backend.core.browser.contracts import BING_SEARCH, GOOGLE_SEARCH, navigation_url
 from backend.core.browser.frames import FrameStore
 from backend.core.browser.results import destinations
 from backend.core.browser.state import SessionState
@@ -22,6 +22,8 @@ from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.jobs.models import Job
 from backend.core.jobs.services import finish
+
+VIEWPORT_WIDTH, VIEWPORT_HEIGHT = 1280, 800
 
 
 class BrowserSession:
@@ -73,9 +75,12 @@ class BrowserSession:
         last_sent = 0.0
         while not self.stopped.is_set():
             payload = await self.frame_queue.get()
+            # Keep the trailing frame when a page finishes painting within one interval.
+            await asyncio.sleep(max(0, last_sent + 0.2 - time.monotonic()))
+            for _ in range(self.frame_queue.qsize()):
+                await cdp.send("Page.screencastFrameAck", {"sessionId": payload["sessionId"]})
+                payload = self.frame_queue.get_nowait()
             await cdp.send("Page.screencastFrameAck", {"sessionId": payload["sessionId"]})
-            if time.monotonic() - last_sent < 0.2:
-                continue
             data = payload.get("data")
             if not isinstance(data, str) or len(data) > 1400000:
                 continue
@@ -89,8 +94,8 @@ class BrowserSession:
                         "id": self.frame_number,
                         "epoch": self.epoch,
                         "capturedAt": time.time(),
-                        "width": 1280,
-                        "height": 800,
+                        "width": VIEWPORT_WIDTH,
+                        "height": VIEWPORT_HEIGHT,
                         "cursor": self.cursor,
                     },
                 )
@@ -109,14 +114,32 @@ class BrowserSession:
         else:
             await route.abort("blockedbyclient")
 
-    async def capture(self, page: Page) -> None:
+    async def capture(self, page: Page, *, video: Locator | None = None) -> None:
         """Write verified raw HTML atomically, then register bounded text and provenance."""
-        navigation_url(page.url)
-        raw = (await page.content()).encode()
+        url = navigation_url(page.url)
+        if video is not None:
+            # Some watch layouts move the description out of the visible metadata panel.
+            markup, text = await video.evaluate(
+                """node => {
+                    const preview = node.querySelector('#description-inline-expander')?.innerText
+                        ? null : document.head.querySelector('meta[name="description"]')
+                    return [(preview?.outerHTML ?? '') + node.outerHTML,
+                        [node.innerText, preview?.content].filter(Boolean).join('\\n')]
+                }""",
+                timeout=5000,
+            )
+            raw = markup.encode()
+            parser = "youtube-metadata-v1"
+        else:
+            raw = (await page.content()).encode()
+            parser = "page-text-v1"
         if len(raw) > 2 * 1024 * 1024:
             raise DomainError("PAGE_TOO_LARGE", "The captured page exceeds two MiB.")
         title = await page.title()
-        text = (await page.locator("body").inner_text(timeout=5000))[:20000]
+        if video is None:
+            text = await page.locator("body").inner_text(timeout=5000)
+        if page.url != url:
+            raise DomainError("SOURCE_UNAVAILABLE", "The page changed during capture.")
         digest = hashlib.sha256(raw).hexdigest()
         relative = f"{self.job_id}/{digest}.html"
         try:
@@ -126,7 +149,7 @@ class BrowserSession:
                 "CAPTURE_STORAGE_UNAVAILABLE", "The browser could not save the captured page."
             ) from error
         await database_sync_to_async(self.state.capture)(
-            page.url, title, text, digest, relative, len(raw)
+            url, title, text[:20000], digest, relative, len(raw), parser_version=parser
         )
 
     def write_artifact(self, relative: str, raw: bytes) -> None:
@@ -143,42 +166,106 @@ class BrowserSession:
         finally:
             temporary.unlink(missing_ok=True)
 
+    async def point(self, page: Page, x: float, y: float) -> None:
+        """Publish the actual Chromium position even when no new frame is painted."""
+        if self.cursor == {"x": x, "y": y}:
+            return
+        await page.mouse.move(x, y, steps=6)
+        self.cursor = {"x": x, "y": y}
+        await database_sync_to_async(self.state.emit)("pointer", self.cursor)
+
+    async def point_at(self, page: Page, content: Locator, *, last: bool = False) -> None:
+        """Move to a measured heading or passage within the current Chromium viewport."""
+        point = await content.evaluate_all(
+            """(nodes, last) => {
+                const boxes = nodes.slice(0, 40).map(node => node.getBoundingClientRect())
+                    .filter(r => r.width && r.height && r.left >= 0 && r.left < innerWidth
+                        && r.top >= 0 && r.top < innerHeight)
+                const box = boxes.at(last ? -1 : 0)
+                return box && [Math.min(box.left + Math.min(box.width * .3, 140), innerWidth - 1),
+                    Math.min(box.top + Math.min(box.height * .5, 64), innerHeight - 1)]
+            }""",
+            last,
+        )
+        if point:
+            await self.point(page, *point)
+
+    async def review(self, page: Page, content: Locator) -> None:
+        """Follow real content across a bounded scroll and let the viewer see both positions."""
+        await self.point_at(page, content)
+        await asyncio.sleep(0.4)
+        start, remaining = await page.evaluate(
+            "[scrollY, document.documentElement.scrollHeight - innerHeight - scrollY]"
+        )
+        if remaining > 0:
+            await page.mouse.wheel(0, min(420, remaining))
+            # The wheel call returns before the compositor applies the scroll.
+            await asyncio.sleep(0.25)
+            moved = await page.evaluate("scrollY") - start
+            if moved:
+                await database_sync_to_async(self.state.emit)("scroll", {"deltaY": moved})
+        await self.point_at(page, content, last=True)
+        await asyncio.sleep(0.45)
+
+    async def search_links(self, page: Page, google: bool) -> JsonValue:
+        """Inspect visible result headings only. A challenge page supplies no evidence."""
+        selector = (
+            ":is(#search, #rso, #main) a[href] h3:visible"
+            if google
+            else "#b_results h2 a[href]:visible"
+        )
+        results = page.locator(selector)
+        try:
+            await results.first.wait_for(state="visible", timeout=6000)
+        except PlaywrightTimeoutError as error:
+            raise DomainError(
+                "SEARCH_BLOCKED", "The search engine returned no visible results."
+            ) from error
+        await self.review(page, results)
+        links: JsonValue = await results.evaluate_all(
+            "nodes => nodes.slice(0, 5).map(node => "
+            "({title: node.innerText.trim().slice(0, 200), url: node.closest('a').href}))"
+        )
+        if not links:
+            raise DomainError(
+                "SEARCH_BLOCKED", "The search engine returned no extractable results."
+            )
+        return links
+
     async def navigate(self, page: Page, target: str) -> list[str] | None:
         """Open a validated target, emit actual actions, and capture available evidence."""
         url = navigation_url(target)
         await database_sync_to_async(self.state.status)(Job.Status.RUNNING)
         await database_sync_to_async(self.state.begin_navigation)(url)
-        response = await page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        await self.point(page, VIEWPORT_WIDTH / 3, 64)
+        try:
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        except PlaywrightTimeoutError as error:
+            raise DomainError("SOURCE_UNAVAILABLE", "The page took too long to open.") from error
+        google = url.startswith(GOOGLE_SEARCH)
+        if google and (
+            page.url.startswith(("https://www.google.com/sorry/", "https://consent.google.com/"))
+            or (response is not None and response.status in {403, 429})
+        ):
+            raise DomainError("SEARCH_BLOCKED", "Google requires verification to show results.")
         if response is None or response.status >= 400:
             raise DomainError("SOURCE_UNAVAILABLE", "The source did not return a successful page.")
-        search = url.startswith("https://www.bing.com/search?")
-        if search:
-            results = page.locator("#b_results h2 a:visible")
-            try:
-                await results.first.wait_for(state="visible", timeout=6000)
-            except PlaywrightTimeoutError as error:
-                raise DomainError(
-                    "SEARCH_BLOCKED", "The search engine returned no visible results."
-                ) from error
-        await self.capture(page)
-        await page.mouse.move(640, 500)
-        self.cursor = {"x": 640.0, "y": 500.0}
-        await database_sync_to_async(self.state.emit)("pointer", self.cursor)
-        await page.mouse.wheel(0, 420)
-        await database_sync_to_async(self.state.emit)("scroll", {"deltaY": 420})
-        if search:
-            links: JsonValue = await results.evaluate_all(
-                "nodes => nodes.slice(0, 5).map(a => "
-                "({title: a.textContent.trim().slice(0, 200), url: a.href}))"
-            )
+        if google or url.startswith(BING_SEARCH):
+            links = await self.search_links(page, google)
+            await self.capture(page)
             await database_sync_to_async(self.state.emit)("search_results", {"results": links})
-            if not links:
-                raise DomainError(
-                    "SEARCH_BLOCKED", "The search engine returned no extractable results."
-                )
             return destinations(
                 links, self.current.input.get("subject", "") if self.current else ""
             )
+        video = None
+        if page.url.startswith("https://www.youtube.com/watch?"):
+            video = page.locator("ytd-watch-metadata, #above-the-fold").first
+            content = video.locator("h1:visible, #description:visible")
+            await content.first.wait_for(timeout=6000)
+        else:
+            content = page.locator("h1:visible, h2:visible, p:visible")
+        await self.review(page, content)
+        await self.capture(page, video=video)
         return None
 
     async def inspect_results(self, page: Page, urls: list[str]) -> None:
@@ -280,7 +367,7 @@ class BrowserSession:
                 )
                 try:
                     context = await browser.new_context(
-                        viewport={"width": 1280, "height": 800},
+                        viewport={"width": VIEWPORT_WIDTH, "height": VIEWPORT_HEIGHT},
                         color_scheme="dark",
                         locale="en-US",
                         accept_downloads=False,
@@ -293,7 +380,12 @@ class BrowserSession:
                     cdp.on("Page.screencastFrame", self.queue_frame)
                     await cdp.send(
                         "Page.startScreencast",
-                        {"format": "jpeg", "quality": 55, "maxWidth": 1280, "maxHeight": 800},
+                        {
+                            "format": "jpeg",
+                            "quality": 55,
+                            "maxWidth": VIEWPORT_WIDTH,
+                            "maxHeight": VIEWPORT_HEIGHT,
+                        },
                     )
                     tasks = [
                         asyncio.create_task(self.watch(browser)),

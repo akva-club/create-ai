@@ -219,14 +219,16 @@
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 12px;
 }
+.ve-viewer, .ve-inspector, .ve-timeline, .ve-drop {
+  background: var(--card);
+  box-shadow: var(--rest-shadow);
+}
 .ve-viewer {
   display: grid;
   gap: 10px;
   justify-items: center;
   padding: 14px;
   border-radius: 12px;
-  background: #050505;
-  border: 1px solid var(--line);
 }
 .ve-stage {
   position: relative;
@@ -297,7 +299,6 @@
   width: 32px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--line-2);
   border-radius: 6px;
   background: none;
 }
@@ -331,8 +332,6 @@
   gap: 10px;
   padding: 14px;
   border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
 }
 .ve-inspector h3 {
   margin: 0;
@@ -370,8 +369,6 @@
   gap: 8px;
   padding: 10px;
   border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
 }
 .ve-zoom {
   width: 110px;
@@ -396,12 +393,10 @@
   gap: 8px;
   margin-top: 8px;
   padding: 40px 20px;
-  border: 2px dashed var(--line-2);
   border-radius: 14px;
   text-align: center;
 }
 .ve-drop.ve-dropping {
-  border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .ve-dropmask {
@@ -409,7 +404,6 @@
   inset: 0;
   display: grid;
   place-items: center;
-  border: 2px dashed var(--accent);
   border-radius: 14px;
   background: color-mix(in srgb, var(--page) 80%, transparent);
   font: 600 16px var(--f-head);

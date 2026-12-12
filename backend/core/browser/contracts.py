@@ -2,12 +2,20 @@
 
 import ipaddress
 from typing import Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.core.errors import DomainError
+
+GOOGLE_SEARCH = "https://www.google.com/search?"
+BING_SEARCH = "https://www.bing.com/search?"
+
+
+def google_search(query: str) -> str:
+    """Encode public artist terms as a single Google query, without search operators from URLs."""
+    return GOOGLE_SEARCH + urlencode({"q": query, "hl": "en"})
 
 
 def public_host(host: str) -> bool:
@@ -23,11 +31,11 @@ def public_host(host: str) -> bool:
 
 
 def navigation_url(target: str) -> str:
-    """Convert a query to the configured Bing search or validate a public HTTPS target."""
+    """Resolve free-form browser guidance or validate an explicit public HTTPS target."""
     if not target.lower().startswith(("https:", "http:")):
         if "://" in target:
             raise DomainError("UNSAFE_URL", "Only public HTTPS pages are supported.")
-        return "https://www.bing.com/search?q=" + quote(target) + "&setlang=en"
+        return BING_SEARCH + "q=" + quote(target) + "&setlang=en"
     try:
         parsed = urlsplit(target)
         valid = (

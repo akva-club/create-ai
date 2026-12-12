@@ -1,3 +1,5 @@
+import type { VideoSnapshot } from './videos'
+
 /** A generated hypothesis, separate from observations and reported outcomes. */
 export interface MarketingStrategy {
   positioning: string
@@ -24,6 +26,9 @@ export type PlacementStage = 'Saved' | 'Ready' | 'Contacted' | 'Replied' | 'Plac
 
 export interface MarketingSearch {
   jobId: string
+  requestKey: string
+  /** Review cards for the original URLs inspected in this search, shared across repeated URLs. */
+  captureIds: string[]
   channel: MarketingChannel
   query: string
   automatic: boolean
@@ -80,9 +85,26 @@ export interface ListeningPage {
   destinations: { service: string; url: string; clicks: number }[]
 }
 
+export type TrendSearch =
+  | { source: 'topic'; topic: string; days: 7 | 30 }
+  | { source: 'feed'; region: string }
+
+export type TrendVideo = Pick<VideoSnapshot, 'providerVideoId' | 'url' | 'caption' | 'publishedAt' | 'views' | 'likes'>
+
+export interface MarketingTrend {
+  id: string
+  search: TrendSearch
+  retrievedAt: string
+  cached: boolean
+  creditsCharged: number
+  videos: TrendVideo[]
+}
+
 export interface MarketingWorkspace {
   briefId: string
-  plan: { createdAt: string; strategy: MarketingStrategy } | null
+  plan: { createdAt: string; strategy: MarketingStrategy; canUpdateFromTrends: boolean } | null
+  trends: MarketingTrend[]
+  trendWarning: boolean
   searches: MarketingSearch[]
   opportunities: Opportunity[]
   results: DailyResult[]
@@ -91,6 +113,7 @@ export interface MarketingWorkspace {
 
 export type MarketingAction =
   | { action: 'generate' }
+  | { action: 'trends'; search: TrendSearch }
   | { action: 'discover'; key: string; target: string; channel: MarketingChannel; automatic: boolean }
   | ({ action: 'placement'; captureId: string } & Placement)
   | DailyResult

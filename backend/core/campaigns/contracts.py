@@ -20,6 +20,7 @@ from backend.core.campaigns.planning import (
 )
 from backend.core.campaigns.rules import CAMPAIGN_RULES
 from backend.core.common.types import JsonObject
+from backend.core.marketing.contracts import EXAMPLE_BYTES, EXAMPLES_PER_SOURCE, trend_prompt
 from backend.core.projects.contracts import TrackData
 from backend.core.research.inspiration import Inspiration
 
@@ -117,6 +118,9 @@ class ContextBundle(ContractModel):
     options: PlanOptions
     ideas: list[Inspiration]
     research_captions: list[str]
+    trend_examples: list[Annotated[str, StringConstraints(max_length=EXAMPLE_BYTES)]] = Field(
+        default_factory=list, max_length=2 * EXAMPLES_PER_SOURCE
+    )
     marketing: dict[str, str] | None
     learning: Learning | None
     spending_focus: list[str] | None
@@ -208,6 +212,7 @@ class ContextBundle(ContractModel):
             "spending_focus": self.spending_focus,
             "production_funded": "production" in (self.spending_focus or []),
             "marketing": self.marketing,
+            **trend_prompt(self.trend_examples),
             "observed_example": self.learning.model_dump(mode="json") if self.learning else None,
             "strategy_so_far": previous.strategy if previous else None,
             "avoid_repeating": [[s.hook[:80], s.alternateHook[:80]] for s in previous.videoScripts]

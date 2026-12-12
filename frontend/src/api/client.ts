@@ -171,9 +171,16 @@ export class ApiClient implements ProjectApi {
   /** Read or update the current marketing workspace only while the release section is open. */
   async marketing(projectId: string, briefId: string, action?: MarketingAction, signal?: AbortSignal): Promise<MarketingWorkspace> {
     const path = `/marketing/${encodeURIComponent(projectId)}/${encodeURIComponent(briefId)}/`
-    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, action?.action === 'generate' ? RELEASE_TIMEOUT_MS : 15000, signal)
+    const external = action?.action === 'generate' || action?.action === 'trends'
+    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, external ? RELEASE_TIMEOUT_MS : 15000, signal)
     if (state.briefId !== briefId || !Array.isArray(state.searches) || !Array.isArray(state.results)
       || !Array.isArray(state.opportunities) || !Array.isArray(state.links)
+      || typeof state.trendWarning !== 'boolean' || (state.plan && typeof state.plan.canUpdateFromTrends !== 'boolean')
+      || !Array.isArray(state.trends) || state.trends.some(row => !Array.isArray(row.videos)
+        || row.videos.some(video => typeof video.caption !== 'string' || !/^https:\/\/www\.tiktok\.com\/@[\w.]*\/video\/\d+$/.test(video.url)
+          || [video.likes, video.views].some(count => count !== null && !/^\d+$/.test(count))))
+      || state.searches.some(row => typeof row.requestKey !== 'string' || !Array.isArray(row.captureIds)
+        || row.captureIds.some(id => !state.opportunities.some(item => item.captureId === id)))
       || state.opportunities.some(item => !/^https:\/\//i.test(item.url))
       || state.links.some(item => !/^\/api\/marketing\/listen\/[a-f0-9-]+\/$/.test(item.path))) {
       throw new DomainError('INVALID_RESPONSE', 'Invalid marketing workspace.')

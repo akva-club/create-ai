@@ -1,36 +1,16 @@
 import { useState } from 'react'
 import type { CountryShare } from '../api/types'
-import { pct } from '../common/format'
+import { CountryFlag } from '../common/CountryFlag'
+import { countryName, pct } from '../common/format'
 
 const TOP = 5
-const REGIONS = new Intl.DisplayNames(['en'], { type: 'region' })
-const ISO_CODE = /^[A-Z]{2}$/
-
-/** English country name for an ISO 3166-1 alpha-2 code; the code itself when unknown. */
-function countryName(code: string): string {
-  try {
-    return REGIONS.of(code) ?? code
-  } catch {
-    return code
-  }
-}
-
-/** Bundled SVG flag (public/flags, flag-icons 4:3); the neutral "xx" flag for unknown codes. */
-const flagUrl = (code: string) => `/flags/${ISO_CODE.test(code) ? code.toLowerCase() : 'xx'}.svg`
 
 /** Country flag; the name and share appear on hover or keyboard focus. */
 function Flag({ country }: { country: CountryShare }) {
   const label = `${countryName(country.countryCode)} · ${pct(country.share)}`
   return (
     <span className="aud-flag" role="img" aria-label={label} data-tip={label} tabIndex={0}>
-      <img
-        src={flagUrl(country.countryCode)}
-        alt=""
-        loading="lazy"
-        onError={(e) => {
-          if (!e.currentTarget.src.endsWith('/flags/xx.svg')) e.currentTarget.src = flagUrl('')
-        }}
-      />
+      <CountryFlag code={country.countryCode} />
     </span>
   )
 }

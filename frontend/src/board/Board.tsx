@@ -8,7 +8,7 @@ import { syncArt } from './HeroArt'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
-import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
+import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
   CARD_W, CHAT_MOVE, EASE_UI, SPLIT_WIDTH, animateReveal, askFrame, camPath, camTransform, cardEls, deckTransform, ease3, farTransform, finished, fitCam, flight, geometry,
@@ -155,7 +155,7 @@ export default function Board() {
   const previous = useRef<{ ask: DOMRect | null; row: RowPlace | null } | null>(null)
   const pending = useRef<DOMRect | null>(null)
   const hold = useRef<Animation | null>(null)
-  const pendingRow = useRef<{ from: RowPlace; bare: boolean } | null>(null)
+  const pendingRow = useRef<RowPlace | null>(null)
   const rowHold = useRef<Animation[]>([])
   const anims = useRef<Animation[]>([])
   /** Keyframe that puts the block element el, now in its own place, at the on-screen box from under the current camera. */
@@ -177,11 +177,11 @@ export default function Board() {
     const bare = el.matches('form.intake')
     const row = el.querySelector<HTMLElement>('.ask-row')
     if (fromRow && (bare || !from) && row && !reduced()) {
-      if (settled) anims.current.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
+      if (settled) anims.current.push(...morphRow(row, fromRow, CHAT_MOVE))
       else {
         // Measured under the final camera once the stage is known; until then the row holds at its start.
-        pendingRow.current = { from: fromRow, bare }
-        rowHold.current = morphRow(row, fromRow, bare, { duration: 0, fill: 'forwards' })
+        pendingRow.current = fromRow
+        rowHold.current = morphRow(row, fromRow, { duration: 0, fill: 'forwards' })
       }
     } else if (from && boot.release && !reduced()) {
       pending.current = from
@@ -209,7 +209,7 @@ export default function Board() {
       rowHold.current.forEach((a) => a.cancel())
       rowHold.current = []
       const row = board.current!.querySelector<HTMLElement>('.ask .ask-row')
-      if (row) anims.current.push(...morphRow(row, rowFrom.from, rowFrom.bare, CHAT_MOVE))
+      if (row) anims.current.push(...morphRow(row, rowFrom, CHAT_MOVE))
     }
     const from = pending.current
     if (!from) return
@@ -287,7 +287,7 @@ export default function Board() {
     step(t0)
     const anims: Animation[] = []
     const row = board.current?.querySelector<HTMLElement>('.release-chat .ask-row')
-    if (submitted.current && row) anims.push(...morphRow(row, submitted.current, false, CHAT_MOVE))
+    if (submitted.current && row) anims.push(...morphRow(row, submitted.current, CHAT_MOVE))
     board.current!.querySelectorAll<SVGPathElement>('.links path').forEach((p, i) =>
       anims.push(p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1050, delay: 80 + 80 * i, easing: calm, fill: 'backwards' })),
     )
@@ -505,6 +505,11 @@ export default function Board() {
     },
     [flyIn],
   )
+  /** Route research links through the same transition as the section tabs. */
+  function navigate(id: BriefSection): void {
+    void goTo(SECTIONS.findIndex(section => section.id === id))
+  }
+
   const back = useCallback(() => {
     if (flying.current) return
     if (history.state?.p) history.back()
@@ -629,7 +634,7 @@ export default function Board() {
         {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} projectId={release?.projectId} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}
       </div>
       {/* Section tabs over the open page; mounted when a section opens, so they slide in during the flight (page.css). */}
       {open != null && (

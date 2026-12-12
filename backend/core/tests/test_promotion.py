@@ -112,7 +112,7 @@ class PromotionTests(TestCase):
         campaign = retrieve_context(project).copy_context()
         self.assertIn("recurring series", campaign["rules"])
         self.assertNotIn("track", campaign)
-        strategy = prompt(project, updated.data, None)
+        strategy = prompt(project, updated.data, None, [])
         self.assertIn("recurring series", strategy["instructions"])
         self.assertNotIn("repeat listening", strategy["instructions"])
 

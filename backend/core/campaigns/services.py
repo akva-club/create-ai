@@ -29,6 +29,7 @@ from backend.core.common.validation import identifier, invalid
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import CopyGenerator
 from backend.core.integrations.scrapecreators.calls import AccountedCaller
+from backend.core.marketing.evidence import TrendEvidence
 from backend.core.projects.services import owned
 
 
@@ -219,7 +220,12 @@ class CampaignService:
                 invalid("Only unpublished, unlocked posts can be regenerated.")
             context = plan.context()
             learning = project_learning(plan.run.project, context.options.goal)
-            context = context.model_copy(update={"learning": learning})
+            context = context.model_copy(
+                update={
+                    "learning": learning,
+                    "trend_examples": TrendEvidence.read(plan.run.brief).examples(),
+                }
+            )
             index = next(i for i, s in enumerate(plan.result.videoScripts) if s.id == script_id)
             slot = context.slots[index].model_copy(update={"offset": item.dayOffset})
             generation = self.generator.generate(

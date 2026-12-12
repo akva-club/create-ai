@@ -34,7 +34,7 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  background: var(--tone);
+  background: var(--card);
   pointer-events: none;
 }
 /* Background UGC feed (Feed.tsx): tilted columns of clip and track skeletons slowly loop.

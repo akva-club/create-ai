@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from backend.core.common.types import JsonObject
 from backend.core.creators.models import Creator, DataSnapshot
+from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.parsing import VideoPage
 from backend.core.integrations.scrapecreators.provenance import Provenance
 from backend.core.integrations.scrapecreators.requests import ProviderRequest
@@ -62,6 +63,10 @@ class FetchedSnapshot:
     credits_charged: int
 
 
+class InvalidCachedSnapshot(DomainError):
+    """The cached response cannot be presented with reliable source information."""
+
+
 class SnapshotStore:
     """Find reusable project snapshots and persist new ones with provenance."""
 
@@ -81,7 +86,12 @@ class SnapshotStore:
         snapshot = snapshots.order_by("-created_at", "-id").first()
         if snapshot is None:
             return None
-        return self._presented(snapshot, policy, cached=True, charged=0)
+        if not isinstance(snapshot.provenance, dict):
+            raise InvalidCachedSnapshot("INVALID_STORED_DATA", "Invalid saved source information.")
+        try:
+            return self._presented(snapshot, policy, cached=True, charged=0)
+        except OverflowError as error:
+            raise InvalidCachedSnapshot("INVALID_STORED_DATA", "Invalid source date.") from error
 
     def save(
         self,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Globe, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, RotateCcw } from 'lucide-react'
 import type { ArtistSearch, ArtistSource, BrowserJob } from '../api/types'
-import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
+import { browserTarget, TERMINAL_BROWSER_STATES } from '../browser/contracts'
 import { useBrowserStream } from '../browser/useBrowserStream'
 
 type Mode = 'split' | 'collapsed' | 'full'
@@ -20,8 +20,8 @@ function ResearchPanel({ search, sources, mode, setMode }: {
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const finished = !!sources.length || !!search.code || !!job && TERMINAL_BROWSER_STATES.has(job.status)
-  const { connected, activity, viewport } = useBrowserStream(
-    finished || mode === 'collapsed' ? null : search.jobId, attempt, setJob, setError,
+  const { connected, activity, searchBlocked, viewport } = useBrowserStream(
+    finished || mode === 'collapsed' ? null : search.jobId, attempt, setJob, setError, job?.status,
   )
   const full = mode === 'full'
   const dialog = useRef<HTMLDialogElement>(null)
@@ -33,6 +33,7 @@ function ResearchPanel({ search, sources, mode, setMode }: {
 
   const label = sources.length ? 'Reviewed' : finished ? 'Ended' : error ? 'Disconnected' : !connected ? 'Connecting' :
     job?.status === 'QUEUED' ? 'Queued' : job?.status === 'PAUSED' ? 'Paused' : 'Live'
+  const address = job?.message || (!finished && activity) || browserTarget(search.target)
   const panel = <section className="artist-browser" aria-label="Artist research browser">
     <header>
       <Globe size={17} aria-hidden />
@@ -43,7 +44,8 @@ function ResearchPanel({ search, sources, mode, setMode }: {
       <button type="button" className="btn-ghost" aria-label="Collapse research browser" aria-expanded="true"
         onClick={(): void => setMode('collapsed')}><PanelRightClose size={17} /></button>
     </header>
-    <div className="artist-address" title={activity || search.target}>{finished ? search.target : activity || search.target}</div>
+    <div className="artist-address" title={address} role="status">{address}</div>
+    {searchBlocked && <p className="small muted">Google search was unavailable for this request.</p>}
     <div className="artist-frame">
       {viewport || <span className="muted">{finished ? 'No frame received' : error ? 'Stream unavailable' : 'Waiting for Chromium…'}</span>}
     </div>
@@ -51,7 +53,7 @@ function ResearchPanel({ search, sources, mode, setMode }: {
       <button type="button" className="btn-ghost" onClick={(): void => setAttempt((n) => n + 1)}><RotateCcw size={14} /> Reconnect</button>
     </p>}
     {sources.length > 0 ? <div className="artist-findings">
-      {sources.map((page) => <details key={page.url} open={!viewport}>
+      {sources.map((page, index) => <details key={page.url} open={index === 0 || !viewport}>
         <summary>{page.title || new URL(page.url).hostname}</summary>
         <p>{page.excerpt}</p>
         <a href={page.url} target="_blank" rel="noreferrer">Open source</a>

@@ -1,5 +1,5 @@
 import type { BrowserJob } from '../api/types'
-import { DomainError } from '../api/errors'
+import { DomainError } from '../api/errors.ts'
 
 export const TERMINAL_BROWSER_STATES = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED'])
 const STATUSES = new Set([...TERMINAL_BROWSER_STATES, 'QUEUED', 'RUNNING', 'PAUSED', 'WAITING_FOR_USER'])
@@ -7,6 +7,22 @@ const STATUSES = new Set([...TERMINAL_BROWSER_STATES, 'QUEUED', 'RUNNING', 'PAUS
 /** Recognize an untrusted JSON object without accepting arrays or null. */
 export function browserObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Show the readable query in the address bar without exposing URL encoding or tracking parameters. */
+export function browserTarget(target: string): string {
+  if (!target.startsWith('https://www.google.com/search?')) return target
+  const query = new URL(target).searchParams.get('q')
+  return query ? `Google · ${query}` : target
+}
+
+export interface PointerPosition { left: number; top: number }
+
+/** Project the worker's bounded Chromium viewport onto the displayed image. */
+export function pointerPosition(data: Record<string, unknown>): PointerPosition | null {
+  const { x, y } = data
+  if (typeof x !== 'number' || typeof y !== 'number' || !(x >= 0 && x < 1280 && y >= 0 && y < 800)) return null
+  return { left: x / 1280 * 100, top: y / 800 * 100 }
 }
 
 /** Reject malformed state and unsafe source links before displaying an operation. */

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 from urllib.parse import quote
 
+from backend.core.briefs.countries import valid_country_code
 from backend.core.common.text import normalize_text
 from backend.core.common.types import Identifier
 from backend.core.common.validation import invalid
@@ -30,6 +31,7 @@ class Endpoints:
     PROFILE = Endpoint("/v1/tiktok/profile", 1)
     PROFILE_VIDEOS = Endpoint("/v3/tiktok/profile/videos", 1)
     KEYWORD_SEARCH = Endpoint("/v1/tiktok/search/keyword", 1)
+    TRENDING_FEED = Endpoint("/v1/tiktok/get-trending-feed", 1)
     AUDIENCE = Endpoint("/v1/tiktok/user/audience", 26)
     CREDIT_BALANCE = Endpoint("/v1/account/credit-balance", 0, "creditCount")
     VIDEO = Endpoint("/v2/tiktok/video", 1)
@@ -141,6 +143,13 @@ class ProviderRequest:
             "sort_by": "most-liked",
         }
         return cls(Endpoints.KEYWORD_SEARCH, params)
+
+    @classmethod
+    def trending_feed(cls, region: str) -> "ProviderRequest":
+        """Select the proxy country for one feed page without implying post origin."""
+        if not valid_country_code(region):
+            invalid("Enter a two-letter ISO country code for the TikTok feed.")
+        return cls(Endpoints.TRENDING_FEED, {"region": region})
 
     @classmethod
     def audience(cls, handle: object) -> "ProviderRequest":

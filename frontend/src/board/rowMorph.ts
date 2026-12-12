@@ -11,10 +11,10 @@ export function rowPlace(row: Element): RowPlace {
 
 /**
  * Move an input row from where the previous one was to its own place, changing its size smoothly: the row's width, its
- * field's height (the row follows it) and the send button's size, then its position. `framed` marks the start field, whose
- * frame glow and paperclip fade in. Returns the running animations; the caller cancels them.
+ * field's height (the row follows it) and the send button's size, then its position. CSS owns the frame and focus glow
+ * throughout the move. Returns the running animations for the caller to cancel.
  */
-export function morphRow(row: HTMLElement, from: RowPlace, framed: boolean, o: KeyframeAnimationOptions): Animation[] {
+export function morphRow(row: HTMLElement, from: RowPlace, o: KeyframeAnimationOptions): Animation[] {
   // Screen px per layout px of the row (camera zoom × block scale); its width is content-box, so padding and border come off.
   const k = row.getBoundingClientRect().width / row.offsetWidth
   const width = getComputedStyle(row).width
@@ -31,14 +31,12 @@ export function morphRow(row: HTMLElement, from: RowPlace, framed: boolean, o: K
     const side = Math.min(from.send.height / k, fieldFrom)
     anims.push(send.animate([{ width: `${side}px`, height: `${side}px` }, { width: w, height: h }], o))
   }
-  // The paperclip, like the button, never stretches the row; on the start field it fades in with the frame glow.
-  const clip = row.querySelector<HTMLElement>('.btn-ghost')
+  // Keep the paperclip from stretching the row while the field changes height.
+  const clip = row.querySelector<HTMLElement>('.ask-attach')
   if (clip) {
     const h = getComputedStyle(clip).height
-    const fade = framed ? [{ opacity: 0 }, { opacity: 1 }] : [{}, {}]
-    anims.push(clip.animate([{ ...fade[0], height: `${Math.min(fieldFrom, parseFloat(h))}px` }, { ...fade[1], height: h }], o))
+    anims.push(clip.animate([{ height: `${Math.min(fieldFrom, parseFloat(h))}px` }, { height: h }], o))
   }
-  if (framed) anims.push(row.animate([{ boxShadow: 'none' }, { boxShadow: getComputedStyle(row).boxShadow }], o))
   // Measured with those start sizes applied: a row anchored at its bottom or centred moves when its height or width changes.
   const to = row.getBoundingClientRect()
   anims.push(row.animate([{ transform: `translate(${(from.row.left - to.left) / k}px,${(from.row.top - to.top) / k}px)` }, { transform: 'none' }], o))

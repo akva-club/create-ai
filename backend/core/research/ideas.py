@@ -8,6 +8,8 @@ from backend.core.briefs.models import BriefRevision
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import CopyGenerator
+from backend.core.marketing.contracts import trend_prompt
+from backend.core.marketing.evidence import TrendEvidence
 from backend.core.projects.models import Project
 from backend.core.research.contracts import MAX_IDEAS, ResearchIdeaCopy
 from backend.core.research.runs import GenerationMode
@@ -71,8 +73,10 @@ class IdeaWriter:
                 DomainError("DEADLINE_EXCEEDED", "The research time budget ran out.")
             )
         track: JsonObject = {"title": project.title, "artist": project.artist}
-        validator = IdeaValidator(sample, self._confirmed_texts(project, brief, queries))
+        examples = TrendEvidence.read(brief).examples()
+        validator = IdeaValidator(sample, self._confirmed_texts(project, brief, queries), examples)
         context = sample.llm_context(track=track, brief=brief.data)
+        context.update(trend_prompt(examples))
         started = self.timer()
         kept: list[ResearchIdeaCopy] = []
         model = ""

@@ -123,15 +123,23 @@ def research(actor: Actor, project: Project, brief: BriefRevision) -> JsonObject
     keywords = Keywords([brief.data["genre"][:100], *brief.data["keywords"][:8]])
     release = Keywords([project.artist, project.title])
     entries: list[JsonObject] = []
-    seen: set[str] = set()
+    # Each search links to the same review card for a URL, including older tracked placements.
+    by_url: dict[str, str] = {}
+    results = {job_id: set[str]() for job_id in ids}
     for capture in captures:
-        if original(capture) and capture.url not in seen:
+        if not original(capture):
+            continue
+        if capture.url not in by_url:
             entries.append(opportunity(capture, keywords, release))
-            seen.add(capture.url)
+            by_url[capture.url] = str(capture.pk)
+        if capture.job_id in results:
+            results[capture.job_id].add(by_url[capture.url])
     return {
         "searches": [
             {
                 "jobId": str(row.job_id),
+                "requestKey": str(row.job.idempotency_key),
+                "captureIds": sorted(results[row.job_id]),
                 "channel": row.channel,
                 "query": row.job.input["target"],
                 "status": row.job.status,
