@@ -11,8 +11,9 @@ from backend.core.briefs.countries import valid_country_code
 from backend.core.common.validation import MAX_MONEY
 
 type Section = Literal["creators", "plan", "budget", "video", "marketing"]
-ACTION_TEXT = StringConstraints(strip_whitespace=True, min_length=12, max_length=400)
-type Action = Annotated[str, ACTION_TEXT]
+type Action = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=12, max_length=400)
+]
 type Topic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 type Keywords = Annotated[list[Topic], Field(min_length=1, max_length=8)]
 type Languages = Annotated[list[Topic], Field(min_length=1, max_length=5)]
@@ -28,7 +29,7 @@ class BriefActions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     creators: Action
     plan: Action
-    budget: Annotated[str, ACTION_TEXT] = Field(json_schema_extra={"pattern": r"^[^0-9%]+$"})
+    budget: Action
     video: Action
     marketing: Action
 

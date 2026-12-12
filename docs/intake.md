@@ -134,6 +134,7 @@ output and at most 900 generated tokens. Short requests use a 4096-token window.
 Larger requests retain the 12288-token window. A release generation or edit has
 a 165-second model timeout. The browser allows 195 seconds including source I/O.
 Standalone task analysis retains a 60-second generation limit.
+The Ollama client requests a 20-minute model keep-alive to reduce cold starts.
 The instructions include the `CopyRules` plain-text instruction, which names the
 placeholder words validation rejects. The reply may quote the observed source title,
 artist, album or handle verbatim, whole or in part, even when they are not English;

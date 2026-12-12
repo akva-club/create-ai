@@ -43,6 +43,7 @@ class OllamaClientTests(SimpleTestCase):
         self.assertEqual(self.open.call_args.kwargs, {"timeout": 42})
         self.assertEqual(payload["format"], CampaignCopy.model_json_schema())
         self.assertFalse(payload["stream"])
+        self.assertEqual(payload["keep_alive"], "20m")
         self.assertFalse(payload["think"])
         self.assertIn("English", payload["messages"][0]["content"])
         self.assertEqual(

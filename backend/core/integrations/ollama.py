@@ -87,6 +87,7 @@ class OllamaClient:
         payload = {
             "model": self.model,
             "stream": False,
+            "keep_alive": "20m",
             "think": False,
             "format": output_model.model_json_schema(),
             "messages": [
