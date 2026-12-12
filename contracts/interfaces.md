@@ -6,11 +6,11 @@ Export SDL with `python -m backend.core.api.contract`.
 
 ## Operations
 
-Queries: health, projects, project, projectHistory.
+Queries: health, projects, project, projectHistory, ideaResearchPlan.
 Mutations: createProject, saveBrief, setShortlist, setCreatorRate, searchCreators,
-verifyAudience, refreshCreatorMetrics, saveOutreachDraft, and generateCampaign.
-Unimplemented research and video operations are not part of the executable or
-published API.
+verifyAudience, refreshCreatorMetrics, saveOutreachDraft, generateCampaign,
+runIdeaResearch, and regroupIdeaResearch. Unimplemented video operations are not
+part of the executable or published API.
 
 `DomainError(code, message)` maps to GraphQL errors/extensions/code. All authored
 messages are English. HTTP writes retain CSRF protection. Domain edits verify the
@@ -44,6 +44,27 @@ raises a domain error. No transaction spans model I/O.
 A success has status OLLAMA and a validated result. A failure has status FAILED,
 no fabricated result, and a public error. The input brief and exact selected sources
 remain recorded even if a newer brief is saved during inference.
+
+## Idea research lifecycle
+
+`IdeaResearch.plan` validates 1-3 queries and a 7- or 30-day window and returns the
+upper credit estimate with `availableToSpend`; an empty query list is replaced by
+suggestions from the latest brief. It makes no provider calls.
+
+`IdeaResearch.run` holds the project operation lock, requires one spendable credit
+per query, fetches the query pages in parallel, and saves one `IdeaResearchRun`
+whose ID is the operation ID. No query page starts after 55 seconds; the model gets
+the rest of the 90-second budget, at most 45 seconds. An empty sample skips the
+model (`NOT_RUN`, `INSUFFICIENT_DATA`). A model or validation failure is saved as
+generation mode `FAILED` with the paid sample kept; the run is returned, not raised.
+A run whose every page failed is saved `FAILED` and raises the first page error.
+
+`IdeaResearch.regroup` saves a new `SAVED_DATA` run with the parent's sample, window,
+brief, and statistics, a parent reference, and new ideas. It charges no credits and
+makes no provider or balance calls.
+
+`Inspiration.pinned(project, researchRunId, ideaId)` returns a generated idea of the
+project's research for a video template; `payload()` is the template `inspiration`.
 
 ## Storage and reads
 

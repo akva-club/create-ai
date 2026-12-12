@@ -1,5 +1,6 @@
 """Semantic validation of generated research ideas against the visible sample."""
 
+import re
 from collections.abc import Iterable
 
 from backend.core.common.copy import SourceCaptions
@@ -13,7 +14,7 @@ class IdeaValidator:
     """Drop ideas with unknown evidence, claims, copied hooks or borrowed names."""
 
     IGNORED_NAMES = frozenset({"pov", "tiktok", "fyp", "foryou", "foryoupage", "viral", "trend"})
-    SENTENCE_END = ".!?…:\n"
+    APOSTROPHE = re.compile(r"['’]")
 
     def __init__(self, sample: ResearchSample, allowed_texts: Iterable[str]) -> None:
         """Bind the aliases and captions the model saw and the names the brief confirms."""
@@ -38,25 +39,39 @@ class IdeaValidator:
         issues += RESEARCH_RULES.violations(texts)
         if self.sources.copied_by(idea.hook):
             issues.append("COPIED_HOOK")
-        if set().union(*(word_tokens(text) for text in texts)) & self.foreign:
+        if set().union(*(self.scan(text)[0] for text in texts)) & self.foreign:
             issues.append("FOREIGN_ENTITY")
         return issues
 
     @classmethod
     def foreign_names(cls, captions: Iterable[str], allowed_texts: Iterable[str]) -> set[str]:
-        """Return hashtags and mid-sentence capitalized words not confirmed by the brief."""
+        """Return names the captions use and never write in lowercase, minus the brief's."""
         allowed = set().union(*(word_tokens(text) for text in allowed_texts))
-        names = set()
+        names: set[str] = set()
+        common: set[str] = set()
         for caption in captions:
-            for match in WORD_TOKEN.finditer(caption):
-                token = match.group()
-                word = token.lstrip("#")
-                before = caption[: match.start()].rstrip()
-                sentence_start = not before or before[-1] in cls.SENTENCE_END
-                is_name = token.startswith("#") or (word[:1].isupper() and not sentence_start)
-                if len(word) < 3 or not is_name:
-                    continue
-                normalized = normalize_text(word)
-                if normalized not in allowed and normalized not in cls.IGNORED_NAMES:
-                    names.add(normalized)
-        return names
+            caption_names, caption_common = cls.scan(caption)
+            names |= caption_names
+            common |= caption_common
+        return names - common - allowed - cls.IGNORED_NAMES
+
+    @classmethod
+    def scan(cls, text: str) -> tuple[set[str], set[str]]:
+        """Return the name-like and the lowercase words of a text, normalized.
+
+        A word is name-like when it is a capitalized hashtag or is capitalized right
+        after another word or a comma; text after an apostrophe is dropped.
+        """
+        names: set[str] = set()
+        common: set[str] = set()
+        for match in WORD_TOKEN.finditer(text):
+            token = match.group()
+            word = cls.APOSTROPHE.split(token.lstrip("#"))[0]
+            if word.islower():
+                common.add(normalize_text(word))
+                continue
+            before = text[: match.start()].rstrip(" ")
+            mid_sentence = bool(before) and (before[-1].isalnum() or before[-1] == ",")
+            if len(word) >= 3 and word[:1].isupper() and (token.startswith("#") or mid_sentence):
+                names.add(normalize_text(word))
+        return names, common

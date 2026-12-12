@@ -22,13 +22,22 @@ from backend.core.integrations.scrapecreators.ledger import CreditLedger
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.integrations.scrapecreators.quota import QuotaCalculator
 from backend.core.integrations.scrapecreators.snapshots import SnapshotStore
+from backend.core.research.planning import MAX_QUERIES
+from backend.core.research.runs import ResearchRunRecorder
+from backend.core.research.services import IdeaResearch
 from backend.core.uploads.services import AudioStorage
+
+
+@lru_cache(maxsize=1)
+def copy_generator() -> OllamaClient:
+    """Share one generation client per process without making a network request."""
+    return OllamaClient(settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL)
 
 
 @lru_cache(maxsize=1)
 def campaign_service() -> CampaignService:
     """Build the campaign service once per process without making a network request."""
-    return CampaignService(OllamaClient(settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL))
+    return CampaignService(copy_generator())
 
 
 @lru_cache(maxsize=1)
@@ -87,3 +96,15 @@ def creator_discovery() -> CreatorDiscovery:
 def audio_storage(root: Path) -> AudioStorage:
     """Reuse a storage service for each configured filesystem root."""
     return AudioStorage(root)
+
+
+@lru_cache(maxsize=1)
+def idea_research() -> IdeaResearch:
+    """Build idea research that fetches up to three query pages in parallel."""
+    return IdeaResearch(
+        provider_gateway(),
+        credit_ledger(),
+        ResearchRunRecorder(credit_ledger()),
+        copy_generator(),
+        ThreadedRunner(MAX_QUERIES),
+    )

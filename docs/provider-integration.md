@@ -25,7 +25,7 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `creators/matches.py` | `CreatorMatch` assembly, search result, status and saved-result access |
 | `creators/runs.py` | `SearchRunRecorder`: run start, final state and charged credits |
 | `common/concurrency.py` | `ThreadedRunner`: bounded worker threads with per-thread DB connections |
-| `common/text.py` | Text normalization and whole-word keyword matching |
+| `common/text.py` | Text normalization, word tokens and whole-word keyword matching |
 | `common/copy.py` | `CopyRules` claim and placeholder rules with their model instruction; `SourceCaptions` copied-hook check |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
 | `creators/scoring.py` | `content-v1` creator fit score |
@@ -34,6 +34,9 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `research/sampling.py` | Page merging, the aliased sample and model context |
 | `research/validation.py` | Evidence, claim, copied-hook and foreign-name checks of ideas |
 | `research/report.py` | Run status and the `ResearchData` document |
+| `research/services.py` | `IdeaResearch`: plan, run and regroup |
+| `research/runs.py` | `ResearchRunRecorder`: run start, final state and charged credits |
+| `research/inspiration.py` | `Inspiration`: a generated idea pinned to a video template |
 
 ## Vendor endpoints
 
@@ -183,22 +186,52 @@ All rounding is exact half-up.
 
 ## Research
 
-Requests take 1-3 unique queries over 7 or 30 days (one credit each). Pages are
-merged across queries, restricted to the exact window, scored, and the best 30
-videos get aliases V01-V30. The model sees the first 18 descriptions with URLs,
-emails, handles and phone numbers redacted, and returns `ResearchCopy`. Ideas citing
-unseen aliases, non-English text, claims, placeholders, copied captions or names
-not confirmed by the brief are dropped; if none remain the run fails with
-`LLM_UNAVAILABLE`. No substitute ideas are produced. The model rules include the
-`CopyRules` instruction, so the prohibited terms it is told about are exactly those
-validation rejects.
+`ideaResearchPlan(projectId, queries, days)` returns the upper credit estimate and
+`availableToSpend` without provider calls; an empty query list is replaced by up to
+three suggestions from the latest brief (keywords, keywords + genre, keywords + POV).
+
+`runIdeaResearch(projectId, queries, days)` takes 1-3 unique queries over 7 or 30
+days (one credit each) and requires that many spendable credits. The pages are
+fetched in parallel; none starts after 55 seconds. Pages are merged across queries,
+restricted to the exact window, scored, and the best 30 videos get aliases V01-V30.
+The model sees the first 18 descriptions, each cut to 300 characters, with URLs,
+emails, handles and phone numbers redacted, and returns `ResearchCopy` within the
+rest of the 90-second budget, at most 45 seconds. Ideas citing unseen aliases,
+non-English text, claims, placeholders, copied captions or borrowed names are
+dropped. No substitute ideas are produced. A borrowed name is a word the captions
+capitalize as a hashtag or right after another word or comma, never write in
+lowercase, and the brief, track and queries do not contain; an idea borrows it only
+where it capitalizes the word the same way, so "they play" passes and "in Newcastle"
+does not.
+
+| Outcome | Status | Generation mode | Error |
+| --- | --- | --- | --- |
+| Ideas saved | `LIVE`, `CACHED`, `MIXED` or `PARTIAL` | `OLLAMA` | empty |
+| No video in the window | `EMPTY` (or `PARTIAL`) | `NOT_RUN` | `INSUFFICIENT_DATA` |
+| Model, validation or deadline failure | page status | `FAILED` | its code and message |
+| Every page failed | `FAILED`, error raised | `NOT_RUN` | first page error |
+
+A failed generation keeps the paid sample, so `regroupIdeaResearch(projectId,
+researchRunId)` can ask the model again: it saves a `SAVED_DATA` run with the
+parent's brief, window, sample and statistics, `scope: SAVED_DATA`,
+`parentResearchRunId`, and new ideas. It charges nothing and makes no provider or
+balance calls. The model rules include the `CopyRules` instruction, so the
+prohibited terms it is told about are exactly those validation rejects.
+
+`Inspiration.pinned(project, researchRunId, ideaId)` reads one generated idea for a
+video template; `payload()` matches the template `inspiration` object.
+
+Live confirmation: two suggested queries over 7 days cost 2 credits and returned 60
+records, 57 unique in the window; the sample kept 30 and the model saw 18. Over GraphQL
+HTTP, a repeat run from cache cost nothing and `qwen3:4b` produced three valid ideas
+in about 9 seconds; regrouping it saved a `SAVED_DATA` run with no credits.
 
 ## Open questions
 
 - Whether `https://www.tiktok.com/@/video/<id>` resolves when the author is unknown.
 
 ```bash
-docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_discovery backend.core.tests.test_scoring backend.core.tests.test_research backend.core.tests.test_copy --noinput
+docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_discovery backend.core.tests.test_scoring backend.core.tests.test_research backend.core.tests.test_research_service backend.core.tests.test_copy --noinput
 ```
 
 Tests use synthetic fixtures and in-memory HTTP responses. They never contact the

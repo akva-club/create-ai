@@ -85,3 +85,20 @@ class ResearchReport:
             "llmOutputValidated": llm_output_validated,
             "parentResearchRunId": parent_research_run_id,
         }
+
+    @staticmethod
+    def regrouped(
+        parent: JsonObject,
+        *,
+        ideas: Sequence[JsonObject],
+        parent_research_run_id: str,
+        llm_output_validated: bool,
+    ) -> JsonObject:
+        """Return ResearchData of a regroup: the parent's sample and stats, new ideas."""
+        return {
+            **parent,
+            "ideas": list(ideas),
+            "scope": "SAVED_DATA",
+            "llmOutputValidated": llm_output_validated,
+            "parentResearchRunId": parent_research_run_id,
+        }

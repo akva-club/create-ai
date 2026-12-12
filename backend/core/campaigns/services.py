@@ -15,6 +15,8 @@ from backend.core.projects.services import owned
 class CampaignService:
     """Own authorization, generation, locking, and finalization of campaign runs."""
 
+    GENERATION_TIMEOUT_SECONDS = 60
+
     def __init__(self, generator: CopyGenerator) -> None:
         """Reuse the supplied generator across operations within its configured lifetime."""
         self.generator = generator
@@ -33,7 +35,10 @@ class CampaignService:
             )
             try:
                 generation = self.generator.generate(
-                    context.copy_context(), CampaignCopy, task="campaign"
+                    context.copy_context(),
+                    CampaignCopy,
+                    task="campaign",
+                    timeout_seconds=self.GENERATION_TIMEOUT_SECONDS,
                 )
                 copy = validate_copy(generation.copy, context)
                 latest = project.briefs.order_by("-version").first()

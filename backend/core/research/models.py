@@ -10,7 +10,7 @@ class IdeaResearchRun(Record):
     brief = models.ForeignKey("core.BriefRevision", on_delete=models.PROTECT)
     queries = models.JSONField(default=list)
     days = models.PositiveIntegerField(default=7)
-    language = models.CharField(max_length=10, default="uk")
+    language = models.CharField(max_length=10, default="en")
     status = models.CharField(max_length=30, default="RUNNING")
     result = models.JSONField(default=dict)
     generation_mode = models.CharField(max_length=30, default="NOT_RUN")
