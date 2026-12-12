@@ -260,8 +260,11 @@ class TrackBriefTests(TestCase):
                 )
                 self.assertEqual(response.status_code, 200)
                 step = response.json()
+                self.assertEqual(len(step), 1)
                 if "result" in step:
+                    self.assertIsNone(step["result"]["sourceToken"])
                     break
+                self.assertIsNone(step["draft"]["source"]["album"])
                 body = {"draftToken": step["draft"]["token"]}
         result = step["result"]
         project = Project.objects.get(pk=result["projectId"], owner=owner)

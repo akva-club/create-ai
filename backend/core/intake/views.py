@@ -82,7 +82,9 @@ def draft(request: HttpRequest) -> JsonResponse:
         result = intake_service().draft(payload, request.user, today=timezone.localdate())
     except DomainError as error:
         return failure(error)
-    return private(result.model_dump(mode="json", by_alias=True, exclude_none=True))
+    # Only the unused top-level member is left out; nested nulls mean unknown values.
+    payload = result.model_dump(mode="json", by_alias=True)
+    return private({key: value for key, value in payload.items() if value is not None})
 
 
 @authenticated_http
