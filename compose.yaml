@@ -8,6 +8,7 @@ x-job-environment: &job-environment
 
 services:
   web:
+    image: ${BACKEND_IMAGE:-akva-club-web}
     build:
       context: .
       target: runtime
@@ -50,6 +51,7 @@ services:
       retries: 12
       start_period: 10s
     stop_grace_period: 125s
+    restart: unless-stopped
 
   postgres:
     image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
@@ -69,6 +71,7 @@ services:
       start_period: 5s
     stop_grace_period: 15s
     networks: [default, research]
+    restart: unless-stopped
 
   redis:
     image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
@@ -80,6 +83,7 @@ services:
       interval: 3s
       timeout: 2s
       retries: 10
+    restart: unless-stopped
 
   redis-stream:
     image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
@@ -90,9 +94,10 @@ services:
       interval: 3s
       timeout: 2s
       retries: 10
+    restart: unless-stopped
 
   dispatcher:
-    image: akva-club-web
+    image: ${BACKEND_IMAGE:-akva-club-web}
     pull_policy: never
     command: [python, manage.py, run_dispatcher]
     environment: *job-environment
@@ -103,7 +108,7 @@ services:
     restart: unless-stopped
 
   egress:
-    image: akva-club-web
+    image: ${BACKEND_IMAGE:-akva-club-web}
     pull_policy: never
     command: [python, -m, backend.core.browser.egress]
     networks: [default, research]
@@ -115,6 +120,7 @@ services:
     restart: unless-stopped
 
   browser:
+    image: ${BROWSER_IMAGE:-akva-club-browser}
     build:
       context: .
       target: browser

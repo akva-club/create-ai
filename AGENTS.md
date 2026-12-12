@@ -29,7 +29,10 @@ establish acceptable patterns. Apply the same rules when reviewing or refactorin
   rules. Persistence and external integrations own their respective I/O.
 - The supported runtime is Docker Compose with an ASGI web container, PostgreSQL,
   separate broker/frame Redis instances, an outbox dispatcher, a sandboxed Chromium
-  worker, and its public-only egress service. Do not reintroduce a parallel native
+  worker, its public-only egress service, and an Nginx frontend image for deployment.
+  Frontend and backend have independent image deployment workflows. Deployment
+  workflows build and deliver images without running test suites.
+  Do not reintroduce a parallel native
   runtime or alternate launcher. Keep Chromium sandboxing enabled and browser
   traffic confined to the validated egress boundary.
 

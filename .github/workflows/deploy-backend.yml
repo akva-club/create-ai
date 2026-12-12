@@ -1,0 +1,32 @@
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'contracts/**'
+      - 'scripts/**'
+      - 'manage.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - '.env.example'
+      - 'infrastructure/chromium-seccomp.json'
+      - 'infrastructure/deploy/**'
+      - '.github/workflows/deploy-backend.yml'
+      - '.github/workflows/deploy-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-image.yml
+    with:
+      component: backend
+    secrets: inherit

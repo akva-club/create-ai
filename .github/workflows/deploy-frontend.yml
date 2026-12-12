@@ -1,0 +1,26 @@
+name: Deploy frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'contracts/types/**'
+      - 'contracts/types.ts'
+      - '.dockerignore'
+      - 'compose.frontend.yaml'
+      - 'infrastructure/deploy/**'
+      - '.github/workflows/deploy-frontend.yml'
+      - '.github/workflows/deploy-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-image.yml
+    with:
+      component: frontend
+    secrets: inherit

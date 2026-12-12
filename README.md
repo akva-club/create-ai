@@ -11,6 +11,10 @@ a staged plan. The first browser collection block is implemented; see
 [Chromium collection and live guidance](docs/browser-collection.md) for its API,
 limits, setup, and real acceptance checks. Remaining blocks are planned.
 
+GitHub Actions deploys frontend and backend images independently on matching pushes
+to `main`. Read [image deployment](docs/deployment.md) for server configuration,
+the three SSH secrets, manual deployment, and image version handling.
+
 ## Run
 
 Install Docker with Compose v2 and Python 3 for the local management script.
