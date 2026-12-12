@@ -166,6 +166,20 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     const dy = from.top - to.top + (el!.scrollHeight - el!.clientHeight - el!.scrollTop)
     li.animate([{ transform: `translate(${from.left - to.left}px,${dy}px)`, opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: EASE_UI })
   }, [msgs, typing])
+  // While the block narrows (board entry, panel drag) lines rewrap and the log grows: a log read to the end stays at the end,
+  // otherwise its messages jump by whole lines each frame.
+  useEffect(() => {
+    const el = log.current!
+    let pinned = true
+    const onScroll = () => void (pinned = el.scrollHeight - el.clientHeight - el.scrollTop < 4)
+    const ro = new ResizeObserver(() => void (pinned && (el.scrollTop = el.scrollHeight)))
+    el.addEventListener('scroll', onScroll)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      ro.disconnect()
+    }
+  }, [])
   useEffect(() => save({ brief: { msgs, form, text, revisionId, local: local || undefined } }), [msgs, form, text, revisionId, local])
   useEffect(() => {
     if (!release.projectId) return

@@ -28,25 +28,16 @@ export const SECTIONS: Section[] = [
 ]
 
 /** The same page for the card (mini) and for the open section. */
-export function SectionPage({ sec, index, mini, landed, onBack, project, data }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState; data?: Project | null }) {
+export function SectionPage({ sec, mini, landed, onBack, project, data }: { sec: Section; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState; data?: Project | null }) {
   const { tiles, peek } = sec.summary(data ?? project?.project ?? null)
   return (
     <div className="sec">
       <header className="hero">
         <div className="hero-body">
-          <span className="num" aria-hidden>
-            {String(index + 1).padStart(2, '0')}
-          </span>
-          <span className="cat" aria-hidden>
-            AKV—{String(index + 1).padStart(3, '0')}
-          </span>
           <div className="hero-top mini-hide">
             <button type="button" className="back" onClick={onBack} tabIndex={mini ? -1 : 0}>
               <ArrowLeft size={15} /> Board
             </button>
-            <p className="kicker">
-              <b>{String(index + 1).padStart(2, '0')}</b> / {String(SECTIONS.length).padStart(2, '0')} · {sec.title}
-            </p>
           </div>
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>

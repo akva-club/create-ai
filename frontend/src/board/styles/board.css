@@ -317,8 +317,8 @@ body.flying .feed-track {
 /* Skips the brief for this page load to show the section cards; a reload returns to the saved stage. */
 .skip-brief {
   position: absolute;
+  top: 16px;
   right: 16px;
-  bottom: 16px;
   z-index: 5;
   padding: 6px 12px;
   border: 1px solid rgb(255 255 255 / 0.25);

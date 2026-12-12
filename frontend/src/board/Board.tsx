@@ -8,7 +8,7 @@ import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import type { Project } from '../api/types'
 import {
-  CARD_H, CARD_W, CHAT_MOVE, EASE_UI, animateReveal, askFlight, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
+  CARD_W, CHAT_MOVE, EASE_UI, animateReveal, askFrame, camPath, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
 } from './engine'
 
@@ -34,9 +34,9 @@ const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Sect
     const fy = (e.clientY - r.top) / r.height
     t.style.setProperty('--tx', `${(fx - 0.5) * 12}deg`)
     t.style.setProperty('--ty', `${-(fy - 0.5) * 12}deg`)
-    // Glare position in card px (CARD_W×CARD_H).
+    // Glare position in card px (CARD_W×g.cardH).
     t.style.setProperty('--mx', `${fx * CARD_W}px`)
-    t.style.setProperty('--my', `${fy * CARD_H}px`)
+    t.style.setProperty('--my', `${fy * g.cardH}px`)
   }
   const untilt = (e: PointerEvent<HTMLDivElement>) => {
     const t = e.currentTarget.firstElementChild as HTMLElement
@@ -47,7 +47,7 @@ const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Sect
     <div
       ref={(el) => setRef(i, el)}
       className="bcard"
-      style={{ left: cx - CARD_W / 2, top: cy - CARD_H / 2 }}
+      style={{ left: cx - CARD_W / 2, top: cy - g.cardH / 2 }}
       role="button"
       tabIndex={0}
       aria-label={`${sec.title}: ${sec.summary(data).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
@@ -61,7 +61,7 @@ const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Sect
         <div className="bshadow" />
         <div className="clip">
           <div className="pg" inert>
-            <SectionPage sec={sec} index={i} mini data={data} />
+            <SectionPage sec={sec} mini data={data} />
           </div>
         </div>
         <div className="bedge" />
@@ -222,15 +222,39 @@ export default function Board() {
     if (!ready || boot.ready || reduced()) return
     const G = gRef.current
     const B = geometry(G.vw, G.vh, 'brief', G.side, G.panel)
-    const { cams } = flight(G, B.overview, G.overview)
+    const cam = camPath(G, B.overview, G.overview)
     const calm = 'cubic-bezier(.3,0,.15,1)' // zero speed at the start, long deceleration
-    const anims: Animation[] = [
-      board.current!.querySelector('.ask')!.animate(askFlight(B, G, cams), { duration: 2200, easing: 'linear' }),
-      board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
-      far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
-    ]
+    // Camera, far layer and chat move from one frame loop: the chat counters the camera's zoom and pan, so separate
+    // animations (compositor vs main thread, keyframe interpolation) would let it shake against the board.
+    const [bd, fr, ask] = [board.current!, far.current!, board.current!.querySelector<HTMLElement>('.ask')!]
+    const [bd0, fr0] = [bd.style.transform, fr.style.transform]
+    const keys = ['width', 'height', 'left', 'top', 'transform'] as const
+    const settle = () => {
+      bd.style.transform = bd0
+      fr.style.transform = fr0
+      keys.forEach((k) => ask.style.removeProperty(k))
+    }
+    let raf = 0
+    let landed = () => {}
+    const moved = new Promise<void>((done) => (landed = done))
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / 1400)
+      const e = ease3(t)
+      const c = cam(e)
+      bd.style.transform = camTransform(G, c)
+      fr.style.transform = farTransform(G, c)
+      Object.assign(ask.style, askFrame(B, G, c, e))
+      if (t < 1) raf = requestAnimationFrame(step)
+      else {
+        settle()
+        landed()
+      }
+    }
+    step(t0)
+    const anims: Animation[] = []
     board.current!.querySelectorAll<SVGPathElement>('.links path').forEach((p, i) =>
-      anims.push(p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1700, delay: 150 + 130 * i, easing: calm, fill: 'backwards' })),
+      anims.push(p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1050, delay: 80 + 80 * i, easing: calm, fill: 'backwards' })),
     )
     cards.current.forEach((el, i) => {
       if (!el) return
@@ -240,14 +264,16 @@ export default function Board() {
         const [x, y] = linkPoint(cx, cy, 0.75 + 0.25 * t)
         return { transform: `translate(${x - cx}px,${y - cy}px) scale(${0.9 + 0.1 * t})`, opacity: Math.min(1, t / 0.6) }
       })
-      anims.push(el.animate(frames, { duration: 1900, delay: 450 + 130 * i, easing: calm, fill: 'backwards' }))
+      anims.push(el.animate(frames, { duration: 1150, delay: 220 + 80 * i, easing: calm, fill: 'backwards' }))
     })
     let live = true
     flying.current = true
-    finished(anims).then(() => live && (flying.current = false))
+    Promise.all([finished(anims), moved]).then(() => live && (flying.current = false))
     return () => {
       live = false
       flying.current = false
+      cancelAnimationFrame(raf)
+      settle()
       anims.forEach((a) => a.cancel())
     }
   }, [ready])
@@ -338,7 +364,7 @@ export default function Board() {
 
     const a = fitCam(G, i)
     const { cams, D } = flight(G, a, G.overview)
-    const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - CARD_H / 2]
+    const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     for (const el of c.shadow) el.style.opacity = ''
     board.current!.style.willChange = far.current!.style.willChange = 'transform'
@@ -440,7 +466,7 @@ export default function Board() {
   const r0 = reveal(g, 0)
   const vars = {
     '--cardW': `${CARD_W}px`,
-    '--cardH': `${CARD_H}px`,
+    '--cardH': `${g.cardH}px`,
     '--vw': `${g.vw}px`,
     '--vh': `${g.vh}px`,
     '--miniW': `${g.miniW}px`,
@@ -486,7 +512,7 @@ export default function Board() {
         {!ready && <button type="button" className="skip-brief" onClick={briefDone}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} index={open} landed={landed} onBack={back} project={project} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} />}
       </div>
     </div>
   )

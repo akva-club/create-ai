@@ -44,28 +44,6 @@
   align-items: center;
   gap: 16px;
 }
-/* Large catalog number: decor, not animated; the right edge follows the width visible in the card (CARD_W/k). */
-.num {
-  position: absolute;
-  left: calc(var(--cardW) * var(--ck) - 40px);
-  bottom: 0;
-  transform: translateX(-100%);
-  font: 700 180px / 0.8 var(--f-head);
-  letter-spacing: -0.03em;
-  color: rgba(255, 255, 255, 0.045);
-  pointer-events: none;
-  user-select: none;
-}
-.cat {
-  position: absolute;
-  top: 22px;
-  left: calc(var(--cardW) * var(--ck) - 40px);
-  transform: translateX(-100%);
-  font: 500 12px var(--f-mono);
-  letter-spacing: 0.14em;
-  color: rgba(239, 235, 227, 0.55);
-  white-space: nowrap;
-}
 .ext {
   position: relative;
   height: var(--heroExt, 0px);
@@ -83,18 +61,6 @@
   font: 500 12px var(--f-mono);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-}
-.kicker {
-  position: relative;
-  font: 500 12px var(--f-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: rgba(239, 235, 227, 0.7);
-}
-.kicker b {
-  /* text accent: a lighter burgundy shade, otherwise it gets lost on dark */
-  color: var(--accent-hi);
-  font-weight: 500;
 }
 .sec-h1 {
   position: relative;

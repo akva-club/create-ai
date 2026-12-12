@@ -29,14 +29,6 @@
   .hero-top {
     padding-left: 32px;
   }
-  /* no room beside the top row */
-  .page .cat {
-    display: none;
-  }
-  .num,
-  .cat {
-    left: calc(var(--cardW) * var(--ck) - 18px);
-  }
   .tiles {
     grid-template-columns: repeat(3, 1fr);
   }
