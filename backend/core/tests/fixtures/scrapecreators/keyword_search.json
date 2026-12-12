@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "credits_remaining": 95,
+  "credits_charged": 1,
+  "cursor": 12,
+  "search_item_list": [
+    {"aweme_info": {"aweme_id": "7460000000000000001", "desc": "POV: first song in a new city",
+                    "create_time": 1765450000,
+                    "author": {"uid": "7100000000000000001", "unique_id": "fixture.keyword1"},
+                    "statistics": {"play_count": 5000, "digg_count": 400, "comment_count": 20,
+                                   "share_count": 10},
+                    "video": {"bit_rate": [{"play_addr": {"url_list": ["https://cdn.invalid/x"]}}]}}},
+    {"aweme_id": "7460000000000000002", "desc": "bare row", "create_time": 1765440000,
+     "statistics": {"play_count": 7}},
+    {"aweme_info": {"aweme_id": "7460000000000000001", "desc": "TikTok duplicate",
+                    "create_time": 1765450000}}
+  ]
+}

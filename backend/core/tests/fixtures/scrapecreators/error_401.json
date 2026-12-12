@@ -1,0 +1,2 @@
+{"success": false, "credits_remaining": 100, "credits_charged": 0, "error": "invalid_api_key",
+ "errorStatus": 401, "message": "Invalid API key"}

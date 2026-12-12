@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "credits_remaining": 96,
+  "credits_charged": 1,
+  "has_more": 1,
+  "max_cursor": "1765000000000",
+  "min_cursor": "1765400000000",
+  "status_code": 0,
+  "aweme_list": [
+    {"aweme_id": "7450000000000000001", "desc": "Indie pop night #romania", "create_time": 1765400000,
+     "author": {"uid": "6659752019493208069", "unique_id": "fixture.creator1"},
+     "author_user_id": 6659752019493208069,
+     "statistics": {"play_count": 9007199254740993, "digg_count": 120, "comment_count": 4,
+                    "share_count": 2}},
+    {"aweme_id": "7450000000000000002", "desc": "", "create_time": 1765300000,
+     "author": {"uid": "6659752019493208069", "unique_id": "fixture.creator1"},
+     "statistics": {"play_count": 0, "digg_count": 0, "comment_count": 0, "share_count": 0}},
+    {"aweme_id": "7450000000000000003",
+     "statistics": {"play_count": 10, "digg_count": true, "comment_count": -1, "share_count": 1.5}},
+    {"aweme_id": "7450000000000000001", "desc": "duplicate", "create_time": 1765400000},
+    {"desc": "row without id"}
+  ]
+}
