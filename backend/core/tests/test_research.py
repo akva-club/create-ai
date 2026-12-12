@@ -109,7 +109,7 @@ class RequestAndPlanTests(SimpleTestCase):
     def test_plan(self) -> None:
         """Estimate one credit per query."""
         self.assertEqual(
-            QueryPlanner.plan(["a", "b"], 41),
+            QueryPlanner.plan(ResearchRequest.validated(["a", "b"], 7), 41).payload(),
             {
                 "queries": ["a", "b"],
                 "maxQueries": 3,
@@ -123,7 +123,7 @@ class RequestAndPlanTests(SimpleTestCase):
         """Accept 1-3 unique queries over 7 or 30 days only."""
         request = ResearchRequest.validated(["  a  b ", "c"], 30)
         self.assertEqual(
-            (request.queries, request.source_time_filter), (["a b", "c"], "this-month")
+            (request.queries, request.days, request.credit_bound), (["a b", "c"], 30, 2)
         )
         invalid: list[tuple[object, object]] = [
             ([], 7),

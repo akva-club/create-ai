@@ -7,7 +7,8 @@ from backend.core.common.copy import SourceCaptions
 from backend.core.common.text import WORD_TOKEN, normalize_text, word_tokens
 from backend.core.errors import DomainError
 from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
-from backend.core.research.sampling import RESEARCH_RULES, ResearchSample
+from backend.core.research.rules import RESEARCH_RULES
+from backend.core.research.sampling import ResearchSample
 
 
 class IdeaValidator:

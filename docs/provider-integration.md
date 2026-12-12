@@ -35,8 +35,10 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `research/validation.py` | Evidence, claim, copied-hook and foreign-name checks of ideas |
 | `research/report.py` | Run status and the `ResearchData` document |
 | `research/services.py` | `IdeaResearch`: plan, run and regroup |
+| `research/ideas.py` | `IdeaWriter`: one model call and validation of its ideas |
+| `research/rules.py` | Research copy rules and the model instruction |
 | `research/runs.py` | `ResearchRunRecorder`: run start, final state and charged credits |
-| `research/inspiration.py` | `Inspiration`: a generated idea pinned to a video template |
+| `research/inspiration.py` | `pinned_inspiration`: a generated idea pinned to a video template |
 
 ## Vendor endpoints
 
@@ -218,7 +220,7 @@ parent's brief, window, sample and statistics, `scope: SAVED_DATA`,
 balance calls. The model rules include the `CopyRules` instruction, so the
 prohibited terms it is told about are exactly those validation rejects.
 
-`Inspiration.pinned(project, researchRunId, ideaId)` reads one generated idea for a
+`pinned_inspiration(project, researchRunId, ideaId)` reads one generated idea for a
 video template; `payload()` matches the template `inspiration` object.
 
 Live confirmation: two suggested queries over 7 days cost 2 credits and returned 60

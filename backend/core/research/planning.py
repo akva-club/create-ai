@@ -46,9 +46,30 @@ class ResearchRequest:
         return result
 
     @property
-    def source_time_filter(self) -> str:
-        """Return the vendor ``date_posted`` value of the window."""
-        return ProviderRequest.RESEARCH_DATE_POSTED[self.days]
+    def credit_bound(self) -> int:
+        """Return the most credits the request can spend: one per query."""
+        return len(self.queries) * OperationCosts.RESEARCH_PER_QUERY
+
+
+@dataclass(frozen=True)
+class ResearchPlan:
+    """Queries of a research run and their upper credit estimate."""
+
+    queries: list[str]
+    estimated_credits: int
+    available_to_spend: int
+    max_queries: int = MAX_QUERIES
+    max_videos: int = MAX_SAMPLE
+
+    def payload(self) -> JsonObject:
+        """Return the public ``IdeaResearchPlan`` fields."""
+        return {
+            "queries": list(self.queries),
+            "maxQueries": self.max_queries,
+            "estimatedCredits": self.estimated_credits,
+            "maxVideos": self.max_videos,
+            "availableToSpend": self.available_to_spend,
+        }
 
 
 class QueryPlanner:
@@ -69,15 +90,13 @@ class QueryPlanner:
         return list(unique.values())[:MAX_QUERIES]
 
     @staticmethod
-    def plan(queries: list[str], available_to_spend: int) -> JsonObject:
-        """Return the research plan with its upper credit estimate."""
-        return {
-            "queries": list(queries),
-            "maxQueries": MAX_QUERIES,
-            "estimatedCredits": len(queries) * OperationCosts.RESEARCH_PER_QUERY,
-            "maxVideos": MAX_SAMPLE,
-            "availableToSpend": available_to_spend,
-        }
+    def plan(request: ResearchRequest, available_to_spend: int) -> ResearchPlan:
+        """Return the plan of a validated request with its upper credit estimate."""
+        return ResearchPlan(
+            queries=list(request.queries),
+            estimated_credits=request.credit_bound,
+            available_to_spend=available_to_spend,
+        )
 
     @staticmethod
     def _clip(text: str, limit: int = ProviderRequest.RESEARCH_QUERY_MAX) -> str:

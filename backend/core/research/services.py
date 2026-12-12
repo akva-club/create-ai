@@ -1,7 +1,6 @@
 """Idea research: plan, fetch query pages, generate validated ideas, and regroup."""
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from datetime import datetime
 from time import monotonic
 from typing import Protocol
@@ -12,27 +11,19 @@ from django.utils import timezone
 from backend.core.briefs.models import BriefRevision
 from backend.core.common.concurrency import TaskRunner
 from backend.core.common.operations import operation
-from backend.core.common.types import Actor, Identifier, JsonObject
+from backend.core.common.types import Actor, Identifier
 from backend.core.common.validation import identifier, invalid
 from backend.core.errors import DomainError
-from backend.core.integrations.ollama import CopyGenerator
 from backend.core.integrations.scrapecreators.quota import QuotaReader
-from backend.core.integrations.scrapecreators.requests import OperationCosts
 from backend.core.integrations.scrapecreators.snapshots import FetchedSnapshot
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
-from backend.core.research.contracts import ResearchCopy
+from backend.core.research.ideas import IdeaWriter
 from backend.core.research.models import IdeaResearchRun
-from backend.core.research.planning import QueryPlanner, ResearchRequest
+from backend.core.research.planning import QueryPlanner, ResearchPlan, ResearchRequest
 from backend.core.research.report import ResearchReport
-from backend.core.research.runs import (
-    GenerationMode,
-    ResearchOutcome,
-    ResearchRunRecorder,
-    RunStatus,
-)
+from backend.core.research.runs import ResearchOutcome, ResearchRunRecorder, RunStatus
 from backend.core.research.sampling import PageMerger, QueryPage, ResearchSample
-from backend.core.research.validation import IdeaValidator
 
 RUN_DEADLINE_SECONDS = 90.0
 FETCH_CUTOFF_SECONDS = 55.0
@@ -49,21 +40,6 @@ class ResearchSource(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class IdeaGeneration:
-    """Validated ideas of one model call, or why there are none."""
-
-    mode: str
-    ideas: list[JsonObject] = field(default_factory=list)
-    model: str = ""
-    error: str = ""
-
-    @property
-    def validated(self) -> bool:
-        """Return True when the ideas passed model output validation."""
-        return self.mode == GenerationMode.OLLAMA
-
-
 class IdeaResearch:
     """Plan, run and regroup idea research for a project.
 
@@ -77,17 +53,17 @@ class IdeaResearch:
         source: ResearchSource,
         quota: QuotaReader,
         runs: ResearchRunRecorder,
-        generator: CopyGenerator,
+        writer: IdeaWriter,
         runner: TaskRunner,
         *,
         clock: Callable[[], datetime] = timezone.now,
         timer: Callable[[], float] = monotonic,
     ) -> None:
-        """Bind the provider source, quota, run recorder, generator and runner."""
+        """Bind the provider source, quota, run recorder, idea writer and runner."""
         self.source = source
         self.quota = quota
         self.runs = runs
-        self.generator = generator
+        self.writer = writer
         self.runner = runner
         self.planner = QueryPlanner()
         self.merger = PageMerger()
@@ -96,7 +72,7 @@ class IdeaResearch:
 
     def plan(
         self, user: Actor, project_id: Identifier, queries: object, days: object
-    ) -> JsonObject:
+    ) -> ResearchPlan:
         """Return the cost estimate; with no queries, suggest them from the brief."""
         project = owned(user, project_id)
         brief = self._latest_brief(project)
@@ -106,7 +82,7 @@ class IdeaResearch:
             if not queries:
                 invalid("Add brief keywords or enter a query.")
         request = ResearchRequest.validated(queries, days)
-        return self.planner.plan(request.queries, self.quota.status().available_to_spend)
+        return self.planner.plan(request, self.quota.status().available_to_spend)
 
     def run(
         self, user: Actor, project_id: Identifier, queries: object, days: object
@@ -116,7 +92,7 @@ class IdeaResearch:
         request = ResearchRequest.validated(queries, days)
         brief = self._latest_brief(project)
         with operation(project) as operation_id:
-            self.quota.status().require(len(request.queries) * OperationCosts.RESEARCH_PER_QUERY)
+            self.quota.status().require(request.credit_bound)
             run = self.runs.start(project, brief, request.queries, request.days, operation_id)
             return self.runs.complete(
                 run, lambda: self._research(project, brief, request, operation_id)
@@ -156,7 +132,7 @@ class IdeaResearch:
         merged = self.merger.merge(pages, now, request.days)
         sample = ResearchSample.build(merged.eligible, brief.data["keywords"], now, request.days)
         remaining = RUN_DEADLINE_SECONDS - (self._timer() - started)
-        generation = self._generate(
+        generation = self.writer.write(
             project, brief, request.queries, sample, min(GENERATION_TIMEOUT_SECONDS, remaining)
         )
         data = ResearchReport.data(
@@ -175,7 +151,7 @@ class IdeaResearch:
     def _regrouped(self, project: Project, parent: IdeaResearchRun) -> ResearchOutcome:
         """Generate ideas again from the parent's saved sample."""
         sample = ResearchSample(list(parent.result["videos"]))
-        generation = self._generate(
+        generation = self.writer.write(
             project, parent.brief, parent.queries, sample, GENERATION_TIMEOUT_SECONDS
         )
         data = ResearchReport.regrouped(
@@ -205,47 +181,6 @@ class IdeaResearch:
         except DomainError as error:
             return QueryPage.failed(query, error)
         return QueryPage.fetched(query, fetched)
-
-    def _generate(
-        self,
-        project: Project,
-        brief: BriefRevision,
-        queries: Sequence[str],
-        sample: ResearchSample,
-        timeout_seconds: float,
-    ) -> IdeaGeneration:
-        """Ask the model for ideas over the sample and keep the valid ones.
-
-        An empty sample or an exhausted deadline skips the model; a model or
-        validation failure is recorded, not raised, so the paid sample is kept.
-        """
-        if not sample.videos:
-            return IdeaGeneration(
-                GenerationMode.NOT_RUN,
-                error="INSUFFICIENT_DATA: No videos in the window to research.",
-            )
-        if timeout_seconds <= 0:
-            error = self._deadline()
-            return IdeaGeneration(GenerationMode.FAILED, error=f"{error.code}: {error.message}")
-        track: JsonObject = {"title": project.title, "artist": project.artist}
-        allowed = [project.title, project.artist, *queries, *self._brief_texts(brief)]
-        try:
-            result = self.generator.generate(
-                sample.llm_context(track=track, brief=brief.data),
-                ResearchCopy,
-                task="research",
-                timeout_seconds=timeout_seconds,
-            )
-            ideas = IdeaValidator(sample, allowed).validate(result.copy)
-        except DomainError as error:
-            return IdeaGeneration(GenerationMode.FAILED, error=f"{error.code}: {error.message}")
-        return IdeaGeneration(GenerationMode.OLLAMA, sample.materialize(ideas), model=result.model)
-
-    @staticmethod
-    def _brief_texts(brief: BriefRevision) -> list[str]:
-        """Return the brief texts that confirm names the ideas may use."""
-        data = brief.data
-        return [data["genre"], data["freeText"], *data["keywords"]]
 
     @staticmethod
     def _latest_brief(project: Project) -> BriefRevision:
