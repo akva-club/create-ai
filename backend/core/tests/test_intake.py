@@ -2,10 +2,10 @@
 
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.core.common.copy import CopyRules
@@ -18,6 +18,7 @@ from backend.core.intake.contracts import (
 )
 from backend.core.intake.services import QUOTABLE, IntakeService
 from backend.core.intake.sources import source_target
+from backend.core.intake.views import user_today
 from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.ollama import GenerationResult
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
@@ -268,3 +269,23 @@ class IntakeHttpBoundaryTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["code"], "PROVIDER_NOT_CONFIGURED")
         self.assertEqual(Project.objects.count(), 0)
+
+
+class UserDateTests(SimpleTestCase):
+    """Plan dates such as today follow the user's calendar within one day of the server."""
+
+    @patch("backend.core.intake.views.timezone.localdate", return_value=date(2026, 12, 12))
+    def test_client_date_is_used_only_within_a_day(self, _today: Mock) -> None:
+        """Accept the browser date a time zone allows and reject any other value."""
+        factory = RequestFactory()
+        self.assertEqual(user_today(factory.post("/")), date(2026, 12, 12))
+        for value, expected in (
+            ("2026-12-13", date(2026, 12, 13)),
+            ("2026-12-11", date(2026, 12, 11)),
+        ):
+            request = factory.post("/", headers={"X-Client-Date": value})
+            self.assertEqual(user_today(request), expected)
+        for value in ("2026-12-14", "20261213", "2026-12-1", "tomorrow"):
+            with self.assertRaises(DomainError) as failure:
+                user_today(factory.post("/", headers={"X-Client-Date": value}))
+            self.assertEqual(failure.exception.code, "VALIDATION_ERROR")

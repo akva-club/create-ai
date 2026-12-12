@@ -75,3 +75,8 @@ export function hue(s: string): number {
 }
 
 export const initials = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+
+/** Format a moment as the YYYY-MM-DD date of the browser's time zone. */
+export function localDate(moment: Date): string {
+  return [moment.getFullYear(), moment.getMonth() + 1, moment.getDate()].map((part, index) => String(part).padStart(index ? 2 : 4, '0')).join('-')
+}

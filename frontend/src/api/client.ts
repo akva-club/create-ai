@@ -8,6 +8,7 @@ import type {
   ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoRender, VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
+import { localDate } from '../common/format'
 
 export { DomainError } from './errors'
 export { COST } from '../integrations/costs'
@@ -111,7 +112,8 @@ export class ApiClient implements ProjectApi {
 
   /** Execute one bounded request without substituting a response after failure. */
   private async request<T>(path: string, method: string = 'GET', body?: object | FormData, timeoutMs: number = 15000, signal?: AbortSignal): Promise<T> {
-    const headers: Record<string, string> = {}
+    // Dates such as "today" and "next Friday" follow the user's calendar, not the server's.
+    const headers: Record<string, string> = { 'X-Client-Date': localDate(new Date()) }
     if (method !== 'GET') {
       const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1]
       if (!token) throw new DomainError('CSRF_REQUIRED', 'Establish a session before submitting changes.')

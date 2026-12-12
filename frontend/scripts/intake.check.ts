@@ -4,6 +4,7 @@ import { conversationResult, isConversation, parseConversationList, chatContext,
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
+import { localDate } from '../src/common/format.ts'
 
 const answer = { task: 'clarification', reply: 'Share a track link.', model: 'fixture-model', source: null,
   sourceToken: null, brief: null, projectId: null, revisionId: null, conversationId: null }
@@ -120,3 +121,6 @@ for (const change of [
 assert.deepEqual(parseConversationList({ conversations: [{ id: 'c1', title: 'Plan', createdAt: conversation.createdAt, updatedAt: conversation.updatedAt, messageCount: 0 }] }).length, 1)
 assert.throws(() => parseConversationList({ conversations: [{ id: 'c1' }] }))
 console.log('conversation contract: ok')
+
+assert.equal(localDate(new Date(2026, 11, 13, 1, 30)), '2026-12-13')
+assert.equal(localDate(new Date(987, 0, 5)), '0987-01-05')
