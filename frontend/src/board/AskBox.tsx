@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, Loader2 } from 'lucide-react'
+import { ArrowUp } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
-import type { BriefRevision, ReleaseBrief } from '../api/types'
+import type { BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
 import Brief from '../briefs/Brief'
+import { BriefProgress } from '../intake/BriefProgress'
 import { releaseFromResult } from '../intake/conversations'
 import { ReleaseChat, type ReleaseChatState } from '../intake/ReleaseChat'
 import { load, save, type SavedRelease } from '../sessions/persist'
@@ -21,6 +22,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
 }): ReactNode {
   const [text, setText] = useState((): string => load().text)
   const [pending, setPending] = useState(false)
+  const [draft, setDraft] = useState<BriefDraft | null>(null)
   const [error, setError] = useState('')
   const [badCover, setBadCover] = useState<string | null>(null)
   const request = useRef<AbortController | null>(null)
@@ -31,22 +33,33 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
   useEffect(() => (): void => { request.current?.abort() }, [])
 
   /** The priced submit button authorizes only this inspection. Chat never resubmits the link. */
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+  function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     const url = text.trim()
     if (!url || request.current) return
+    setDraft(null)
+    void build({ messages: [{ role: 'user', content: url }], allowPaidSources: paid })
+  }
+
+  /** Run the brief one step per request; a failure keeps the finished steps for a retry. */
+  async function build(input: BriefDraftRequest): Promise<void> {
     const controller = new AbortController()
     request.current = controller
     setPending(true)
     setError('')
     try {
-      const response = await getApiClient().analyzeIntake({
-        messages: [{ role: 'user', content: url }], allowPaidSources: paid,
-      }, controller.signal)
+      const api = getApiClient()
+      let step = await api.draftBrief(input, controller.signal)
+      while ('draft' in step) {
+        if (controller.signal.aborted) return
+        setDraft(step.draft)
+        step = await api.draftBrief({ draftToken: step.draft.token }, controller.signal)
+      }
       if (controller.signal.aborted) return
-      const release = releaseFromResult(response)
+      setDraft(null)
+      const release = releaseFromResult(step.result)
       if (release) onCreate(release)
-      chat.start(response)
+      chat.start(step.result)
     } catch (failure: unknown) {
       if (!controller.signal.aborted) setError(errorText(failure))
     } finally {
@@ -72,8 +85,8 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
         <button type="submit" className={paid ? 'btn-primary paid-link' : 'btn-primary square'} disabled={pending || !text.trim()}
           aria-label={paid ? 'Get brief for up to one credit' : 'Get brief'}>{paid && '1 credit'}<ArrowUp size={18} /></button>
       </div>
-      {pending && <p className="muted intake-status" role="status"><Loader2 size={15} className="cr-spin" aria-hidden /> Preparing your brief…</p>}
-      {error && <p className="err" role="alert">{error}</p>}
+      {(pending || draft) && <BriefProgress draft={draft} pending={pending} error={error} onRetry={(): void => { if (draft && !request.current) void build({ draftToken: draft.token }) }} />}
+      {error && !draft && <p className="err" role="alert">{error}</p>}
     </form>
   )
 

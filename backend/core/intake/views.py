@@ -16,6 +16,7 @@ from backend.core.intake.contracts import (
     IntakeRequest,
     TurnRequest,
 )
+from backend.core.intake.drafts import DraftRequest
 from backend.core.intake.serialization import conversation_payload, conversation_summary
 from backend.core.sessions.decorators import authenticated_http
 
@@ -62,10 +63,26 @@ def analyze(request: HttpRequest) -> JsonResponse:
             IntakeRequest,
             "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
         )
-        result = intake_service().analyze(payload, request.user, today=timezone.localdate())
+        result = intake_service().analyze(payload, request.user)
     except DomainError as error:
         return failure(error)
     return private(result.model_dump(mode="json", by_alias=True))
+
+
+def draft(request: HttpRequest) -> JsonResponse:
+    """Start a track brief or run its next step; each call makes at most one model request."""
+    if request.method != "POST":
+        return method_error(["POST"])
+    try:
+        payload = parsed(
+            request,
+            DraftRequest,
+            "Send the link messages to start, or the draft token to continue.",
+        )
+        result = intake_service().draft(payload, request.user, today=timezone.localdate())
+    except DomainError as error:
+        return failure(error)
+    return private(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
 
 @authenticated_http

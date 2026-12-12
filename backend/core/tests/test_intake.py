@@ -24,7 +24,7 @@ from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.jobs.models import Job
 from backend.core.projects.models import Project
 from backend.core.tests.helpers import csrf_client, csrf_headers
-from backend.core.tests.test_track_brief import TODAY, proposal
+from backend.core.tests.test_track_brief import STEPS, drafted, scripted_parts
 
 
 class IntakeSourceTests(SimpleTestCase):
@@ -100,11 +100,7 @@ class IntakeSourceTests(SimpleTestCase):
             retrieved_at=datetime.now(UTC).isoformat(),
             title="Night Drive",
         )
-        generator.generate.return_value = GenerationResult(
-            proposal(),
-            "fixture-model",
-            5,
-        )
+        generator.generate.side_effect = scripted_parts(model="fixture-model")
         track = "https://open.spotify.com/track/abc123"
         newer = "https://www.youtube.com/watch?v=Nj6aM9ljdQU"
         conversation = [
@@ -112,24 +108,27 @@ class IntakeSourceTests(SimpleTestCase):
             {"role": "assistant", "content": "What is your release goal?"},
             {"role": "user", "content": "Launch it next month."},
         ]
-        answer = IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": conversation}), today=TODAY
+        answer = drafted(
+            IntakeService(generator, reader),
+            IntakeRequest.model_validate({"messages": conversation}),
         )
         self.assertEqual(reader.inspect.call_args.args[0].url, track)
         self.assertEqual(generator.generate.call_args.args[0]["source"]["title"], "Night Drive")
         self.assertIsNotNone(answer.source)
         conversation[2]["content"] = f"Use {newer} instead."
-        IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": conversation}), today=TODAY
+        drafted(
+            IntakeService(generator, reader),
+            IntakeRequest.model_validate({"messages": conversation}),
         )
         self.assertEqual(reader.inspect.call_args.args[0].url, newer)
         reader.reset_mock()
+        generator.generate.side_effect = None
         generator.generate.return_value = GenerationResult(
             TurnAnalysis(task="clarification", reply="Share the track link."), "fixture-model", 5
         )
         plain = [{"role": "user", "content": "Help me promote a single."}]
         answer = IntakeService(generator, reader).analyze(
-            IntakeRequest.model_validate({"messages": plain}), today=TODAY
+            IntakeRequest.model_validate({"messages": plain})
         )
         reader.inspect.assert_not_called()
         self.assertIsNone(answer.source)
@@ -158,16 +157,13 @@ class IntakeSourceTests(SimpleTestCase):
             ("You shared a track. Hvað næst?", False),
         ]:
             with self.subTest(accepted=accepted):
-                generator.generate.return_value = GenerationResult(
-                    proposal().model_copy(update={"free_text": reply}), "fixture-model", 5
-                )
+                generator.generate.side_effect = scripted_parts(reply)
+                service = IntakeService(generator, reader)
                 if accepted:
-                    self.assertEqual(
-                        IntakeService(generator, reader).analyze(request, today=TODAY).reply, reply
-                    )
+                    self.assertEqual(drafted(service, request).reply, reply)
                 else:
                     with self.assertRaises(DomainError):
-                        IntakeService(generator, reader).analyze(request, today=TODAY)
+                        drafted(service, request)
 
     def test_model_receives_observed_facts_and_returns_attributed_analysis(self) -> None:
         """Use isolated collaborators to verify orchestration without claiming live inference."""
@@ -180,11 +176,7 @@ class IntakeSourceTests(SimpleTestCase):
             title="Night Drive",
             missing_fields=["artist"],
         )
-        generator.generate.return_value = GenerationResult(
-            proposal(),
-            "fixture-model",
-            5,
-        )
+        generator.generate.side_effect = scripted_parts(model="fixture-model")
         request = IntakeRequest.model_validate(
             {
                 "messages": [
@@ -192,25 +184,21 @@ class IntakeSourceTests(SimpleTestCase):
                 ]
             }
         )
-        answer = IntakeService(generator, reader).analyze(request, today=TODAY)
+        answer = drafted(IntakeService(generator, reader), request)
         context = generator.generate.call_args.args[0]
         self.assertEqual(context["source"]["title"], "Night Drive")
         self.assertIsNone(context["source"]["artist"])
         self.assertIn(CopyRules().plain_text_instruction(QUOTABLE), context["instructions"])
         self.assertEqual(answer.model, "fixture-model")
-        generator.generate.assert_called_once()
-        generator.generate.return_value = GenerationResult(
-            proposal().model_copy(update={"free_text": "Send a placeholder for the artist."}),
-            "fixture-model",
-            5,
-        )
+        self.assertEqual(generator.generate.call_count, len(STEPS))
+        generator.generate.side_effect = scripted_parts("Send a placeholder for the artist.")
         with self.assertRaises(DomainError) as rejected:
-            IntakeService(generator, reader).analyze(request, today=TODAY)
+            drafted(IntakeService(generator, reader), request)
         self.assertEqual(rejected.exception.code, "LLM_UNAVAILABLE")
         reader.inspect.side_effect = DomainError("SOURCE_UNAVAILABLE", "Unavailable.")
         generator.reset_mock()
         with self.assertRaises(DomainError):
-            IntakeService(generator, reader).analyze(request, today=TODAY)
+            drafted(IntakeService(generator, reader), request)
         generator.generate.assert_not_called()
 
 

@@ -1,9 +1,9 @@
-"""Inspect a track once, propose a release campaign, then discuss optional changes."""
+"""Inspect a track once, propose a release campaign in short steps, then discuss changes."""
 
 from collections.abc import Sequence
 from datetime import date
 
-from backend.core.briefs.proposals import ReleaseBrief, Section
+from backend.core.briefs.proposals import Section
 from backend.core.common.copy import NON_ENGLISH, PLACEHOLDER, CopyRules
 from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
@@ -18,6 +18,15 @@ from backend.core.intake.contracts import (
     SourceTarget,
     TurnAnalysis,
 )
+from backend.core.intake.drafts import (
+    DRAFT_TASK,
+    STEP_TIMEOUT_SECONDS,
+    BriefDraft,
+    DraftRequest,
+    DraftResponse,
+    DraftView,
+    track_facts,
+)
 from backend.core.intake.receipts import observed_release, source_receipt
 from backend.core.intake.releases import create_release
 from backend.core.intake.serialization import release_result
@@ -25,7 +34,6 @@ from backend.core.intake.sources import source_target
 from backend.core.integrations.ollama import CopyGenerator, GenerationResult
 from backend.core.sessions.services import authenticated
 
-RELEASE_TIMEOUT_SECONDS = 165
 QUOTED_FIELDS = ("title", "artist", "album", "handle")
 QUOTABLE = "the source title, artist, album or handle"
 
@@ -47,9 +55,7 @@ class IntakeService:
         self.sources = sources
         self.rules = CopyRules()
 
-    def analyze(
-        self, request: IntakeRequest, actor: Actor = None, *, today: date
-    ) -> IntakeResponse:
+    def analyze(self, request: IntakeRequest, actor: Actor = None) -> IntakeResponse:
         """Inspect one source or continue an existing board without recharging for metadata."""
         if request.source_token:
             release = observed_release(request.source_token)
@@ -58,7 +64,9 @@ class IntakeService:
         target = self.conversation_source(request.messages)
         source = self.inspect(target, actor, request.allow_paid_sources) if target else None
         if source and source.kind == "track":
-            return self._propose(actor, source, request.messages, today)
+            raise DomainError(
+                "VALIDATION_ERROR", "Build a track brief step by step at /api/intake/draft/."
+            )
         result = self.respond(request.messages, source, None)
         return IntakeResponse(
             task=result.copy.task, reply=result.copy.reply, model=result.model, source=source
@@ -75,77 +83,76 @@ class IntakeService:
                 )
         return self.sources.inspect(target)
 
-    @staticmethod
-    def track_facts(source: SourceObservation) -> JsonObject:
-        """Keep recording evidence in the prompt and leave transport metadata out."""
-        return source.model_dump(
-            mode="json",
-            by_alias=True,
-            include={
-                "title",
-                "provider",
-                "artist",
-                "artist_role",
-                "genre",
-                "album",
-                "description",
-                "duration_ms",
-                "release_date",
-            },
-        )
+    def draft(self, request: DraftRequest, actor: Actor = None, *, today: date) -> DraftResponse:
+        """Start a track draft or run its next step; each step is one bounded model call.
 
-    def _propose(
-        self,
-        actor: Actor,
-        source: SourceObservation,
-        messages: Sequence[IntakeMessage],
-        today: date,
-    ) -> IntakeResponse:
-        """Make a complete proposal from available evidence without requesting more input."""
+        A link that is not a track gets an ordinary answer. The first response only
+        inspects the source, so the track appears before any generation.
+        """
+        if request.draft_token is not None:
+            return self._advance(BriefDraft.restore(request.draft_token), actor)
+        messages = request.messages or []
+        target = self.conversation_source(messages)
+        source = self.inspect(target, actor, request.allow_paid_sources) if target else None
+        if source is None or source.kind != "track":
+            result = self.respond(messages, source, None)
+            return DraftResponse(
+                result=IntakeResponse(
+                    task=result.copy.task,
+                    reply=result.copy.reply,
+                    model=result.model,
+                    source=source,
+                )
+            )
         if not source.title or len(source.title) > 200 or len(source.url) > 2000:
             raise DomainError("SOURCE_UNAVAILABLE", "The track identity is missing or too long.")
-        context: JsonObject = {
-            "today": today.isoformat(),
-            "source": self.track_facts(source),
-        }
-        if len(messages) > 1 or messages[0].content != source.url:
-            context["messages"] = [message.model_dump() for message in messages]
-        context["instructions"] = (
-            GROUNDING + "Propose a pilot without asking questions. Pitch one visual idea based "
-            "on the title in freeText. Suggest genre, keywords, languages and ISO test markets "
-            "(GB, US). Use today's date for startDate. Estimate budgetMinor in EUR cents "
-            "(400 EUR = 40000) and reserveBps (10% = 1000). Each action is a distinct "
-            "English sentence of 6-12 words starting with a verb. Cover creator fit, post "
-            "sequence, funded posts, opening shot and a channel test with a metric. "
-            "In actions describe what to fund, never repeat amounts or percentages. "
-            + self.rules.plain_text_instruction(QUOTABLE)
+        return DraftResponse(
+            draft=DraftView.of(BriefDraft(source=source, messages=messages, today=today))
         )
+
+    def _advance(self, draft: BriefDraft, actor: Actor) -> DraftResponse:
+        """Generate the next part; after the last one, publish the complete proposal."""
+        step = draft.next_step()
+        if step is None:
+            raise DomainError("VALIDATION_ERROR", "The brief draft is already complete.")
         result = self.generator.generate(
-            context,
-            ReleaseBrief,
-            task="track campaign proposal",
-            timeout_seconds=RELEASE_TIMEOUT_SECONDS,
+            draft.context(step, GROUNDING + self.rules.plain_text_instruction(QUOTABLE) + " "),
+            step.output,
+            task=DRAFT_TASK,
+            timeout_seconds=STEP_TIMEOUT_SECONDS,
         )
-        brief = result.copy
-        self._validate_copy(brief.writing(), source)
-        if brief.start_date < today or any(
-            text.endswith("?") and not any(text.endswith(name) for name in self.quotable(source))
-            for text in brief.writing()
+        texts = result.copy.writing()
+        self._validate_copy(texts, draft.source)
+        quoted = self.quotable(draft.source)
+        if any(
+            text.endswith("?") and not any(text.endswith(name) for name in quoted) for text in texts
         ):
-            raise DomainError("LLM_UNAVAILABLE", "The model did not return a usable proposal.")
-        if source.genre:
-            if len(source.genre) > 200:
-                raise DomainError("SCHEMA_CHANGED", "The source genre exceeds the supported size.")
-            brief = brief.model_copy(update={"genre": source.genre})
+            raise DomainError("LLM_UNAVAILABLE", "The model asked a question instead of proposing.")
+        draft = draft.model_copy(
+            update={
+                "parts": {
+                    **draft.parts,
+                    step.name: result.copy.model_dump(mode="json", by_alias=True),
+                },
+                "model": result.model,
+            }
+        )
+        if draft.next_step() is not None:
+            return DraftResponse(draft=DraftView.of(draft))
+        return DraftResponse(result=self._publish(actor, draft))
+
+    def _publish(self, actor: Actor, draft: BriefDraft) -> IntakeResponse:
+        """Save the release for an account, or sign it for a guest."""
+        brief = draft.brief()
         release = ReleaseContext(
-            source=source, brief=brief, model=result.model, reply=brief.free_text
+            source=draft.source, brief=brief, model=draft.model or "", reply=brief.free_text
         )
         if actor is not None and actor.is_authenticated:
             conversation = create_release(
                 actor,
                 release,
                 [
-                    IntakeMessage(role="user", content=source.url),
+                    IntakeMessage(role="user", content=draft.source.url),
                     IntakeMessage(role="assistant", content=release.reply),
                 ],
             )
@@ -165,12 +172,13 @@ class IntakeService:
             raise DomainError("SOURCE_CHANGED", "Start a new release to use another track.")
         context: JsonObject = {
             "messages": [message.model_dump() for message in messages],
-            "source": self.track_facts(release.source),
+            "source": track_facts(release.source),
             "brief": release.brief.model_dump(mode="json", by_alias=True),
             "memory": memory,
             "section": section,
             "instructions": (
-                GROUNDING + "Answer the latest user directly about this card and brief. "
+                GROUNDING + "Answer the latest user directly about this card and brief in at "
+                "most two short sentences. "
                 "For a question give advice and return changes=null. Only for explicit edits, "
                 "return just the changed fields. Confirm the result without repeating the request. "
                 "Use action only to replace the selected card recommendation. Use integer EUR "
@@ -186,7 +194,7 @@ class IntakeService:
             context,
             BriefDiscussion,
             task="release discussion",
-            timeout_seconds=RELEASE_TIMEOUT_SECONDS,
+            timeout_seconds=STEP_TIMEOUT_SECONDS,
         )
         self._validate_copy([result.copy.reply], release.source)
         if result.copy.changes is not None:

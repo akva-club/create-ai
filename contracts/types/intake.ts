@@ -46,6 +46,34 @@ export interface IntakeResponse {
   conversationId: string | null;
 }
 
+/** Steps of a track brief, in order; each step is one model call of at most a minute. */
+export type BriefDraftStep = 'market' | 'idea' | 'launch' | 'content';
+
+/** Finished parts of a track brief, keyed by step; field names match the final brief. */
+export interface BriefDraftParts {
+  market?: Pick<ReleaseBrief, 'genre' | 'keywords' | 'languages' | 'targetCountries' | 'targetRegion'>;
+  idea?: Pick<ReleaseBrief, 'freeText' | 'budgetMinor' | 'reserveBps'>;
+  launch?: Pick<ReleaseBrief['actions'], 'creators' | 'plan' | 'budget'>;
+  content?: Pick<ReleaseBrief['actions'], 'video' | 'marketing'>;
+}
+
+/** An unfinished track brief: send `token` to run the `next` step. */
+export interface BriefDraft {
+  token: string;
+  source: SourceObservation;
+  steps: BriefDraftStep[];
+  parts: BriefDraftParts;
+  next: BriefDraftStep;
+}
+
+/** Start with the link messages, or continue with a draft token; never both. */
+export type BriefDraftRequest =
+  | { messages: IntakeMessage[]; allowPaidSources?: boolean }
+  | { draftToken: string };
+
+/** Either the draft to continue or the finished answer. */
+export type BriefDraftResponse = { draft: BriefDraft } | { result: IntakeResponse };
+
 /** A fact the user stated; `quote` holds their words, null when they typed the value. */
 export interface ConversationFact {
   key: 'goal' | 'niche' | 'region' | 'available_time' | 'budget';

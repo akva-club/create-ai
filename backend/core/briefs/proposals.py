@@ -23,6 +23,21 @@ type Money = Annotated[int, Field(ge=0, le=MAX_MONEY, strict=True)]
 type Reserve = Annotated[int, Field(ge=0, le=10000, strict=True)]
 
 
+def actionable(value: str) -> str:
+    """Reject numeric allocations, labels and counts in place of card instructions."""
+    if sum(word.isalpha() for word in value.split()) < 2:
+        raise ValueError("Each card needs an actionable sentence.")
+    return value
+
+
+def market_codes(values: list[str]) -> list[str]:
+    """Accept only actual campaign markets, excluding regions and unknown codes."""
+    values = ["GB" if value == "UK" else value for value in values]
+    if any(not valid_country_code(value) for value in values):
+        raise ValueError("Countries must use uppercase ISO alpha-2 codes.")
+    return values
+
+
 class BriefActions(BaseModel):
     """One specific proposed next step for each release card."""
 
@@ -36,10 +51,8 @@ class BriefActions(BaseModel):
     @field_validator("*")
     @classmethod
     def actionable_text(cls, value: str) -> str:
-        """Reject numeric allocations, labels and counts in place of card instructions."""
-        if sum(word.isalpha() for word in value.split()) < 2:
-            raise ValueError("Each card needs an actionable sentence.")
-        return value
+        """Require an instruction, not a number or a label, on every card."""
+        return actionable(value)
 
 
 class ReleaseBrief(BaseModel):
@@ -63,10 +76,7 @@ class ReleaseBrief(BaseModel):
     @classmethod
     def country_codes(cls, values: list[str]) -> list[str]:
         """Accept only actual campaign markets, excluding regions and unknown codes."""
-        values = ["GB" if value == "UK" else value for value in values]
-        if any(not valid_country_code(value) for value in values):
-            raise ValueError("Countries must use uppercase ISO alpha-2 codes.")
-        return values
+        return market_codes(values)
 
     @field_validator("start_date", mode="before")
     @classmethod

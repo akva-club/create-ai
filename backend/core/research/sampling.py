@@ -22,7 +22,7 @@ from backend.core.videos.metrics import (
 
 MAX_SAMPLE = 30
 MAX_LLM_SAMPLE = 18
-MAX_DESCRIPTION_CHARS = 300
+MAX_DESCRIPTION_CHARS = 140
 MIN_ER_SAMPLE = 3
 
 

@@ -25,9 +25,9 @@ from backend.core.research.report import ResearchReport
 from backend.core.research.runs import ResearchOutcome, ResearchRunRecorder, RunStatus
 from backend.core.research.sampling import PageMerger, QueryPage, ResearchSample
 
-RUN_DEADLINE_SECONDS = 90.0
+RUN_DEADLINE_SECONDS = 200.0
 FETCH_CUTOFF_SECONDS = 55.0
-GENERATION_TIMEOUT_SECONDS = 45.0
+GENERATION_BUDGET_SECONDS = 180.0
 
 
 class ResearchSource(Protocol):
@@ -133,7 +133,7 @@ class IdeaResearch:
         sample = ResearchSample.build(merged.eligible, brief.data["keywords"], now, request.days)
         remaining = RUN_DEADLINE_SECONDS - (self._timer() - started)
         generation = self.writer.write(
-            project, brief, request.queries, sample, min(GENERATION_TIMEOUT_SECONDS, remaining)
+            project, brief, request.queries, sample, min(GENERATION_BUDGET_SECONDS, remaining)
         )
         data = ResearchReport.data(
             merged=merged,
@@ -152,7 +152,7 @@ class IdeaResearch:
         """Generate ideas again from the parent's saved sample."""
         sample = ResearchSample(list(parent.result["videos"]))
         generation = self.writer.write(
-            project, parent.brief, parent.queries, sample, GENERATION_TIMEOUT_SECONDS
+            project, parent.brief, parent.queries, sample, GENERATION_BUDGET_SECONDS
         )
         data = ResearchReport.regrouped(
             parent.result,
