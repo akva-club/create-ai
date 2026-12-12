@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Loader2, Sparkles } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { CampaignRun, Project, VideoSnapshot } from '../api/types'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Section } from '../common/ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** Plan status for people: a run still generating reads as loading. */
+const statusText = (status: string) => (status === 'RUNNING' ? 'Loading' : status)
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' })
 
 /** What generateCampaign is missing: a brief, a search for the current brief version, and at least one creator from it in the shortlist. */
@@ -111,12 +113,20 @@ function Campaign({ project, run, setRunId }: { project: Project; run: CampaignR
             {project.campaigns.map((c, i) => (
               <option key={c.id} value={c.id}>
                 {i ? 'Previous version · ' : ''}
-                {when(c.createdAt)} · {c.status}
+                {when(c.createdAt)} · {statusText(c.status)}
               </option>
             ))}
           </select>
         </label>
-        <Badge status={run.status} />
+        {run.status === 'RUNNING' ? (
+          <Badge tone="muted">
+            <span className="pl-loading" role="status">
+              <Loader2 size={11} className="cr-spin" aria-hidden /> Loading
+            </span>
+          </Badge>
+        ) : (
+          <Badge status={run.status} />
+        )}
         {run.model && <span className="cr-small">{run.model}</span>}
         {!latest && <Badge tone="warn">Previous version</Badge>}
         {r && r.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
