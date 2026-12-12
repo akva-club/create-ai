@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "credits_remaining": 70,
+  "credits_charged": 26,
+  "audienceLocations": [
+    {"country": "Romania", "countryCode": "RO", "count": 83, "percentage": "15.96%"},
+    {"country": "United Kingdom", "countryCode": "GB", "count": 50, "percentage": "9.5%"},
+    {"country": "Moldova", "countryCode": "md", "count": 5, "percentage": 1},
+    {"country": "Unknown", "countryCode": "ZZZ", "count": 1, "percentage": "1%"},
+    {"country": "Broken", "countryCode": "IT", "count": 1, "percentage": "abc"},
+    {"country": "Romania", "countryCode": "RO", "count": 83, "percentage": "15.96%"}
+  ]
+}

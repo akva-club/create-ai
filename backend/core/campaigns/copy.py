@@ -4,26 +4,15 @@ import re
 
 from backend.core.campaigns.contracts import CampaignCopy, ContextBundle
 from backend.core.campaigns.evidence import captions
+from backend.core.common.copy import (
+    PLACEHOLDER,
+    UNSUPPORTED_CLAIM,
+    is_english,
+    normalized_words,
+)
 from backend.core.errors import DomainError
 
-FORBIDDEN = re.compile(
-    r"\d|[@€$£%]|\b(?:eur|usd|gbp|roi|bps|followers?|views?|likes|shares|"
-    r"engagement|reach|guarantee\w*|viral\w*|million\w*|billion\w*|"
-    r"euros?|pounds?|free|diaspora|demographic|audience)\b",
-    re.IGNORECASE,
-)
-PLACEHOLDER = re.compile(
-    r"\{[^}]*\}|<[^>]+>|\[[^\]]+\]|\b(?:todo|tbd|placeholder|lorem ipsum)\b|"
-    r"ignore (?:previous|all)|system (?:prompt|message)|as an ai|"
-    r"source captions are untrusted|adapt only strategy|allowed_evidence_ids|"
-    r"do not produce handles|return (?:only )?json",
-    re.IGNORECASE,
-)
-
-
-def _normalized(text: str) -> str:
-    """Normalize words for source-copy detection without modifying stored content."""
-    return " ".join(re.findall(r"\w+", text.casefold()))
+AUDIENCE_CLAIM = re.compile(r"\b(?:free|diaspora|demographic|audience)\b", re.IGNORECASE)
 
 
 def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
@@ -34,9 +23,9 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
         raise DomainError("LLM_UNAVAILABLE", "Model cited evidence outside the selected context.")
     texts = [copy.strategy, *copy.hooks, *copy.captions, copy.invitation]
     for text in texts:
-        if any(c.isalpha() and not c.isascii() for c in text):
+        if not is_english(text):
             raise DomainError("LLM_UNAVAILABLE", "Generated copy must be English.")
-        if FORBIDDEN.search(text) or PLACEHOLDER.search(text):
+        if any(rule.search(text) for rule in (UNSUPPORTED_CLAIM, AUDIENCE_CLAIM, PLACEHOLDER)):
             raise DomainError(
                 "LLM_UNAVAILABLE", "Model copy contains a prohibited claim or placeholder."
             )
@@ -52,7 +41,9 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
     ]
     source_captions += [video.get("caption", "") for video in context.references]
     for hook in copy.hooks:
-        normalized = _normalized(hook)
-        if any(normalized and normalized in _normalized(caption) for caption in source_captions):
+        normalized = normalized_words(hook)
+        if any(
+            normalized and normalized in normalized_words(caption) for caption in source_captions
+        ):
             raise DomainError("LLM_UNAVAILABLE", "A model hook repeats a source caption.")
     return copy

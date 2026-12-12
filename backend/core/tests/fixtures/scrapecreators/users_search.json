@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "credits_remaining": 98,
+  "credits_charged": 1,
+  "cursor": 10,
+  "users": [
+    {"challenges": null, "effects": null, "items": null, "mix_list": null, "musics": null,
+     "position": null, "uniqid_position": null,
+     "user_info": {"uid": "6881290705605477381", "unique_id": "fixture.creator1",
+                   "nickname": "Fixture One", "follower_count": 12000,
+                   "search_user_desc": "fixture"}},
+    {"user_info": {"uid": "9007199254740993", "unique_id": "fixture_two", "nickname": "",
+                   "signature": "Indie pop from Bucharest", "follower_count": 0}},
+    {"user_info": {"uid": "6881290705605477381", "unique_id": "fixture.creator1",
+                   "nickname": "Duplicate", "follower_count": 1}},
+    {"user_info": {"unique_id": "no_id_row", "nickname": "No ID"}},
+    {"user_info": {"uid": "7000000000000000001", "unique_id": "bad handle!", "nickname": "Bad"}},
+    {"user_info": {"uid": "7000000000000000002", "unique_id": "fixture3",
+                   "follower_count": true}}
+  ]
+}
