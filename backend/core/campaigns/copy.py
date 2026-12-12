@@ -4,15 +4,9 @@ import re
 
 from backend.core.campaigns.contracts import CampaignCopy, ContextBundle
 from backend.core.campaigns.evidence import captions
-from backend.core.common.copy import (
-    PLACEHOLDER,
-    UNSUPPORTED_CLAIM,
-    is_english,
-    normalized_words,
-)
+from backend.core.campaigns.rules import CAMPAIGN_RULES
+from backend.core.common.copy import NON_ENGLISH, CopyRules
 from backend.core.errors import DomainError
-
-AUDIENCE_CLAIM = re.compile(r"\b(?:free|diaspora|demographic|audience)\b", re.IGNORECASE)
 
 
 def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
@@ -23,9 +17,10 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
         raise DomainError("LLM_UNAVAILABLE", "Model cited evidence outside the selected context.")
     texts = [copy.strategy, *copy.hooks, *copy.captions, copy.invitation]
     for text in texts:
-        if not is_english(text):
+        violations = CAMPAIGN_RULES.violations([text])
+        if NON_ENGLISH in violations:
             raise DomainError("LLM_UNAVAILABLE", "Generated copy must be English.")
-        if any(rule.search(text) for rule in (UNSUPPORTED_CLAIM, AUDIENCE_CLAIM, PLACEHOLDER)):
+        if violations:
             raise DomainError(
                 "LLM_UNAVAILABLE", "Model copy contains a prohibited claim or placeholder."
             )
@@ -41,9 +36,6 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
     ]
     source_captions += [video.get("caption", "") for video in context.references]
     for hook in copy.hooks:
-        normalized = normalized_words(hook)
-        if any(
-            normalized and normalized in normalized_words(caption) for caption in source_captions
-        ):
+        if CopyRules.copies_caption(hook, source_captions):
             raise DomainError("LLM_UNAVAILABLE", "A model hook repeats a source caption.")
     return copy

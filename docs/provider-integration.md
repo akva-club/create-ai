@@ -26,7 +26,7 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `creators/runs.py` | `SearchRunRecorder`: run start, final state and charged credits |
 | `common/concurrency.py` | `ThreadedRunner`: bounded worker threads with per-thread DB connections |
 | `common/text.py` | Text normalization and whole-word keyword matching |
-| `common/copy.py` | English-copy, claim and placeholder rules shared with campaigns |
+| `common/copy.py` | `CopyRules`: claim, placeholder and copied-caption rules and their model instruction |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
 | `creators/scoring.py` | `content-v1` creator fit score |
 | `research/scoring.py` | `idea-v1` video and idea scores |
@@ -189,14 +189,16 @@ videos get aliases V01-V30. The model sees the first 18 descriptions with URLs,
 emails, handles and phone numbers redacted, and returns `ResearchCopy`. Ideas citing
 unseen aliases, non-English text, claims, placeholders, copied captions or names
 not confirmed by the brief are dropped; if none remain the run fails with
-`LLM_UNAVAILABLE`. No substitute ideas are produced.
+`LLM_UNAVAILABLE`. No substitute ideas are produced. The model rules include the
+`CopyRules` instruction, so the prohibited terms it is told about are exactly those
+validation rejects.
 
 ## Open questions
 
 - Whether `https://www.tiktok.com/@/video/<id>` resolves when the author is unknown.
 
 ```bash
-docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_discovery backend.core.tests.test_scoring backend.core.tests.test_research --noinput
+docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_discovery backend.core.tests.test_scoring backend.core.tests.test_research backend.core.tests.test_copy --noinput
 ```
 
 Tests use synthetic fixtures and in-memory HTTP responses. They never contact the

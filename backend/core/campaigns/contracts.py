@@ -1,10 +1,11 @@
 from copy import deepcopy
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from backend.core.briefs.contracts import BriefData
 from backend.core.campaigns.evidence import captions
+from backend.core.campaigns.rules import CAMPAIGN_RULES
 from backend.core.common.types import JsonObject
 from backend.core.projects.contracts import TrackData
 
@@ -65,6 +66,9 @@ class EvidenceSnapshot(ContractModel):
 class ContextBundle(ContractModel):
     """Frozen JSON input saved with each run, including the exact selected snapshots."""
 
+    PROMPT_CAPTIONS: ClassVar[int] = 8
+    PROMPT_CAPTION_CHARS: ClassVar[int] = 240
+
     version: Literal[1] = 1
     project_id: str
     brief_revision_id: str
@@ -101,7 +105,10 @@ class ContextBundle(ContractModel):
                 {
                     "evidence_id": snapshot.snapshot_id,
                     "kind": snapshot.kind,
-                    "captions": captions(snapshot.data),
+                    "captions": [
+                        caption[: self.PROMPT_CAPTION_CHARS]
+                        for caption in captions(snapshot.data)[: self.PROMPT_CAPTIONS]
+                    ],
                 }
                 for snapshot in self.snapshots
             ],
@@ -112,7 +119,8 @@ class ContextBundle(ContractModel):
                 "two original hooks, two captions and an invitation body without greeting. "
                 "Do not produce handles, metrics, prices, dates, schedules, forecasts, "
                 "guarantees or audience/demographic claims. Target countries are goals, "
-                "not verified audience locations. Do not copy source captions."
+                "not verified audience locations. Do not copy source captions. "
+                + CAMPAIGN_RULES.instruction()
             ),
         }
 
