@@ -49,3 +49,14 @@ esac
 printf 'platform=%s\n' "$platform" >> "$GITHUB_OUTPUT"
 ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy \
   "docker ps --filter publish=$frontend_port --format 'Published frontend port: {{.Names}} | {{.Ports}} | project={{.Label \"com.docker.compose.project\"}} | service={{.Label \"com.docker.compose.service\"}}'"
+ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy bash -s <<'SH'
+if command -v nginx > /dev/null; then
+  nginx -T 2>/dev/null | awk '
+    /^# configuration file/ { source = $0; path = $4; sub(/:$/, "", path) }
+    /server_name/ && /tiktok\.akva\.club/ { print path }
+  ' | while IFS= read -r configuration; do
+    printf 'Frontend ingress configuration: %s\n' "$configuration"
+    awk '/listen |ssl_certificate|server_name|proxy_pass|return 503/ { print }' "$configuration"
+  done
+fi
+SH

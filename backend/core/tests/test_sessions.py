@@ -71,6 +71,56 @@ class SessionTests(TestCase):
             self.assertEqual(self.client.get(path).status_code, 404)
         self.assertEqual(Session.objects.count(), 0)
 
+    def test_https_subdomain_login_shares_cookies_and_rejects_untrusted_origins(self) -> None:
+        """Preserve CSRF and cookie protections when provider forms cross trusted subdomains."""
+        configuration = replace(
+            AUTH_CONFIGURATION,
+            backend_origin="https://api.example.com",
+            frontend_origin="https://app.example.com",
+            cookie_domain="example.com",
+        )
+        with override_settings(
+            SOCIAL_AUTH=configuration,
+            ALLOWED_HOSTS=["api.example.com", "app.example.com"],
+            CSRF_TRUSTED_ORIGINS=[configuration.backend_origin, configuration.frontend_origin],
+            SESSION_COOKIE_DOMAIN=configuration.cookie_domain,
+            CSRF_COOKIE_DOMAIN=configuration.cookie_domain,
+            SESSION_COOKIE_SECURE=True,
+            CSRF_COOKIE_SECURE=True,
+        ):
+            browser = Client(enforce_csrf_checks=True)
+            response = browser.get("/api/session/", HTTP_HOST="app.example.com", secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.cookies["csrftoken"]["domain"], "example.com")
+            self.assertTrue(response.cookies["csrftoken"]["secure"])
+            headers = {
+                "HTTP_HOST": "api.example.com",
+                "HTTP_X_CSRFTOKEN": browser.cookies["csrftoken"].value,
+            }
+            response = browser.post(
+                "/api/session/google/",
+                secure=True,
+                HTTP_ORIGIN="https://untrusted.example.com",
+                **headers,
+            )
+            self.assertEqual(response.status_code, 403)
+            response = browser.post(
+                "/api/session/google/",
+                secure=True,
+                HTTP_ORIGIN=configuration.frontend_origin,
+                **headers,
+            )
+            self.assertEqual(response.status_code, 302)
+            query = parse_qs(urlsplit(response["Location"]).query)
+            self.assertEqual(
+                query["redirect_uri"], ["https://api.example.com/api/session/google/callback/"]
+            )
+            cookie = response.cookies["sessionid"]
+            self.assertEqual(cookie["domain"], "example.com")
+            self.assertTrue(cookie["secure"])
+            self.assertTrue(cookie["httponly"])
+            self.assertEqual(cookie["samesite"], "Lax")
+
     def test_provider_redirect_uses_code_pkce_state_and_fixed_callback(self) -> None:
         """Validate the real library redirect without making an upstream provider request."""
         response = self.client.post("/api/session/google/", **csrf_headers(self.client))
@@ -305,6 +355,28 @@ class AppleCallbackTests(TestCase):
 
 
 class SocialAuthConfigurationTests(SimpleTestCase):
+    def test_https_subdomains_require_an_explicit_shared_cookie_domain(self) -> None:
+        """Share cookies only across explicitly configured HTTPS hosts within one domain."""
+        environment = {
+            "AUTH_BACKEND_ORIGIN": "https://api.example.com",
+            "AUTH_FRONTEND_ORIGIN": "https://app.example.com",
+            "AUTH_COOKIE_DOMAIN": "example.com",
+        }
+        configuration = SocialAuthConfiguration.from_environment(environment)
+        self.assertEqual(configuration.cookie_domain, "example.com")
+        for overrides in (
+            {"AUTH_COOKIE_DOMAIN": ""},
+            {"AUTH_COOKIE_DOMAIN": "com"},
+            {"AUTH_COOKIE_DOMAIN": ".example.com"},
+            {"AUTH_COOKIE_DOMAIN": "other.example.com"},
+            {"AUTH_COOKIE_DOMAIN": "example.com; Secure"},
+            {"AUTH_FRONTEND_ORIGIN": "https://notexample.com"},
+            {"AUTH_FRONTEND_ORIGIN": "http://127.0.0.1:5173"},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(ImproperlyConfigured):
+                SocialAuthConfiguration.from_environment(environment | overrides)
+        self.assertIsNone(SocialAuthConfiguration.from_environment({}).cookie_domain)
+
     def test_origin_and_provider_configuration_are_explicit(self) -> None:
         """Reject unsafe deployment origins and keep partial providers unavailable."""
         for environment in (

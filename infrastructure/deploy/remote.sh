@@ -63,6 +63,7 @@ else
   cp "$bundle_root/compose.yaml" "$deploy_root/compose.yaml"
   mkdir -p "$deploy_root/infrastructure" "$deploy_root/data/uploads" "$deploy_root/data/browser"
   cp "$bundle_root/infrastructure/chromium-seccomp.json" "$deploy_root/infrastructure/chromium-seccomp.json"
+  cp "$bundle_root/infrastructure/deploy/production.env" "$deploy_root/production.env"
   if [[ ! -f "$deploy_root/.env" ]]; then
     if [[ -d "$deploy_root/data/postgres/docker/base" ]]; then
       printf 'Restore the existing .env before deploying an existing database.\n' >&2
@@ -92,7 +93,8 @@ PY
   fi
   printf 'BACKEND_IMAGE=%s\nBROWSER_IMAGE=%s\n' "$primary_image" "$browser_image" > "$deploy_root/backend.images.env.pending"
   compose=(docker --config "$registry_config" compose --project-directory "$deploy_root" \
-    --env-file "$deploy_root/.env" --env-file "$deploy_root/backend.images.env.pending" -f "$deploy_root/compose.yaml")
+    --env-file "$deploy_root/.env" --env-file "$deploy_root/production.env" \
+    --env-file "$deploy_root/backend.images.env.pending" -f "$deploy_root/compose.yaml")
   "${compose[@]}" up -d --wait --wait-timeout 120 postgres redis redis-stream
   "${compose[@]}" stop web dispatcher browser
   "${compose[@]}" run --rm --no-deps web python manage.py migrate --noinput

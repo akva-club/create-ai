@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -44,6 +45,7 @@ class SocialAuthConfiguration:
     apple_team_id: str
     apple_key_id: str
     apple_private_key: str
+    cookie_domain: str | None = None
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str]) -> SocialAuthConfiguration:
@@ -59,12 +61,30 @@ class SocialAuthConfiguration:
             apple_team_id=environment.get("APPLE_TEAM_ID", "").strip(),
             apple_key_id=environment.get("APPLE_KEY_ID", "").strip(),
             apple_private_key=environment.get("APPLE_PRIVATE_KEY", "").strip().replace("\\n", "\n"),
+            cookie_domain=environment.get("AUTH_COOKIE_DOMAIN", "").strip().lower() or None,
         )
         backend = urlsplit(configuration.backend_origin)
         frontend = urlsplit(configuration.frontend_origin)
-        if (backend.scheme, backend.hostname) != (frontend.scheme, frontend.hostname):
+        if configuration.cookie_domain is not None:
+            label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+            if (
+                len(configuration.cookie_domain) > 253
+                or not re.fullmatch(rf"{label}(?:\.{label})+", configuration.cookie_domain)
+                or backend.scheme != "https"
+                or frontend.scheme != "https"
+                or any(
+                    host != configuration.cookie_domain
+                    and not host.endswith("." + configuration.cookie_domain)
+                    for host in (backend.hostname, frontend.hostname)
+                    if host is not None
+                )
+            ):
+                raise ImproperlyConfigured(
+                    "AUTH_COOKIE_DOMAIN must contain both HTTPS authentication hosts."
+                )
+        elif (backend.scheme, backend.hostname) != (frontend.scheme, frontend.hostname):
             raise ImproperlyConfigured(
-                "Frontend and backend authentication must share a cookie host."
+                "Different authentication hosts require an explicit AUTH_COOKIE_DOMAIN."
             )
         return configuration
 

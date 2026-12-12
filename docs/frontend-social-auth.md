@@ -16,12 +16,16 @@ is no standalone login page or full-screen authentication gate.
 
 ## Deployment configuration
 
-The frontend and API must use the same hostname and scheme so their Django cookies
-can be shared by browser requests. Ports may differ locally. Use
+Local frontend and API origins use the same hostname and scheme so their Django
+cookies can be shared by browser requests. Ports may differ locally. Use
 `http://127.0.0.1:5173` and `http://127.0.0.1:8000` consistently; do not mix `localhost`
-and `127.0.0.1`. Production uses HTTPS and a single application origin with `/api/`
-routed to Django. A local HTTPS reverse proxy or tunnel on one registered domain is
-required to exercise Apple against local services.
+and `127.0.0.1`. Production uses HTTPS with `/api/` routed to Django from the
+frontend origin. A separate canonical backend authentication subdomain requires
+`AUTH_COOKIE_DOMAIN` set to the shared, operator-owned parent domain. Both hosts
+must be within that domain, and all its subdomains must be trusted. Cookies retain
+HttpOnly session protection and SameSite=Lax; provider form navigation uses the
+backend origin while API calls use the frontend proxy. A local HTTPS reverse
+proxy or tunnel on one registered domain is required to exercise Apple locally.
 
 Keep Google client secrets and the Apple signing key on the server. No Google or
 Apple frontend SDK, client-side token exchange, or token storage is required.

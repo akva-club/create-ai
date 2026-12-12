@@ -71,8 +71,10 @@ database_config.setdefault("OPTIONS", {}).setdefault("connect_timeout", 3)
 DATABASES = {"default": database_config}
 
 SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_DOMAIN = SOCIAL_AUTH.cookie_domain
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_DOMAIN = SOCIAL_AUTH.cookie_domain
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = os.environ.get("DJANGO_COOKIE_SECURE", "0") == "1"
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE

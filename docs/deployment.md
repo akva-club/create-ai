@@ -64,19 +64,34 @@ the SSH login user is root. Existing `.env`, uploads, browser captures, database
 files, and broker volumes are preserved. An existing database without its `.env`
 is an error requiring restoration of that configuration, not password regeneration.
 
-Configure the private server `.env` for its real environment:
+The versioned `infrastructure/deploy/production.env` owns the production public
+authentication origins, shared cookie domain, and secure proxy settings. Delivery
+copies it to `/opt/akva-club/production.env` and loads it after the private `.env`.
+Those five values in `.env` therefore apply to local execution only. Production
+uses the explicitly versioned values below; changes belong in that file.
 
-- `AUTH_BACKEND_ORIGIN` and `AUTH_FRONTEND_ORIGIN`: public HTTPS origins on the
-  same cookie host; use the same origin when frontend Nginx serves `/api`.
-- `DJANGO_COOKIE_SECURE=1` and `DJANGO_TRUST_PROXY=1` behind a trusted HTTPS ingress
-  that overwrites forwarded headers.
-- Google/Apple credentials according to [social authentication](social-auth-setup.md).
-- `OLLAMA_BASE_URL` and `OLLAMA_MODEL` for the actual model service; deployment
-  does not install or download a model.
-- ScrapeCreators keys and spending limits when those operations are enabled.
+Production public configuration:
 
-The generated defaults permit local access while integrations are configured.
-They do not establish public OAuth or a working remote Qwen service.
+```dotenv
+AUTH_BACKEND_ORIGIN=https://api-go.akva.club
+AUTH_FRONTEND_ORIGIN=https://tiktok.akva.club
+AUTH_COOKIE_DOMAIN=akva.club
+DJANGO_COOKIE_SECURE=1
+DJANGO_TRUST_PROXY=1
+```
+
+Use a cookie domain owned by the operator whose subdomains are all trusted.
+Session cookies stay HttpOnly and SameSite=Lax. CSRF uses the explicit configured
+origins; unrelated origins are not added to the allowlist. Register OAuth callback
+URLs on `AUTH_BACKEND_ORIGIN` and route both domains through the trusted HTTPS ingress.
+
+Configure the private `/opt/akva-club/.env` with database/Django secrets,
+Google/Apple credentials according to [social authentication](social-auth-setup.md),
+`OLLAMA_BASE_URL` and `OLLAMA_MODEL`, and any ScrapeCreators keys and spending
+limits. Delivery does not install or download a model.
+
+Provider credentials and OAuth registration are still required for public sign-in;
+public domain configuration does not establish a working remote Qwen service.
 
 The frontend has a deployment-managed `frontend.env` generated from
 `SERVER_FRONTEND_PORT` on each frontend delivery:
@@ -124,7 +139,7 @@ data. Database rollback requires a compatible schema and explicit operator actio
 For maintenance, include the image-selection files explicitly:
 
 ```bash
-docker compose --env-file .env --env-file backend.images.env -f compose.yaml ps
+docker compose --env-file .env --env-file production.env --env-file backend.images.env -f compose.yaml ps
 docker compose --env-file frontend.env --env-file frontend.images.env -f compose.frontend.yaml ps
 ```
 

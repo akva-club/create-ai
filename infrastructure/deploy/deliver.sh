@@ -13,7 +13,7 @@ frontend_port=${FRONTEND_PORT:-18080}
 ((10#$frontend_port > 0 && 10#$frontend_port <= 65535))
 case "$COMPONENT" in
   frontend) files=(compose.frontend.yaml) ;;
-  backend) files=(compose.yaml .env.example infrastructure/chromium-seccomp.json) ;;
+  backend) files=(compose.yaml .env.example infrastructure/chromium-seccomp.json infrastructure/deploy/production.env) ;;
   *) printf 'Unknown deployment component.\n' >&2; exit 1 ;;
 esac
 [[ "$PRIMARY_IMAGE" =~ ^ghcr.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]

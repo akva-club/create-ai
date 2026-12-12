@@ -10,6 +10,7 @@ with HTTP 503; it never enables a password or local authentication substitute.
 ```dotenv
 AUTH_BACKEND_ORIGIN=http://127.0.0.1:8000
 AUTH_FRONTEND_ORIGIN=http://127.0.0.1:5173
+AUTH_COOKIE_DOMAIN=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 APPLE_CLIENT_ID=
@@ -17,6 +18,23 @@ APPLE_TEAM_ID=
 APPLE_KEY_ID=
 APPLE_PRIVATE_KEY=''
 ```
+
+Keep `AUTH_COOKIE_DOMAIN` empty for one hostname. For separate public HTTPS
+subdomains, configure their shared, operator-owned parent domain explicitly:
+
+```dotenv
+AUTH_BACKEND_ORIGIN=https://api.example.com
+AUTH_FRONTEND_ORIGIN=https://app.example.com
+AUTH_COOKIE_DOMAIN=example.com
+DJANGO_COOKIE_SECURE=1
+DJANGO_TRUST_PROXY=1
+```
+
+All subdomains of a shared cookie domain must be trusted. Session cookies remain
+HttpOnly and SameSite=Lax; only the configured frontend and backend origins are
+trusted for CSRF. API calls stay under the frontend's `/api/` proxy, while provider
+form navigation and callbacks use the canonical backend origin. No CORS flow is
+needed. See [Django cookie settings](https://docs.djangoproject.com/en/5.2/ref/settings/#session-cookie-domain).
 
 After editing configuration:
 
