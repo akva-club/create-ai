@@ -1,4 +1,4 @@
-"""Normalize ScrapeCreators envelopes into creator, video, audience and balance data."""
+"""Normalize ScrapeCreators envelopes into creator, video and audience data."""
 
 import re
 from collections.abc import Mapping
@@ -10,7 +10,7 @@ from pydantic import JsonValue
 
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
-from backend.core.integrations.scrapecreators.client import SCHEMA_CHANGED, non_negative_int
+from backend.core.integrations.scrapecreators.errors import SCHEMA_CHANGED
 from backend.core.integrations.scrapecreators.requests import HANDLE_PATTERN, TikTokUrls
 from backend.core.videos.metrics import format_timestamp
 
@@ -268,13 +268,6 @@ class ResponseParser:
             "verification": "PROVIDER_ESTIMATE",
             "missingFields": missing,
         }
-
-    def credit_balance(self, payload: Mapping[str, JsonValue]) -> int:
-        """Return ``creditCount`` of a balance response."""
-        count = non_negative_int(payload.get("creditCount"))
-        if count is None:
-            raise self.schema_changed("credit balance without creditCount")
-        return count
 
     def _list(self, payload: Mapping[str, JsonValue], key: str) -> list[JsonValue]:
         """Return the rows under ``key``; null is an empty page, absence is schema drift."""

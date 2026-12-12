@@ -9,13 +9,9 @@ from django.utils import timezone
 
 from backend.core.errors import DomainError
 from backend.core.integrations.models import ApiCall
-from backend.core.integrations.scrapecreators.client import (
-    QUOTA_EXCEEDED,
-    ApiKey,
-    KeyPool,
-    ProviderCallError,
-    ProviderResponse,
-)
+from backend.core.integrations.scrapecreators.client import ProviderResponse
+from backend.core.integrations.scrapecreators.errors import ProviderCallError
+from backend.core.integrations.scrapecreators.keys import KeyPool
 from backend.core.integrations.scrapecreators.quota import LedgerRow, QuotaCalculator, QuotaStatus
 from backend.core.integrations.scrapecreators.requests import ProviderRequest
 from backend.core.projects.models import Project
@@ -41,9 +37,9 @@ class CreditLedger:
         self.calculator = calculator
         self._clock = clock
 
-    def rows(self) -> list[LedgerRow]:
-        """Return every ledger row in creation order."""
-        return [
+    def status(self) -> QuotaStatus:
+        """Return the current quota over all configured keys."""
+        rows = [
             LedgerRow(
                 endpoint=call.endpoint,
                 estimated=call.estimated,
@@ -54,10 +50,7 @@ class CreditLedger:
             )
             for call in ApiCall.objects.order_by("created_at", "id")
         ]
-
-    def status(self) -> QuotaStatus:
-        """Return the current quota over all configured keys."""
-        return self.calculator.status(self.rows(), self.keys.key_ids)
+        return self.calculator.status(rows, self.keys.key_ids)
 
     def reserve(
         self,
@@ -65,50 +58,28 @@ class CreditLedger:
         *,
         project: Project | None,
         operation_id: UUID | None,
-        key: ApiKey | None = None,
+        key_id: str | None = None,
     ) -> ApiCall:
         """Reserve the request's credits on a key and return the RESERVED row.
 
-        Without ``key`` the first active key whose known remaining credits cover the
-        cost is chosen. Raises QUOTA_EXCEEDED or PROVIDER_NOT_CONFIGURED when no key can
-        pay. Must not run inside an outer transaction that is held across network I/O.
+        Without ``key_id`` the first active key able to pay is chosen. Raises
+        QUOTA_EXCEEDED or PROVIDER_NOT_CONFIGURED when no key can pay. Must not run
+        inside an outer transaction that is held across network I/O.
         """
         cost = request.endpoint.estimated_credits
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute("SELECT pg_advisory_xact_lock(%s)", [self.LOCK_ID])
-            chosen = key or self._paying_key(self.status(), cost)
             return ApiCall.objects.create(
                 project=project,
                 endpoint=request.endpoint.path,
                 operation_id=operation_id,
                 estimated=cost,
-                key_id=chosen.key_id,
+                key_id=key_id or self._payer(cost),
             )
 
-    def _paying_key(self, status: QuotaStatus, cost: int) -> ApiKey:
-        """Return the first active key able to pay ``cost`` within the spending policy."""
-        active = self.keys.active()
-        if not active:
-            raise DomainError(
-                self.keys.exhausted_code(), "All provider keys are exhausted or rejected."
-            )
-        known = [status.remaining_by_key.get(key.key_id) for key in active]
-        if all(remaining is None for remaining in known):
-            raise DomainError(
-                QUOTA_EXCEEDED, "Provider credit balance is unknown; run the balance check first."
-            )
-        if not status.can_spend(cost):
-            raise DomainError(QUOTA_EXCEEDED, "Not enough provider credits for this request.")
-        for key, remaining in zip(active, known, strict=True):
-            if remaining is not None and remaining >= cost:
-                return key
-        raise DomainError(QUOTA_EXCEEDED, "No provider key has enough credits for this request.")
-
-    def succeed(
-        self, call: ApiCall, response: ProviderResponse, *, remaining: int | None = None
-    ) -> None:
-        """Finalize a successful call; ``remaining`` overrides the reported balance."""
+    def succeed(self, call: ApiCall, response: ProviderResponse) -> None:
+        """Finalize a successful call; a free endpoint is never charged."""
         charged = response.credits_charged
         if charged is None and call.estimated == 0:
             charged = 0
@@ -116,7 +87,7 @@ class CreditLedger:
             call,
             status="SUCCESS",
             charged=charged,
-            remaining=response.credits_remaining if remaining is None else remaining,
+            remaining=response.credits_remaining,
             latency_ms=response.latency_ms,
             error_code="",
         )
@@ -131,6 +102,15 @@ class CreditLedger:
             latency_ms=error.latency_ms,
             error_code=error.code,
         )
+
+    def _payer(self, cost: int) -> str:
+        """Return the fingerprint of the first active key able to pay ``cost``."""
+        active = [key.key_id for key in self.keys.active()]
+        if not active:
+            raise DomainError(
+                self.keys.exhausted_code(), "All provider keys are exhausted or rejected."
+            )
+        return self.status().payer(active, cost)
 
     def _finalize(
         self,

@@ -1,10 +1,12 @@
 """Conservative spendable provider credits computed from ledger rows."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from backend.core.common.types import JsonObject
+from backend.core.errors import DomainError
+from backend.core.integrations.scrapecreators.errors import QUOTA_EXCEEDED
 from backend.core.integrations.scrapecreators.requests import Endpoints
 
 type LedgerStatus = Literal["RESERVED", "SUCCESS", "ERROR", "UNKNOWN"]
@@ -19,7 +21,7 @@ class LedgerRow:
     charged: int | None
     remaining: int | None
     status: LedgerStatus
-    key_id: str = ""
+    key_id: str
 
     @property
     def is_balance(self) -> bool:
@@ -55,6 +57,20 @@ class QuotaStatus:
     def can_spend(self, credits: int) -> bool:
         """Return True when ``credits`` fit into the available amount."""
         return credits <= self.available_to_spend
+
+    def payer(self, key_ids: Sequence[str], cost: int) -> str:
+        """Return the first of ``key_ids`` able to pay ``cost``; raise QUOTA_EXCEEDED otherwise."""
+        remaining = [(key_id, self.remaining_by_key.get(key_id)) for key_id in key_ids]
+        if all(credits is None for _, credits in remaining):
+            raise DomainError(
+                QUOTA_EXCEEDED, "Provider credit balance is unknown; run the balance check first."
+            )
+        if not self.can_spend(cost):
+            raise DomainError(QUOTA_EXCEEDED, "Not enough provider credits for this request.")
+        for key_id, credits in remaining:
+            if credits is not None and credits >= cost:
+                return key_id
+        raise DomainError(QUOTA_EXCEEDED, "No provider key has enough credits for this request.")
 
     def to_dto(self) -> JsonObject:
         """Return the public quota fields."""
@@ -105,14 +121,17 @@ class QuotaCalculator:
         r_min = min([b0, *(row.remaining for row in rows if row.remaining is not None)])
         return max(0, min(b0 - committed, r_min - pending))
 
-    def status(self, rows: Iterable[LedgerRow], key_ids: Iterable[str] = ()) -> QuotaStatus:
-        """Return the quota status; ``key_ids`` adds configured keys without ledger rows."""
+    def status(self, rows: Iterable[LedgerRow], key_ids: Iterable[str]) -> QuotaStatus:
+        """Return the quota status over the configured ``key_ids``.
+
+        Remaining credits count only configured keys; every paid row, including rows
+        of keys no longer configured, counts against the spend limit.
+        """
         rows = list(rows)
         by_key: dict[str, list[LedgerRow]] = {key_id: [] for key_id in key_ids}
         for row in rows:
-            by_key.setdefault(row.key_id, []).append(row)
-        if not by_key:
-            by_key[""] = []
+            if row.key_id in by_key:
+                by_key[row.key_id].append(row)
         remaining_by_key = {key: self.key_remaining(key_rows) for key, key_rows in by_key.items()}
         known = [value for value in remaining_by_key.values() if value is not None]
         paid = [row for row in rows if not row.is_balance]

@@ -4,15 +4,21 @@ ScrapeCreators supplies TikTok creator, video and audience data. The modules bel
 normalize vendor responses, account for credits, cache snapshots per project, score
 creators and videos, and prepare idea research for the shared `CopyGenerator`.
 Discovery and research operations that compose them are not part of the published
-API yet; `application.provider_gateway()` is their entry point.
+API yet. `application.py` composes one key pool, ledger and caller per process and
+exposes `provider_gateway()` and `credit_account()`.
 
 | Module | Responsibility |
 | --- | --- |
 | `integrations/scrapecreators/requests.py` | Endpoints, credit costs, validated request parameters, cache keys, TikTok URLs |
-| `integrations/scrapecreators/client.py` | Key pool, bounded single-key HTTP transport, charge-aware errors |
-| `integrations/scrapecreators/ledger.py` | `ApiCall` reservations under a global lock, paying-key choice |
-| `integrations/scrapecreators/gateway.py` | Cached fetches, key rotation, snapshots and creator registration |
-| `integrations/scrapecreators/parsing.py` | Creator, video, audience and balance normalization |
+| `integrations/scrapecreators/errors.py` | Provider error codes and `ProviderCallError` with its accounting facts |
+| `integrations/scrapecreators/keys.py` | Ordered API keys, fingerprints and rotation state |
+| `integrations/scrapecreators/client.py` | Bounded single-key HTTP transport |
+| `integrations/scrapecreators/ledger.py` | `ApiCall` reservations under a global lock and their outcomes |
+| `integrations/scrapecreators/calls.py` | One ledger row per attempt, key retirement and rotation |
+| `integrations/scrapecreators/account.py` | Free balance checks and per-key balances |
+| `integrations/scrapecreators/snapshots.py` | Cache lookup, snapshot persistence and creator registration |
+| `integrations/scrapecreators/gateway.py` | Provider entrypoints for a project: cached snapshot or one accounted call |
+| `integrations/scrapecreators/parsing.py` | Creator, video and audience normalization |
 | `integrations/scrapecreators/provenance.py` | Stored provenance and read-time `isCached`/`isStale` flags |
 | `integrations/scrapecreators/quota.py` | Spendable credits from ledger rows, per key |
 | `common/text.py` | Text normalization and whole-word keyword matching |
@@ -57,10 +63,11 @@ and never follows redirects or retries.
   reconciled manually.
 
 Keys are configured as an ordered list (`SCRAPECREATORS_API_KEYS`, comma-separated).
-A key answering 401/402/403, or reporting `credits_remaining=0`, is retired and the
-gateway reserves the same request again on the next key, so every attempt has its
-own ledger row. Ambiguous failures, 429 and 5xx never rotate. When every key is
-retired the call fails with `QUOTA_EXCEEDED` if any key ran out of credits, else
+A key answering 401/402/403, or reporting `credits_remaining=0`, is retired by
+`AccountedCaller`, which reserves the same request again on the next key, so every
+attempt has its own ledger row. The balance endpoint reports remaining credits as
+`creditCount` (`Endpoint.remaining_field`). Ambiguous failures, 429 and 5xx never
+rotate. When every key is retired the call fails with `QUOTA_EXCEEDED` if any key ran out of credits, else
 `PROVIDER_NOT_CONFIGURED`. Only a 12-character key fingerprint (`key_id`) is
 stored or logged. Retirement lasts for the process lifetime.
 
@@ -68,13 +75,15 @@ stored or logged. Retirement lasts for the process lifetime.
 paid row of that key, else the confirmed initial credits; later balances only lower
 the floor. Spendable credits are
 `max(0, min(spendLimit - committed, Σ keyFloor - creditReserve))`; with no known B0
-nothing may be spent.
+nothing may be spent. Only configured keys contribute remaining credits; charges
+of keys removed from the configuration still count against the spend limit.
 
 ### Ledger
 
 Every provider call has one `ApiCall` row. `CreditLedger.reserve` takes
 `pg_advisory_xact_lock(7340201)`, recomputes the quota and inserts a `RESERVED` row
-on the first active key whose known remaining credits cover the cost. The call is
+on the first active key whose known remaining credits cover the cost
+(`QuotaStatus.payer`). The call is
 sent after that transaction commits; a second short transaction sets `SUCCESS`,
 `ERROR` or `UNKNOWN` with the charge, reported remaining credits, latency and
 `error_code`. No transaction is held across the network call.
@@ -92,7 +101,7 @@ profile response creates or updates the `Creator` by provider ID. Snapshot data:
 | `SEARCH` | `{"creators": [...]}` |
 | `PROFILE` | normalized creator with `providerId` and `missingFields` |
 | `VIDEOS` | `{"videos": [...], "returnedCount", "duplicateCount", "invalidCount"}` |
-| `REFERENCES` | as `VIDEOS` under `references` |
+| `REFERENCES` | as `VIDEOS` |
 | `RESEARCH` | as `VIDEOS` |
 | `AUDIENCE` | normalized estimate with `missingFields` |
 
