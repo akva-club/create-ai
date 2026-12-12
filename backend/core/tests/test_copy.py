@@ -2,7 +2,13 @@
 
 from django.test import SimpleTestCase
 
-from backend.core.common.copy import NON_ENGLISH, PLACEHOLDER, UNSUPPORTED_CLAIM, CopyRules
+from backend.core.common.copy import (
+    NON_ENGLISH,
+    PLACEHOLDER,
+    UNSUPPORTED_CLAIM,
+    CopyRules,
+    SourceCaptions,
+)
 
 
 class CopyRulesTests(SimpleTestCase):
@@ -37,12 +43,21 @@ class CopyRulesTests(SimpleTestCase):
                 self.assertIn(term, instruction)
         self.assertEqual(rules.violations([instruction]), [UNSUPPORTED_CLAIM, PLACEHOLDER])
 
-    def test_copies_caption(self) -> None:
+
+class SourceCaptionsTests(SimpleTestCase):
+    """Copied hooks are detected without flagging short or unrelated captions."""
+
+    def test_detects_equal_contained_and_overlapping_hooks(self) -> None:
         """Detect equal, contained and mostly overlapping hooks."""
-        captions = ["Morning routine with coffee and records"]
-        self.assertTrue(CopyRules.copies_caption("morning routine with coffee", captions))
-        self.assertTrue(
-            CopyRules.copies_caption("Morning routine with coffee and records!", captions)
-        )
-        self.assertFalse(CopyRules.copies_caption("Morning sounds different", captions))
-        self.assertFalse(CopyRules.copies_caption("Anything", ["", "   "]))
+        sources = SourceCaptions(["Morning routine with coffee and records"])
+        self.assertTrue(sources.copied_by("morning routine with coffee"))
+        self.assertTrue(sources.copied_by("Morning routine with coffee and records!"))
+        self.assertTrue(sources.copied_by("Morning routine with coffee and old records"))
+        self.assertFalse(sources.copied_by("Morning sounds different"))
+
+    def test_short_or_blank_captions_do_not_flag_hooks(self) -> None:
+        """A short caption inside a longer hook is not a copy; blank captions are ignored."""
+        sources = SourceCaptions(["a", "love", "", "   "])
+        self.assertFalse(sources.copied_by("A quiet love song for late walks"))
+        self.assertTrue(sources.copied_by("Love"))
+        self.assertEqual(len(sources.sources), 2)
