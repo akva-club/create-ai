@@ -27,6 +27,21 @@
     0 3px 6px rgba(0, 0, 0, 0.35),
     0 14px 28px -6px rgba(0, 0, 0, 0.55),
     0 38px 70px -18px rgba(0, 0, 0, 0.75);
+  /* Cards lying on a section page: at rest, and lifted under the cursor (the same top light, the shadow falls further). */
+  --rest-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.45),
+    0 6px 14px -6px rgba(0, 0, 0, 0.6);
+  --hover-shadow:
+    0 2px 3px rgba(0, 0, 0, 0.4),
+    0 16px 30px -10px rgba(0, 0, 0, 0.7),
+    0 34px 60px -24px rgba(0, 0, 0, 0.6);
+  /* Bevel of a thick sleeve: light top edge, hairline outline, dark bottom edge. */
+  --edge-light:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px var(--line),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  /* Film grain tile: keeps large flat backgrounds from reading as an empty void. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --f-head: 'Oswald', 'Arial Narrow', system-ui, sans-serif;
   --f-text: 'Onest', system-ui, sans-serif;
   --f-mono: 'JetBrains Mono', ui-monospace, monospace;

@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { AskBox, type Release } from './AskBox'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
 import { sidebarWidths } from '../app/Sidebar'
+import { syncArt } from './HeroArt'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
@@ -36,7 +38,11 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
     t.style.setProperty('--mx', `${fx * CARD_W}px`)
     t.style.setProperty('--my', `${fy * g.cardH}px`)
   }
+  // Header glyphs speed up under the pointer; updatePlaybackRate keeps their place, unlike a new animation-duration.
+  const drift = (e: PointerEvent<HTMLDivElement>, rate: number) =>
+    e.currentTarget.querySelector('.ha-card')?.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(rate))
   const untilt = (e: PointerEvent<HTMLDivElement>) => {
+    drift(e, 1)
     const t = e.currentTarget.firstElementChild as HTMLElement
     t.style.removeProperty('--tx')
     t.style.removeProperty('--ty')
@@ -51,6 +57,7 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
       aria-label={`${sec.title}: ${sec.summary(data, brief).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
+      onPointerEnter={(e) => drift(e, 1.8)}
       onPointerMove={tilt}
       onPointerLeave={untilt}
     >
@@ -148,6 +155,8 @@ export default function Board() {
   const previous = useRef<{ ask: DOMRect | null; row: RowPlace | null } | null>(null)
   const pending = useRef<DOMRect | null>(null)
   const hold = useRef<Animation | null>(null)
+  const pendingRow = useRef<{ from: RowPlace; bare: boolean } | null>(null)
+  const rowHold = useRef<Animation[]>([])
   const anims = useRef<Animation[]>([])
   /** Keyframe that puts the block element el, now in its own place, at the on-screen box from under the current camera. */
   const blockAt = (el: HTMLElement, from: DOMRect): Keyframe => {
@@ -168,7 +177,12 @@ export default function Board() {
     const bare = el.matches('form.intake')
     const row = el.querySelector<HTMLElement>('.ask-row')
     if (fromRow && (bare || !from) && row && !reduced()) {
-      anims.current.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
+      if (settled) anims.current.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
+      else {
+        // Measured under the final camera once the stage is known; until then the row holds at its start.
+        pendingRow.current = { from: fromRow, bare }
+        rowHold.current = morphRow(row, fromRow, bare, { duration: 0, fill: 'forwards' })
+      }
     } else if (from && boot.release && !reduced()) {
       pending.current = from
       if (!settled) hold.current = el.animate([blockAt(el, from)], { duration: 0, fill: 'forwards' })
@@ -181,14 +195,24 @@ export default function Board() {
       const nowRow = now?.querySelector('.ask-row')
       lastRow = nowRow ? rowPlace(nowRow) : null
       hold.current?.cancel()
+      rowHold.current.forEach((a) => a.cancel())
       anims.current.forEach((a) => a.cancel())
       anims.current = []
     }
   }, [])
   // Stage known: the block slides from the previous chat's place to its final one, never through the brief layout.
   useLayoutEffect(() => {
+    if (!settled) return
+    const rowFrom = pendingRow.current
+    if (rowFrom) {
+      pendingRow.current = null
+      rowHold.current.forEach((a) => a.cancel())
+      rowHold.current = []
+      const row = board.current!.querySelector<HTMLElement>('.ask .ask-row')
+      if (row) anims.current.push(...morphRow(row, rowFrom.from, rowFrom.bare, CHAT_MOVE))
+    }
     const from = pending.current
-    if (!settled || !from) return
+    if (!from) return
     pending.current = null
     hold.current?.cancel()
     const el = board.current!.querySelector<HTMLElement>('.ask')!
@@ -293,6 +317,8 @@ export default function Board() {
   const showPage = (): void => {
     const pg = page.current!
     pg.style.display = 'block'
+    // The page backdrop takes over from the one the card carried through the flight, at the same frame.
+    syncArt(cards.current[openRef.current!]?.querySelector('.hero-art:not(.ha-card)'), pg.querySelector('.hero-art'))
     if (!board.current!.querySelector('.ask:focus-within')) pg.focus({ preventScroll: true })
     setLanded(true)
   }
@@ -308,6 +334,9 @@ export default function Board() {
     const c = cardEls(el)
     document.body.classList.add('flying')
     el.classList.add('open') // above neighbours and rounded via border-radius (board/styles/card.css)
+    // The header tabs (page.css) start sliding in at this delay: halfway through the flight, at once without one.
+    const app = page.current!.parentElement!
+    app.style.setProperty('--tabsAt', '0ms')
 
     if (snap || reduced()) {
       setOpenInline(c, G)
@@ -319,6 +348,7 @@ export default function Board() {
     }
 
     const { cams, D } = flight(G, G.overview, fitCam(G, i))
+    app.style.setProperty('--tabsAt', `${D / 2}ms`)
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
@@ -352,14 +382,16 @@ export default function Board() {
       })
     }
     setLanded(false)
+    el.classList.add('closing') // the card cover backdrop fades back in during the return flight (board/styles/page.css)
     const G = gRef.current
     const c = cardEls(el)
+    syncArt(pg.querySelector('.hero-art'), el.querySelector('.hero-art:not(.ha-card)'))
     const done = () => {
       setOpenInline(c, null)
       pg.style.display = ''
       tint.current!.style.opacity = '0'
       document.body.classList.remove('flying')
-      el.classList.remove('open')
+      el.classList.remove('open', 'closing')
       openRef.current = null
       setOpen(null)
       flying.current = false
@@ -372,6 +404,14 @@ export default function Board() {
 
     const a = fitCam(G, i)
     const { cams, D } = flight(G, a, G.overview)
+    // The header tabs slide back up, last one first, within the first half of the flight.
+    const tabs = [...document.querySelectorAll<HTMLElement>('.sec-tabs .sec-tab')]
+    const step = 40
+    const up = Math.max(150, D / 2 - (tabs.length - 1) * step)
+    // Not cancelled at the end: the tabs unmount with the page, and a cancel would show them for one frame first.
+    tabs.forEach((t, n) =>
+      t.animate([{ translate: '0 -120%' }], { duration: up, delay: (tabs.length - 1 - n) * step, easing: EASE_UI, fill: 'forwards' }),
+    )
     const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     for (const el of c.shadow) el.style.opacity = ''
@@ -401,6 +441,67 @@ export default function Board() {
       if (flying.current || openRef.current != null) return
       history.pushState({ p: SECTIONS[i].id }, '', `#p=${SECTIONS[i].id}`)
       flyIn(i)
+    },
+    [flyIn],
+  )
+  // Switch from the open section to another one in place, without a flight. History keeps one board entry under it, so Back leads to the board.
+  const goTo = useCallback(
+    async (j: number) => {
+      const i = openRef.current
+      const old = i != null ? cards.current[i] : null
+      if (flying.current || i == null || i === j || !old || !cards.current[j]) return
+      flying.current = true
+      history.replaceState({ p: SECTIONS[j].id }, '', `#p=${SECTIONS[j].id}`)
+      const pg = page.current!
+      const dir = j > i ? 1 : -1
+      const still = reduced()
+      // A static copy of the current section stays under the new one, whose content slides in over it from beyond the screen
+      // edge: from the bottom for a tab to the right, from the top for one to the left; the copy's content drifts the other
+      // way a little and the copy is removed after.
+      const top = pg.scrollTop
+      const cur = pg.querySelector<HTMLElement>('.sec')!
+      const prev = still ? null : (cur.cloneNode(true) as HTMLElement)
+      // The copy's header glyphs would restart their drift: keep each animation's time to put it back on the copy.
+      const art = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.hero-art *')]
+      const times = still ? [] : art(cur).map((el) => el.getAnimations().map((a) => a.currentTime))
+      setOpenInline(cardEls(old), null)
+      old.classList.remove('open')
+      openRef.current = null
+      flying.current = false
+      // Synchronous render: the slide starts on the new section, not on a frame of the old one.
+      flushSync(() => {
+        setLanded(false)
+        flyIn(j, true)
+      })
+      pg.scrollTop = 0
+      if (!prev) return
+      flying.current = true
+      prev.classList.add('sec-leaving')
+      prev.inert = true
+      prev.style.top = `${-top}px`
+      pg.append(prev)
+      art(prev).forEach((el, n) => el.getAnimations().forEach((a, k) => (a.currentTime = times[n]?.[k] ?? a.currentTime)))
+      // Ease in and out: the page starts moving gently and settles without a jolt.
+      const slide: KeyframeAnimationOptions = { duration: 800, easing: 'cubic-bezier(.65,0,.35,1)' }
+      // The header stays and cross-fades to the new one; only the content below it moves. Each moving content block is
+      // clipped at its own resting top, so it never passes over the header.
+      const live = pg.querySelector<HTMLElement>('.sec:not(.sec-leaving)')!
+      const H = innerHeight
+      const move = (from: number, to: number): Keyframe[] =>
+        [from, to].map((y) => ({ transform: y ? `translateY(${y}px)` : 'none', clipPath: `inset(${Math.max(0, -y)}px 0 0 0)` }))
+      // Transparent while the content slides, so the old section shows behind the incoming header and above the incoming content.
+      live.style.background = 'transparent'
+      await finished([
+        live.querySelector<HTMLElement>('.page-main')!.animate(move(dir * H, 0), slide),
+        live.querySelector<HTMLElement>('.hero')!.animate([{ opacity: 0 }, { opacity: 1 }], slide),
+        // Header text does not overlap: the old title and figures fade out in the first part, the new ones in after it.
+        live.querySelector<HTMLElement>('.hero-body')!.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], slide),
+        prev.querySelector<HTMLElement>('.hero-body')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0 }], { ...slide, fill: 'forwards' }),
+        prev.querySelector<HTMLElement>('.page-main')!.animate(move(0, -dir * 0.3 * H), { ...slide, fill: 'forwards' }),
+      ])
+      live.style.background = ''
+      prev.remove()
+      flying.current = false
     },
     [flyIn],
   )
@@ -529,6 +630,23 @@ export default function Board() {
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} projectId={release?.projectId} />}
       </div>
+      {/* Section tabs over the open page; mounted when a section opens, so they slide in during the flight (page.css). */}
+      {open != null && (
+        <nav className="sec-tabs" aria-label="Sections">
+          {SECTIONS.map((s, i) => (
+            <button
+              key={s.id}
+              type="button"
+              className="sec-tab"
+              style={{ '--i': i } as CSSProperties}
+              aria-current={i === open ? 'page' : undefined}
+              onClick={() => i !== open && goTo(i)}
+            >
+              {s.title}
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   )
 }

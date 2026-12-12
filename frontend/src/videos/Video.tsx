@@ -5,6 +5,7 @@ import type { Project, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Section, Select } from '../common/ui'
+import ClipEditor from './ClipEditor'
 import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
@@ -18,7 +19,7 @@ const SCENE_LABEL = ['0–3 s · hook', '3–11 s · development', '11–15 s ·
 
 type Props = { project: Project; reload(): Promise<void> }
 
-/** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt and MP4 render. */
+/** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt, MP4 render and a browser clip editor. */
 export default function Video({ project, reload }: Props) {
   const studio = getApiClient().video
   const [picked, setPicked] = useState<PickedIdea | null>(null)
@@ -33,6 +34,7 @@ export default function Video({ project, reload }: Props) {
           {!!project.videoRenders.length && <Renders project={project} />}
         </>
       )}
+      <ClipEditor key={project.id} draftKey={project.id} scenes={project.videoTemplates[0]?.data.scenes ?? []} />
     </div>
   )
 }

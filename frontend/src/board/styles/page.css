@@ -20,22 +20,95 @@
   min-height: 100%;
   background: var(--page);
 }
+/* The section being replaced from the header (Board.tsx goTo): a static copy under the incoming one. */
+.sec-leaving {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
 .hero {
   position: relative;
-  background: var(--tone);
+  /* The same lamp as over the board, from the top left of the header. */
+  background: radial-gradient(ellipse 60% 140% at 20% -40%, rgba(255, 255, 255, 0.07), transparent 70%), var(--tone);
 }
 .hero-body {
   position: relative;
   box-sizing: border-box;
-  padding: 14px 48px 20px;
+  /* Room for the section bar that overlays the hero top (.sec-nav). */
+  padding: 44px 48px 20px;
   display: flex;
   flex-direction: column;
 }
-.hero-top {
-  position: relative;
+/* Section bar: sticks to the top of the open page; its negative margin lets the hero start under it, as in the card. */
+.sec-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 58px;
+  margin-bottom: -58px;
+  box-sizing: border-box;
+  padding: 14px 48px 14px;
   display: flex;
   align-items: center;
   gap: 16px;
+}
+/* Section tabs: small cards hanging from the top edge, centred over the page content; the open one hangs lowest. */
+.sec-tabs {
+  position: fixed;
+  z-index: 41;
+  top: 0;
+  /* Centred over the page column, which starts right of the chat (--pageLeft, Board.tsx). */
+  left: calc(var(--pageLeft, 0px) + (100vw - var(--pageLeft, 0px)) / 2);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sec-tab {
+  flex: none;
+  min-width: 104px;
+  padding: 16px 14px 10px;
+  color: var(--muted);
+  background: radial-gradient(ellipse 80% 120% at 20% -30%, rgba(255, 255, 255, 0.07), transparent 70%), var(--tone);
+  border: 1px solid var(--line-2);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
+  font: 500 11px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+  transform: translateY(-10px);
+  transition:
+    transform 0.25s var(--ease),
+    color 0.25s var(--ease);
+}
+/* Only the open page has the back button: a card in flight shows none. */
+.bcard .sec-nav {
+  visibility: hidden;
+}
+/* On opening a page the tabs slide down from above the top edge one after another; translate keeps transform free for
+   the hover and open states. Board.tsx mounts the tabs when a section opens and sets --tabsAt to half the flight. */
+.sec-tabs .sec-tab {
+  animation: sec-tab-in 0.5s var(--ease) calc(var(--tabsAt, 0ms) + var(--i) * 0.06s) both;
+}
+@keyframes sec-tab-in {
+  from {
+    translate: 0 -120%;
+  }
+}
+.sec-tab:hover {
+  color: var(--text);
+  transform: translateY(-4px);
+}
+.sec-tab[aria-current='page'] {
+  color: var(--text);
+  border-bottom: 2px solid var(--accent-hi);
+  transform: none;
+  cursor: default;
 }
 .ext {
   position: relative;
@@ -43,6 +116,7 @@
 }
 .back {
   height: 30px;
+  flex: none;
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
@@ -65,9 +139,16 @@
   letter-spacing: -0.005em;
   transform-origin: 0 0;
 }
+/* Always two lines tall (clamped to two), so the header has the same height on every section page. */
 .desc {
   position: relative;
   font-size: 15px;
+  line-height: 1.45;
+  min-height: calc(2 * 1.45em);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: rgba(239, 235, 227, 0.72);
   max-width: 560px;
 }
@@ -145,6 +226,10 @@
   background: var(--page);
   transform-origin: 0 0;
 }
+/* Grain only on the open page: inside a card in flight .page-main stays a solid color layer (see above). */
+.page .page-main {
+  background: var(--grain), var(--page);
+}
 .page-content {
   padding: 24px 48px 32px;
   animation: fade-up 0.35s var(--ease) both;
@@ -171,3 +256,141 @@
 .tool-options > summary { color: var(--muted); }
 .tool-options[open] > summary { margin-bottom: 16px; }
 .tool-options > summary:hover { color: var(--text); }
+/* Header backdrop (HeroArt.tsx): the section's glyphs drift across the header on three depths, the far ones
+   smaller, dimmer and slower. Faded toward the title on the left so the text stays readable. Budget rains money down
+   instead of drifting up. On a board card it fills the whole cover, glyphs scaled to card px by --ck.
+   Cost: each glyph is one compositor layer with two animations on it, translate (travel) and transform (sway),
+   no filters; nothing animates on the main thread. */
+.hero-art {
+  --dur: 26s;
+  position: absolute;
+  inset: 0 0 var(--heroExt, 0px);
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  container-type: size;
+  color: rgba(239, 235, 227, 0.13);
+  -webkit-mask-image: linear-gradient(to right, transparent 24%, #000 64%);
+  mask-image: linear-gradient(to right, transparent 24%, #000 64%);
+}
+.ha-i {
+  --size: calc(44px * var(--hs, 1));
+  --from: 100cqh;
+  --to: calc(-1 * var(--size));
+  position: absolute;
+  left: calc(14% + var(--x) * 88%);
+  top: 0;
+  width: var(--size);
+  height: var(--size);
+  margin-left: calc(var(--size) / -2);
+  animation:
+    ha-travel calc(var(--dur) - var(--z) * 6s) linear calc(var(--t) * -30s) infinite,
+    ha-sway calc(5s + var(--r) * 4s) ease-in-out calc(var(--r) * -9s) infinite alternate;
+}
+.ha-i svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ha-z0 {
+  --size: calc(22px * var(--hs, 1));
+}
+.ha-z0 svg {
+  opacity: 0.45;
+}
+.ha-z1 {
+  --size: calc(32px * var(--hs, 1));
+}
+.ha-z1 svg {
+  opacity: 0.8;
+}
+.ha-i.acc {
+  color: rgba(166, 36, 56, 0.55);
+}
+.ha-budget .ha-i {
+  --from: calc(-1 * var(--size));
+  --to: 100cqh;
+  animation:
+    ha-travel calc(var(--dur) - var(--z) * 6s) linear calc(var(--t) * -30s) infinite,
+    ha-coin calc(5s + var(--r) * 4s) linear calc(var(--r) * -9s) infinite;
+}
+/* The card window (the .clip width in page px), above the empty .page-main that covers the card below the header;
+   the title and the status line stay on top. */
+.bcard .ha-card {
+  --hs: calc(var(--ck) * 1.1);
+  inset: 0 auto 0 0;
+  width: calc(var(--cardW) * var(--ck));
+  z-index: 2;
+  /* Dim toward the title and dissolve before the status line, which keeps a solid background. */
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.25), #000 75%), linear-gradient(#000 38%, transparent 64%);
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.25), #000 75%), linear-gradient(#000 38%, transparent 64%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.bcard .ha-card .ha-i {
+  left: calc(6% + var(--x) * 88%);
+}
+/* On a card the glyphs drift slower and dimmer; hovering the card brings them to full strength
+   and speeds them up (playbackRate in Board.tsx, so the drift does not jump). */
+.bcard .ha-card {
+  --dur: 40s;
+  opacity: 0.45;
+  transition: opacity 0.5s var(--ease);
+}
+body:not(.flying) .bcard:hover .ha-card {
+  opacity: 1;
+}
+/* A card also carries the page header backdrop, not rendered until it opens. In flight the two cross-fade, so the
+   header backdrop grows with the card into the page, which continues it at the same frame (syncArt, Board.tsx);
+   the flight back (.closing) returns to the cover. */
+.bcard:not(.open) .hero-art:not(.ha-card) {
+  display: none;
+}
+.bcard.open .hero-art:not(.ha-card) {
+  animation: ha-in 0.5s var(--ease);
+  transition: opacity 0.5s var(--ease);
+}
+.bcard.open.closing .hero-art:not(.ha-card),
+.bcard.open:not(.closing) .ha-card {
+  opacity: 0;
+}
+.bcard .peek {
+  z-index: 3;
+}
+/* body.flying also stays on while a page is open, when the cards are hidden under it. */
+body.flying .bcard .ha-i {
+  animation-play-state: paused;
+}
+@keyframes ha-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Fades at both ends so a glyph never pops in or out when its loop restarts. */
+@keyframes ha-travel {
+  from {
+    opacity: 0;
+    translate: 0 var(--from);
+  }
+  12%,
+  88% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 var(--to);
+  }
+}
+@keyframes ha-sway {
+  from {
+    transform: translateX(calc(-14px * var(--hs, 1))) rotate(-18deg);
+  }
+  to {
+    transform: translateX(calc(14px * var(--hs, 1))) rotate(18deg);
+  }
+}
+@keyframes ha-coin {
+  to {
+    transform: rotateY(360deg);
+  }
+}

@@ -74,30 +74,18 @@
   flex: none;
 }
 .thinking-now {
-  background: linear-gradient(100deg, var(--muted) 35%, var(--text) 50%, var(--muted) 65%) 0 0 / 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: thinking-in 0.45s var(--ease) both, thinking-shine 2s linear infinite;
+  color: var(--text);
 }
-/* Spinning accent ring with a glowing core. */
+/* Plain spinner: a ring with one light quarter. */
 .thinking-orb {
-  position: relative;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   flex: none;
+  box-sizing: border-box;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--text);
   border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 0 25%, var(--accent-hi), #e5484d, transparent 95%);
-  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px);
-  mask: radial-gradient(circle, transparent 5px, #000 6px);
   animation: thinking-spin 0.9s linear infinite;
-}
-.thinking-orb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  box-shadow: 0 0 10px var(--accent-hi);
 }
 .thinking-bar {
   position: relative;
@@ -112,20 +100,13 @@
   inset: 0;
   transform-origin: left;
   transform: scaleX(var(--p));
-  background: linear-gradient(90deg, var(--accent), var(--accent-hi), #e5484d);
-  box-shadow: 0 0 8px var(--accent-hi);
+  background: var(--accent-hi);
   transition: transform 0.6s var(--ease);
 }
 @keyframes thinking-in {
   from {
     opacity: 0;
     transform: translateY(8px);
-    filter: blur(4px);
-  }
-}
-@keyframes thinking-shine {
-  to {
-    background-position: -250% 0;
   }
 }
 @keyframes thinking-spin {

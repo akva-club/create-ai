@@ -4,7 +4,11 @@
   inset: 0;
   /* clip, not hidden: focusing a field beyond the edge (autoFocus during a camera flight) does not scroll the board. */
   overflow: clip;
-  background: var(--bg);
+  /* Studio stage: grain and a warm lamp above the table; the corners darken in .vignette. */
+  background:
+    var(--grain),
+    radial-gradient(ellipse 70% 55% at 50% -5%, rgba(255, 236, 214, 0.06), transparent 70%),
+    var(--bg);
 }
 .far,
 .board,

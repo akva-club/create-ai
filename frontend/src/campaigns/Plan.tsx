@@ -109,7 +109,7 @@ function Strategy({ result, project }: { result: CampaignResult; project: Projec
   const research = project.ideaResearchRuns.find(r => r.id === options?.researchRunId)
   return (
     <section className="pl-ai" aria-label="Strategy">
-      <p className="pl-ai-head"><Sparkles size={14} aria-hidden /> Strategy <span className="pl-ai-src">{options?.goal}</span></p>
+      <p className="pl-ai-head">Strategy <span className="pl-ai-src">{options?.goal}</span></p>
       <p className="pl-strategy">{result.strategy}</p>
       <details><summary>Plan details</summary>
         {options && <p className="cr-small">{options.stage} · {options.format} · {options.minutesPerPost} min per video · {options.postsPerWeek} per week{options.resources && ` · ${options.resources}`}</p>}

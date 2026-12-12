@@ -9,6 +9,7 @@ import Budget, { Planner } from '../creators/Budget'
 import { CampaignBudget } from '../creators/budget/CampaignBudget'
 import Video from '../videos/Video'
 import { Loading } from '../common/ui'
+import { HeroArt } from './HeroArt'
 
 const Marketing = lazy(() => import('../marketing/Marketing'))
 
@@ -36,13 +37,15 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, projectI
   const { tiles, peek } = sec.summary(data ?? project?.project ?? null, brief)
   return (
     <div className="sec">
+      <nav className="sec-nav">
+        <button type="button" className="back" onClick={onBack} tabIndex={mini ? -1 : 0}>
+          <ArrowLeft size={15} /> Board
+        </button>
+      </nav>
       <header className="hero">
+        {mini && <HeroArt section={sec.id} card />}
+        <HeroArt key={sec.id} section={sec.id} />
         <div className="hero-body">
-          <div className="hero-top mini-hide">
-            <button type="button" className="back" onClick={onBack} tabIndex={mini ? -1 : 0}>
-              <ArrowLeft size={15} /> Board
-            </button>
-          </div>
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>
           <dl className="tiles mini-hide">

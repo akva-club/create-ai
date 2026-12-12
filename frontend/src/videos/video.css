@@ -195,3 +195,528 @@
     justify-self: center;
   }
 }
+.ve {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+  outline: none;
+}
+.ve-toolbar,
+.ve-tltools,
+.ve-transport,
+.ve-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ve-spacer {
+  flex: 1;
+}
+.ve-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 12px;
+}
+.ve-viewer {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 14px;
+  border-radius: 12px;
+  background: #050505;
+  border: 1px solid var(--line);
+}
+.ve-stage {
+  position: relative;
+  height: min(46vh, 460px);
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+  cursor: pointer;
+}
+.ve-stage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  visibility: hidden;
+}
+.ve-stage video.on {
+  visibility: visible;
+}
+.ve-texts {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  font-family: var(--f-head);
+  pointer-events: none;
+}
+/* Mirrors drawTexts in text.ts: weight 700, line height 1.2, 90% wrap width, 0.3em box padding. */
+.ve-text {
+  position: absolute;
+  max-width: 90cqw;
+  width: max-content;
+  transform: translate(-50%, -50%);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-shadow: 0 0 0.12em rgb(0 0 0 / 0.6);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.ve-text[aria-current] {
+  outline: 1px dashed rgb(255 255 255 / 0.8);
+  outline-offset: 4px;
+}
+.ve-box {
+  padding: 0 0.3em;
+  border-radius: 0.2em;
+  background: rgb(0 0 0 / 0.6);
+  text-shadow: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.ve-format {
+  min-width: 170px;
+}
+.ve-color,
+.ve-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.ve-color input {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: none;
+}
+.ve-inspector textarea {
+  resize: vertical;
+}
+.ve-transport {
+  justify-content: center;
+}
+.ve-transport .ve-play {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  justify-content: center;
+}
+.ve-time {
+  min-width: 130px;
+  margin-left: 8px;
+  font: 14px var(--f-mono);
+}
+.ve-time span {
+  color: var(--muted);
+}
+/* The viewer alone sets the row height, so switching what the inspector shows never moves the timeline; the inspector scrolls. */
+.ve-inspector {
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.ve-inspector h3 {
+  margin: 0;
+  font: 600 15px var(--f-head);
+}
+.ve-name {
+  margin: -6px 0 0;
+  overflow-wrap: anywhere;
+}
+.ve-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font: 12px var(--f-mono);
+}
+.ve-facts dt {
+  color: var(--muted);
+}
+.ve-facts dd {
+  margin: 0;
+}
+.ve-keys {
+  margin-top: 6px;
+  line-height: 1.9;
+}
+.ve-keys kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2);
+  font: 11px var(--f-mono);
+}
+.ve-timeline {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.ve-zoom {
+  width: 110px;
+  accent-color: var(--accent);
+}
+/* Same range look as the budget sliders. */
+.ve input[type='range'] {
+  width: 100%;
+  min-width: 30px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ve-drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 40px 20px;
+  border: 2px dashed var(--line-2);
+  border-radius: 14px;
+  text-align: center;
+}
+.ve-drop.ve-dropping {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.ve-dropmask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--page) 80%, transparent);
+  font: 600 16px var(--f-head);
+  pointer-events: none;
+}
+
+.tl {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  user-select: none;
+}
+.tl-heads {
+  display: grid;
+  grid-auto-rows: 52px;
+  grid-template-rows: 26px;
+  gap: 4px;
+  padding-right: 6px;
+}
+.tl-corner {
+  align-self: center;
+  font: 12px var(--f-mono);
+  color: var(--accent);
+}
+.tl-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+.tl-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.tl-head {
+  cursor: pointer;
+}
+.tl-head[aria-pressed='true'] {
+  border-color: var(--info);
+}
+.tl-empty {
+  color: var(--muted);
+}
+.tl-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+.tl-inner {
+  position: relative;
+  display: grid;
+  grid-auto-rows: 52px;
+  grid-template-rows: 26px;
+  gap: 4px;
+  min-width: 100%;
+}
+.tl-ruler {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-2);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.tl-ruler span {
+  position: absolute;
+  bottom: 0;
+  height: 8px;
+  border-left: 1px solid var(--line-2);
+  padding-left: 3px;
+  font: 10px/0 var(--f-mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tl-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--well);
+  touch-action: none;
+}
+.tl-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--accent) 30%, #000);
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+  cursor: grab;
+}
+.tl-seg + .tl-seg {
+  box-shadow: -1px 0 0 var(--page);
+}
+.tl-seg[data-moving] {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+.tl-insert {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  z-index: 3;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  pointer-events: none;
+}
+.tl-seg[aria-current] {
+  border-color: var(--accent-hi, var(--accent));
+}
+.tl-label {
+  position: absolute;
+  left: 10px;
+  bottom: 3px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  font: 10px var(--f-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.tl-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  background: var(--accent);
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  transition: opacity 0.15s var(--ease);
+}
+.tl-handle:focus-visible {
+  opacity: 1;
+}
+.tl-start {
+  left: 0;
+}
+.tl-end {
+  right: 0;
+}
+/* Video trim handle: a 16px grab zone inside the segment edge with a visible bar; the end one sits left of the edge. */
+.tl-trim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 16px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.tl-trim-end {
+  margin-left: -16px;
+}
+.tl-trim::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 5px;
+  border-radius: 3px;
+  background: #fff;
+  opacity: 0.45;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  transition: opacity 0.15s var(--ease), width 0.15s var(--ease);
+}
+.tl-trim-start::before {
+  left: 2px;
+}
+.tl-trim-end::before {
+  right: 2px;
+}
+.tl-trim:hover::before,
+.tl-trim:focus-visible::before,
+.tl-trim:active::before,
+.tl-trim[data-active]::before {
+  opacity: 1;
+  background: var(--accent-hi, var(--accent));
+}
+.tl-trim:hover::before,
+.tl-trim:active::before {
+  width: 7px;
+}
+.tl-trim:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+/* Edge time while dragging, beside the handle on the segment's side (the track clips anything above it). */
+.tl-trim:active::after {
+  content: attr(data-time);
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+  font: 11px var(--f-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tl-trim-start:active::after {
+  left: calc(100% + 2px);
+}
+.tl-trim-end:active::after {
+  right: calc(100% + 2px);
+}
+.tl-handle:focus-visible,
+.tl-textclip:focus-visible,
+.tl-music:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.tl-textclip {
+  position: absolute;
+  overflow: hidden;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px var(--well);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 30%, #000);
+  cursor: grab;
+  touch-action: none;
+}
+.tl-textclip .tl-label {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+.tl-textclip[aria-current] {
+  border-color: var(--warn);
+}
+.tl-textclip:hover .tl-handle,
+.tl-textclip[aria-current] .tl-handle {
+  opacity: 1;
+}
+.tl-textclip .tl-handle {
+  background: var(--warn);
+}
+.tl-music {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--info) 22%, #000);
+  color: color-mix(in srgb, var(--info) 75%, #fff);
+  cursor: grab;
+  touch-action: none;
+}
+.tl-music[aria-current] {
+  border-color: var(--info);
+}
+.tl-music svg {
+  position: absolute;
+  inset: 4px 0;
+  width: 100%;
+  height: calc(100% - 8px);
+  fill: currentColor;
+  opacity: 0.7;
+}
+.tl-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
+.tl-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 6px solid transparent;
+  border-top: 8px solid #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-handle {
+    transition: none;
+  }
+}
+@media (max-width: 860px) {
+  .ve-main {
+    grid-template-columns: 1fr;
+  }
+  .ve-inspector {
+    height: auto;
+    min-height: 0;
+  }
+  .tl {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+}

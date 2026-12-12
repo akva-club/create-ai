@@ -72,7 +72,7 @@
   border-color: #c42a43;
   box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35), var(--lift-shadow);
 }
-/* A light arc runs around over the burgundy frame (the mask leaves only a 1px strip). */
+/* A light arc always runs around over the burgundy frame (the mask leaves only a 1px strip). */
 @property --ring {
   syntax: '<angle>';
   inherits: false;
@@ -87,12 +87,7 @@
   background: conic-gradient(from var(--ring), transparent 0 65%, var(--accent-hi) 85%, #d9475c 92%, transparent);
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.2s;
   animation: ring 3.5s linear infinite;
-}
-.ask.intake .ask-row:focus-within::before {
-  opacity: 1;
 }
 @keyframes ring {
   to {
@@ -245,23 +240,21 @@ input {
   padding: 0 16px;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid rgba(148, 29, 48, 0.7);
+  border: 1px solid var(--line-2);
   border-radius: 10px;
-  box-shadow: 0 0 0 3px rgba(122, 22, 38, 0.2);
   font: inherit;
-  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, border-color 0.15s;
 }
 input::placeholder {
   color: #67635b;
 }
 input:hover {
-  border-color: #a8253a;
+  border-color: rgba(255, 255, 255, 0.22);
 }
-/* Burgundy field glow: barely visible at rest, brighter with a halo on focus. */
+/* Neutral at rest; the accent appears only on the focused field. */
 input:focus {
   outline: none;
-  border-color: #c42a43;
-  box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35);
+  border-color: var(--accent-hi);
 }
 button {
   border: 0;

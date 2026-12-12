@@ -1,6 +1,24 @@
 @container section (max-width: 759px) {
   .hero-body {
-    padding: 12px 18px 18px;
+    padding: 42px 18px 18px;
+  }
+  /* clear the fixed panel toggle (top-left 8..42 px) */
+  .sec-nav {
+    height: 54px;
+    margin-bottom: -54px;
+    padding: 12px 18px 12px 50px;
+  }
+  /* right of the back button */
+  .sec-tabs {
+    left: 140px;
+    right: 0;
+    transform: none;
+    padding-bottom: 24px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sec-tab {
+    min-width: 0;
   }
   .tiles {
     grid-template-columns: repeat(3, 1fr);

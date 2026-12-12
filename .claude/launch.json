@@ -8,9 +8,15 @@
         "--prefix",
         "frontend",
         "run",
-        "dev"
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort",
+        "--bypass-lock"
       ],
-      "port": 5173
+      "port": 5174,
+      "autoPort": false
     }
   ]
 }

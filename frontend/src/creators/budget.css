@@ -211,3 +211,7 @@
 @container budget (max-width: 500px) {
   .bu-footer { max-height: 40dvh; overflow-y: auto; }
 }
+/* Budget totals on the open page: the same bevel and contact shadow as the cards. */
+.page .bu-sum > div {
+  box-shadow: var(--edge-light), var(--rest-shadow);
+}

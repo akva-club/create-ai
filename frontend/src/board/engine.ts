@@ -298,7 +298,12 @@ export interface CardEls {
   tl: HTMLElement
   pm: HTMLElement
   hide: HTMLElement[]
+  /** Card-only status line: fades out at the start of the flight in. */
+  peek: HTMLElement | null
 }
+
+// Share of the reveal over which the status line dissolves at the start of the flight in.
+const PEEK_OUT = 0.1
 
 export function cardEls(root: HTMLElement): CardEls {
   const q = (s: string) => root.querySelector<HTMLElement>(s)!
@@ -311,6 +316,7 @@ export function cardEls(root: HTMLElement): CardEls {
     tl: q('.tiles'),
     pm: q('.page-main'),
     hide: [...root.querySelectorAll<HTMLElement>('.mini-hide')],
+    peek: root.querySelector<HTMLElement>('.peek'),
   }
 }
 
@@ -332,6 +338,7 @@ export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: nu
     c.tl.animate(os.map((o) => ({ transform: poseAt(p.tl, o) })), opts),
     c.pm.animate(os.map((o) => ({ transform: poseAt(p.pm, o) })), opts),
     ...c.hide.map((el) => el.animate(os.map((o) => ({ opacity: Math.max(0, 2 * (o - 0.5)) })), opts)),
+    ...(c.peek ? [c.peek.animate(os.map((o) => ({ opacity: Math.max(0, 1 - o / PEEK_OUT) })), opts)] : []),
   ]
 }
 
@@ -343,6 +350,7 @@ export function setOpenInline(c: CardEls, g: Geo | null) {
   c.pg.style.transform = r ? r.pg : ''
   for (const el of [c.h1, c.tl, c.pm]) el.style.transform = r ? 'none' : ''
   for (const el of c.hide) el.style.opacity = r ? '1' : ''
+  if (c.peek) c.peek.style.opacity = r ? '0' : ''
   for (const el of c.shadow) el.style.opacity = r ? '0' : ''
 }
 
