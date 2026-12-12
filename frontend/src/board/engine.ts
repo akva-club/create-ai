@@ -3,8 +3,9 @@ import { interpolateZoom } from 'd3-interpolate'
 // Камера доски й розкриття картки (HACKATHON_GUIDE §8–9). Анімуємо лише transform/opacity
 // семплами з easing linear — так усе йде на compositor.
 
-export const CARD_W = 360
-export const CARD_H = 225
+// Розмір картки на дошці; CSS бере його з --cardW/--cardH (Board.tsx).
+export const CARD_W = 368
+export const CARD_H = 230
 
 export interface Cam {
   x: number
@@ -21,17 +22,56 @@ export interface Geo {
   miniH: number
   centers: [number, number][]
   overview: Cam
+  /** Розмір блоку релізу в px дошки; CSS бере його з --askW/--askH (Board.tsx). */
+  ask: [number, number]
+  /** Ширина бічної панелі: дошка на весь екран, але вписується з таким полем з обох боків — центр лишається в центрі вікна. */
+  side: number
 }
 
-const WIDE: [number, number][] = [[-560, -330], [0, -390], [560, -330], [-560, 330], [0, 390], [560, 330]]
-const NARROW: [number, number][] = [[-200, 290], [200, 290], [-200, 550], [200, 550], [-200, 810], [200, 810]]
+// Центральний блок релізу (.ask у styles.css), центр у (0,0). Ширина стала; висота — майже весь екран на етапі брифу
+// (EDGE px згори й знизу), у межах [мін, макс] px дошки. Від розміру блоку стоять картки.
+const EDGE = 48
+function askSize(vw: number, vh: number, wide: boolean): [number, number] {
+  const [w, min, max] = wide ? [920, 520, 1000] : [600, 760, 1400]
+  const s = Math.min(1, (vw - 32) / w)
+  return [w, Math.round(Math.min(max, Math.max(min, (vh - 2 * EDGE) / s)))]
+}
 
-export function geometry(vw: number, vh: number, hasProject: boolean): Geo {
+/** Слоти 5 карток зіркою за годинниковою стрілкою від верхнього променя; від блоку — gap px. */
+function star([askW, askH]: [number, number], wide: boolean): [number, number][] {
+  const gap = wide ? 40 : 30
+  const top = askH / 2 + gap + CARD_H / 2
+  if (wide) {
+    // Плечі — збоку від блоку на висоті ~0.31 променя, ноги — під блоком на 0.62 ширини плечей (як у правильному п'ятикутнику).
+    const side = askW / 2 + gap + CARD_W / 2
+    return [[0, -top], [side, -0.31 * top], [0.62 * side, top], [-0.62 * side, top], [-side, -0.31 * top]]
+  }
+  // Вузький екран: вершина над рядом плечей, плечі над блоком, ноги під ним.
+  const x = CARD_W / 2 + 16
+  return [[0, -top - CARD_H - gap], [x, -top], [x, top], [-x, top], [-x, -top]]
+}
+
+/** Етап дошки: лише поле треку → реліз і чат брифу → після брифу картки. */
+export type Stage = 'intake' | 'brief' | 'board'
+
+export function geometry(vw: number, vh: number, stage: Stage, side = 0): Geo {
   const wide = vw >= 760
   const k = Math.max(CARD_W / vw, CARD_H / vh)
-  const [W, H, cy] = wide ? [1700, 1140, 0] : [840, 1240, 380]
-  const overview = hasProject ? { x: 0, y: cy, s: Math.min(vw / W, vh / H, 1) } : { x: 0, y: 0, s: Math.min(1, (vw - 32) / 600) }
-  return { vw, vh, k, miniW: vw * k, miniH: vh * k, centers: wide ? WIDE : NARROW, overview }
+  const fw = vw - 2 * side
+  const ask = askSize(fw, vh, wide)
+  const centers = star(ask, wide)
+  // Обзор охоплює блок і всі картки + запас 80 px; на вузькому ще 120 px згори — смуга під логотип над верхньою карткою.
+  const ys = centers.flatMap(([, y]) => [y - CARD_H / 2, y + CARD_H / 2]).concat(-ask[1] / 2, ask[1] / 2)
+  const W = 2 * Math.max(ask[0] / 2, ...centers.map(([x]) => Math.abs(x) + CARD_W / 2)) + 80
+  const [y0, y1] = [Math.min(...ys) - (wide ? 0 : 120), Math.max(...ys)]
+  // До треку видно лише поле .ask.intake (640 px), до кінця брифу — лише блок релізу; масштаб рахуємо від видимого.
+  const overview =
+    stage === 'board'
+      ? { x: 0, y: (y0 + y1) / 2, s: Math.min(fw / W, vh / (y1 - y0 + 80), 1) }
+      : stage === 'brief'
+        ? { x: 0, y: 0, s: Math.min(1, (fw - 32) / ask[0], (vh - 2 * EDGE) / ask[1]) }
+        : { x: 0, y: 0, s: Math.min(1, (fw - 32) / Math.min(ask[0], 640)) }
+  return { vw, vh, k, miniW: vw * k, miniH: vh * k, centers, overview, ask, side }
 }
 
 export const ease3 = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
@@ -122,7 +162,9 @@ export function measure(sec: HTMLElement, g: Geo): Poses {
 /** Елементи картки, які анімуються при розкритті. */
 export interface CardEls {
   root: HTMLElement
-  /** Тіні, стопка, край і контактна тінь — гаснуть при польоті. */
+  /** Світлий край поверх обкладинки — гасне при польоті. Тінь, стопку й контактну тінь не анімуємо:
+   *  анімований елемент у .board Chrome раструє в ×1/k·DPR, і blur-тіні там коштують 50–100 мс GPU на кадр
+   *  (пропуски кадрів і мерехтіння тайлів). Нерухомі, вони лишаються в шарі доски й самі виїжджають за екран. */
   shadow: HTMLElement[]
   clip: HTMLElement
   pg: HTMLElement
@@ -136,7 +178,7 @@ export function cardEls(root: HTMLElement): CardEls {
   const q = (s: string) => root.querySelector<HTMLElement>(s)!
   return {
     root,
-    shadow: [...root.querySelectorAll<HTMLElement>('.bshadow, .bedge, .bfloor')],
+    shadow: [...root.querySelectorAll<HTMLElement>('.bedge')],
     clip: q('.clip'),
     pg: q('.pg'),
     h1: q('.sec-h1'),

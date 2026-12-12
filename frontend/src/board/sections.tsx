@@ -1,12 +1,11 @@
 import type { ComponentType } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { Project } from '../api/types'
-import Brief from '../features/Brief'
 import Creators from '../features/Creators'
 import Plan from '../features/Plan'
-import Draft from '../features/Draft'
 import Budget from '../features/Budget'
 import Video from '../features/Video'
+import Marketing from '../features/Marketing'
 
 export interface Section {
   id: string
@@ -17,15 +16,14 @@ export interface Section {
   Body: ComponentType<{ project: Project }>
 }
 
-// Порядок = позиції карток навколо центру: верхній ряд зліва направо, потім нижній.
+// Порядок = промені зірки навколо центру за годинниковою стрілкою від верхнього (engine.ts). Бриф — у центральному блоці, чернетка запрошення — у Creators.
 // shortcut: tiles/peek — статичні пусті стани; рахувати з Project, коли підключимо дані.
 export const SECTIONS: Section[] = [
-  { id: 'brief', title: 'Brief', desc: 'Confirmed release brief: genre, languages, countries, budget and start date.', tiles: [['Version', 'not saved'], ['Genre', '—'], ['Countries', '—']], peek: ['No brief saved yet', 'describe the release in the center field'], Body: Brief },
-  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist.', tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'], Body: Creators },
+  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'], Body: Creators },
   { id: 'plan', title: 'Plan', desc: 'A 7-day plan and two scripts from the local model.', tiles: [['Plan', 'none'], ['Readiness', '2 missing'], ['Versions', '0']], peek: ['Plan not generated', 'missing: brief'], Body: Plan },
-  { id: 'draft', title: 'Draft', desc: 'Editable invitation draft for a specific creator.', tiles: [['Revisions', '0'], ['Recipients', '0'], ['Latest', '—']], peek: ['No revisions yet', 'the invitation appears after the plan'], Body: Draft },
   { id: 'budget', title: 'Budget', desc: 'Creator rates, reserve and what is left, in EUR.', tiles: [['Budget', '—'], ['Remaining', '—'], ['Unknown rates', '0']], peek: ['Budget not set', 'it comes from the brief'], Body: Budget },
   { id: 'video', title: 'Video', desc: 'Idea research, a three-scene template and a real MP4.', tiles: [['Research', '0'], ['Templates', '0'], ['Renders', '0']], peek: ['No template yet', 'start with idea research'], Body: Video },
+  { id: 'marketing', title: 'Marketing', desc: 'Release marketing: channels, timing and results.', tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'], Body: Marketing },
 ]
 
 /** Одна й та сама сторінка для картки (mini) і для відкритого розділу. */
@@ -44,7 +42,7 @@ export function SectionPage({ sec, index, mini, landed, onBack }: { sec: Section
             <ArrowLeft size={15} /> Board
           </button>
           <p className="kicker mini-hide">
-            <b>{String(index + 1).padStart(2, '0')}</b> / 06 · {sec.title}
+            <b>{String(index + 1).padStart(2, '0')}</b> / {String(SECTIONS.length).padStart(2, '0')} · {sec.title}
           </p>
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>

@@ -1,0 +1,158 @@
+// Збережений етап користувача між перезавантаженнями: лише його власне введення, без вигаданих даних.
+// shortcut: localStorage браузера, поки немає backend Project/BriefRevision; тоді load/save/clear ходять в API.
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from './brief.ts'
+
+/** Реліз без File/object URL: їх не можна зберегти в localStorage, аудіофайл після перезавантаження прикріплюють знову. */
+export interface SavedRelease {
+  title: string
+  url: string | null
+  cover: string | null
+  source: string | null
+  artistHint: string | null
+}
+
+export interface Msg {
+  from: 'ai' | 'me'
+  text: string
+}
+
+export interface SavedBrief {
+  msgs: Msg[]
+  form: BriefForm
+  step: number
+  /** Недописана відповідь у полі чату. */
+  text: string
+}
+
+/** Етап виводиться зі стану: немає релізу — старт, бриф не завершено — чат, інакше дошка; розділ — у #p= URL. */
+export interface Session {
+  /** Чернетка посилання на старті. */
+  text: string
+  release: SavedRelease | null
+  brief: SavedBrief | null
+}
+
+const KEY = 'akva:session:v1'
+export const EMPTY: Session = { text: '', release: null, brief: null }
+
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): v is string => typeof v === 'string'
+const http = (v: unknown) => v === null || (str(v) && /^https?:\/\//i.test(v))
+
+function valid(d: unknown): d is Session {
+  if (!obj(d) || !str(d.text)) return false
+  const r = d.release
+  const b = d.brief
+  if (r !== null && !(obj(r) && str(r.title) && http(r.url) && http(r.cover) && [r.source, r.artistHint].every((x) => x === null || str(x)))) return false
+  if (b === null) return true
+  const f = obj(b) ? b.form : null
+  return (
+    r !== null &&
+    obj(b) &&
+    Array.isArray(b.msgs) &&
+    b.msgs.every((m) => obj(m) && (m.from === 'ai' || m.from === 'me') && str(m.text)) &&
+    Number.isInteger(b.step) &&
+    (b.step as number) >= 0 &&
+    (b.step as number) <= BRIEF_QUESTIONS.length &&
+    str(b.text) &&
+    obj(f) &&
+    Object.keys(EMPTY_BRIEF).every((k) => str(f[k]))
+  )
+}
+
+/** Перевірка схеми на читанні: битий JSON, стара/чужа форма — порожня сесія (стартовий екран). */
+export function parse(raw: string | null): Session {
+  try {
+    const d: unknown = JSON.parse(raw ?? 'null')
+    return valid(d) ? d : EMPTY
+  } catch {
+    return EMPTY
+  }
+}
+
+export const briefDone = (s: Session) => s.brief?.step === BRIEF_QUESTIONS.length
+
+/** Історія релізів (бічна панель): кожен реліз — своя сесія; load/save працюють з поточним. */
+export interface Chat {
+  id: string
+  /** Час створення, мс: порядок у списку. */
+  at: number
+  session: Session
+}
+export interface Store {
+  cur: string
+  chats: Chat[]
+}
+
+const HKEY = 'akva:history:v1'
+const fresh = (session: Session = EMPTY): Chat => ({ id: crypto.randomUUID(), at: Date.now(), session })
+
+/** Історія з localStorage; биті записи відкидаються. Немає історії — одна сесія зі старого ключа (v1). */
+export function parseStore(raw: string | null, legacy: string | null): Store {
+  try {
+    const d: unknown = JSON.parse(raw ?? 'null')
+    if (obj(d) && str(d.cur) && Array.isArray(d.chats)) {
+      const chats = d.chats.filter((c): c is Chat => obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session))
+      if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats }
+      if (chats.length) return { cur: chats[0].id, chats }
+    }
+  } catch {
+    // битий JSON — як порожня історія
+  }
+  const c = fresh(parse(legacy))
+  return { cur: c.id, chats: [c] }
+}
+
+let store: Store | null = null
+const listeners = new Set<() => void>()
+let version = 0
+
+function db(): Store {
+  return (store ??= parseStore(localStorage.getItem(HKEY), localStorage.getItem(KEY)))
+}
+const current = () => db().chats.find((c) => c.id === db().cur)!
+
+function write() {
+  version++
+  listeners.forEach((f) => f())
+  try {
+    localStorage.setItem(HKEY, JSON.stringify(store))
+  } catch {
+    // Квота/приватний режим: етап просто не переживе перезавантаження, сторінка працює далі.
+  }
+}
+
+export function load(): Session {
+  return current().session
+}
+
+export function save(patch: Partial<Session>) {
+  const c = current()
+  c.session = { ...c.session, ...patch }
+  write()
+}
+
+/** Новий реліз; поточний лишається в історії. Порожня чернетка (без релізу) не плодиться — вона й є новим релізом. */
+export function newChat() {
+  if (!load().release) return
+  const c = fresh()
+  db().chats.push(c)
+  db().cur = c.id
+  write()
+}
+
+export function openChat(id: string) {
+  if (db().chats.some((c) => c.id === id)) db().cur = id
+  write()
+}
+
+/** Для useSyncExternalStore у бічній панелі. */
+export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
+export const getVersion = () => version
+
+/** Релізи для списку: новіші згори, лише ті, де трек уже додано. */
+export const chats = () =>
+  db()
+    .chats.filter((c) => c.session.release)
+    .sort((a, b) => b.at - a.at)
+    .map((c) => ({ id: c.id, title: c.session.release!.title, active: c.id === db().cur }))
