@@ -1,14 +1,17 @@
 # Provider, scoring and research integration
 
 ScrapeCreators supplies TikTok creator, video and audience data. The modules below
-normalize vendor responses, account for credits, score creators and videos, and
-prepare idea research for the shared `CopyGenerator`. Discovery and research
-operations that compose them are not part of the published API yet.
+normalize vendor responses, account for credits, cache snapshots per project, score
+creators and videos, and prepare idea research for the shared `CopyGenerator`.
+Discovery and research operations that compose them are not part of the published
+API yet; `application.provider_gateway()` is their entry point.
 
 | Module | Responsibility |
 | --- | --- |
 | `integrations/scrapecreators/requests.py` | Endpoints, credit costs, validated request parameters, cache keys, TikTok URLs |
-| `integrations/scrapecreators/client.py` | Bounded HTTP transport, API key rotation, charge-aware errors |
+| `integrations/scrapecreators/client.py` | Key pool, bounded single-key HTTP transport, charge-aware errors |
+| `integrations/scrapecreators/ledger.py` | `ApiCall` reservations under a global lock, paying-key choice |
+| `integrations/scrapecreators/gateway.py` | Cached fetches, key rotation, snapshots and creator registration |
 | `integrations/scrapecreators/parsing.py` | Creator, video, audience and balance normalization |
 | `integrations/scrapecreators/provenance.py` | Stored provenance and read-time `isCached`/`isStale` flags |
 | `integrations/scrapecreators/quota.py` | Spendable credits from ledger rows, per key |
@@ -42,8 +45,8 @@ without a measurement window. An unknown envelope raises `SCHEMA_CHANGED`.
 
 ## Calls and credits
 
-The client sends one GET with an 18 s timeout and a 4 MiB response limit, never
-follows redirects, and never retries a request except by rotating keys.
+The client sends one GET with one key, an 18 s timeout and a 4 MiB response limit,
+and never follows redirects or retries.
 
 - 4xx/5xx responses cost 0 credits and fail with outcome `ERROR`. Status mapping:
   401/403 `PROVIDER_NOT_CONFIGURED`, 402 `QUOTA_EXCEEDED`, 429 `RATE_LIMITED`,
@@ -53,18 +56,65 @@ follows redirects, and never retries a request except by rotating keys.
   without `credits_charged` has outcome `UNKNOWN`: the reserve stays until it is
   reconciled manually.
 
-Keys are configured as an ordered list. A key answering 401/402/403, or reporting
-`credits_remaining=0`, is retired and the same request moves to the next key.
-Ambiguous failures, 429 and 5xx never rotate. When every key is retired the call
-fails with `QUOTA_EXCEEDED` if any key ran out of credits, else
+Keys are configured as an ordered list (`SCRAPECREATORS_API_KEYS`, comma-separated).
+A key answering 401/402/403, or reporting `credits_remaining=0`, is retired and the
+gateway reserves the same request again on the next key, so every attempt has its
+own ledger row. Ambiguous failures, 429 and 5xx never rotate. When every key is
+retired the call fails with `QUOTA_EXCEEDED` if any key ran out of credits, else
 `PROVIDER_NOT_CONFIGURED`. Only a 12-character key fingerprint (`key_id`) is
-stored or logged.
+stored or logged. Retirement lasts for the process lifetime.
 
 `QuotaCalculator` works per key. B0 is the first successful balance before any
 paid row of that key, else the confirmed initial credits; later balances only lower
 the floor. Spendable credits are
 `max(0, min(spendLimit - committed, Σ keyFloor - demoReserve))`; with no known B0
-nothing may be spent. Persisting per-key quota requires an `ApiCall.key_id` column.
+nothing may be spent.
+
+### Ledger
+
+Every provider call has one `ApiCall` row. `CreditLedger.reserve` takes
+`pg_advisory_xact_lock(7340201)`, recomputes the quota and inserts a `RESERVED` row
+on the first active key whose known remaining credits cover the cost. The call is
+sent after that transaction commits; a second short transaction sets `SUCCESS`,
+`ERROR` or `UNKNOWN` with the charge, reported remaining credits, latency and
+`error_code`. No transaction is held across the network call.
+
+### Cache
+
+`ProviderGateway` reuses the newest snapshot of the same project and cache key for
+`CACHE_TTL_SECONDS` (default 300) unless `refresh` is set; a hit makes no call and no
+ledger row. Audience estimates (26 credits) are bought only with `refresh`; without
+it the latest one of any age is returned and flagged `isStale` after 24 hours. A
+profile response creates or updates the `Creator` by provider ID. Snapshot data:
+
+| Kind | Data |
+| --- | --- |
+| `SEARCH` | `{"creators": [...]}` |
+| `PROFILE` | normalized creator with `providerId` and `missingFields` |
+| `VIDEOS` | `{"videos": [...], "returnedCount", "duplicateCount", "invalidCount"}` |
+| `REFERENCES` | as `VIDEOS` under `references` |
+| `RESEARCH` | as `VIDEOS` |
+| `AUDIENCE` | normalized estimate with `missingFields` |
+
+A paid response that cannot be parsed is still charged in the ledger and stores no
+snapshot.
+
+### Settings and balance check
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SCRAPECREATORS_API_KEYS` | empty | Ordered keys; none configured raises `PROVIDER_NOT_CONFIGURED` |
+| `CREDIT_SPEND_LIMIT` | 80 | Credits this deployment may commit in total |
+| `DEMO_CREDIT_RESERVE` | 20 | Credits kept back from spending |
+| `PROVIDER_INITIAL_CREDITS` | empty | Confirmed starting credits per key until a balance check succeeds |
+
+```bash
+docker compose exec -T web python manage.py provider_balance                # free balance call per key
+docker compose exec -T web python manage.py provider_balance --ledger-only  # no provider call
+```
+
+The command prints remaining credits per `key_id` and the spendable amount. Run it
+before the first paid call: without a known balance nothing may be spent.
 
 ## Scores
 
@@ -94,7 +144,7 @@ not confirmed by the brief are dropped; if none remain the run fails with
 - Whether `https://www.tiktok.com/@/video/<id>` resolves when the author is unknown.
 
 ```bash
-docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_scoring backend.core.tests.test_research --noinput
+docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_scoring backend.core.tests.test_research --noinput
 ```
 
 Tests use synthetic fixtures and in-memory HTTP responses. They never contact the

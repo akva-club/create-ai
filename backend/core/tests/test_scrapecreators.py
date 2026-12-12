@@ -34,6 +34,7 @@ from backend.core.integrations.scrapecreators.requests import Endpoints, Provide
 
 FIXTURES = Path(__file__).parent / "fixtures" / "scrapecreators"
 SECRET = "test-secret-key-never-printed"
+KEY = ApiKey(SECRET)
 KEY_A, KEY_B, KEY_C = "key-a-secret", "key-b-secret", "key-c-secret"
 ID_A, ID_B, ID_C = (ApiKey(k).key_id for k in (KEY_A, KEY_B, KEY_C))
 OK_BODY: JsonObject = {"success": True, "credits_charged": 1, "credits_remaining": 50, "users": []}
@@ -186,7 +187,7 @@ class TransportTests(SimpleTestCase):
     ) -> ProviderCallError:
         """Assert the classification of a failed call and that the key stays secret."""
         with self.assertRaises(ProviderCallError) as raised:
-            make_client(handler).get(ProviderRequest.profile("x"))
+            make_client(handler).get(ProviderRequest.profile("x"), KEY)
         error = raised.exception
         self.assertEqual(
             (error.code, error.outcome, error.credits_charged), (code, outcome, charged)
@@ -197,7 +198,7 @@ class TransportTests(SimpleTestCase):
     def test_success(self) -> None:
         """Send the key as a header and report credits and latency."""
         client = make_client(lambda request: reply(200, fixture("users_search")))
-        response = client.get(ProviderRequest.users_search("indie pop"))
+        response = client.get(ProviderRequest.users_search("indie pop"), KEY)
         request = client.opener.requests[0]
         self.assertEqual(request.get_header("X-api-key"), SECRET)
         self.assertEqual(
@@ -205,7 +206,7 @@ class TransportTests(SimpleTestCase):
             "https://api.scrapecreators.com/v1/tiktok/search/users?query=indie+pop",
         )
         self.assertEqual((response.credits_charged, response.credits_remaining), (1, 98))
-        self.assertEqual((response.latency_ms, response.key_id), (250, ApiKey(SECRET).key_id))
+        self.assertEqual((response.latency_ms, response.key_id), (250, KEY.key_id))
 
     def test_configuration(self) -> None:
         """Reject missing keys and invalid endpoints without network I/O."""
@@ -268,7 +269,7 @@ class TransportTests(SimpleTestCase):
         client = make_client(lambda request: reply(200, OK_BODY))
         client.MAX_RESPONSE_BYTES = 10
         with self.assertRaises(ProviderCallError) as raised:
-            client.get(ProviderRequest.profile("x"))
+            client.get(ProviderRequest.profile("x"), KEY)
         self.assertEqual(raised.exception.outcome, "UNKNOWN")
 
     def test_network_failures(self) -> None:
@@ -289,23 +290,11 @@ class TransportTests(SimpleTestCase):
         """Ignore credit fields that are not non-negative integers."""
         body = {"success": True, "credits_charged": "1", "credits_remaining": -5, "users": []}
         response = make_client(lambda request: reply(200, body)).get(
-            ProviderRequest.users_search("x")
+            ProviderRequest.users_search("x"), KEY
         )
         self.assertIsNone(response.credits_charged)
         self.assertIsNone(response.credits_remaining)
         self.assertIsNone(non_negative_int(True))
-
-
-def keyed(statuses: dict[str, tuple[int, JsonValue]], log: list[str]) -> Handler:
-    """Answer per API key: ``statuses[key] -> (status, body)``."""
-
-    def handler(request: Request) -> FakeResponse:
-        """Log the key used and answer with its configured response."""
-        key = str(request.get_header("X-api-key"))
-        log.append(key)
-        return reply(*statuses[key])
-
-    return handler
 
 
 class KeyPoolTests(SimpleTestCase):
@@ -322,103 +311,55 @@ class KeyPoolTests(SimpleTestCase):
         """Skip retired keys and report why the pool is empty."""
         pool = KeyPool([KEY_A, KEY_B])
         pool.retire(ID_A, "PROVIDER_NOT_CONFIGURED")
-        active = pool.active()
-        self.assertEqual(active.key_id if active else None, ID_B)
+        self.assertEqual([key.key_id for key in pool.active()], [ID_B])
         pool.retire(ID_B)
-        self.assertIsNone(pool.active())
+        self.assertEqual(pool.active(), ())
         self.assertEqual(pool.exhausted_code(), "QUOTA_EXCEEDED")
         rejected = KeyPool([KEY_A])
         rejected.retire(ID_A, "PROVIDER_NOT_CONFIGURED")
         self.assertEqual(rejected.exhausted_code(), "PROVIDER_NOT_CONFIGURED")
 
 
-class KeyRotationTests(SimpleTestCase):
-    def rotating_client(
-        self,
-        statuses: dict[str, tuple[int, JsonValue]],
-        log: list[str],
-        keys: tuple[str, ...] = (KEY_A, KEY_B, KEY_C),
-    ) -> ScrapeCreatorsClient:
-        """Build a client whose responses depend on the key used."""
-        return make_client(keyed(statuses, log), keys)
+class KeyRetirementTests(SimpleTestCase):
+    def send(self, status: int, body: JsonValue) -> tuple[ScrapeCreatorsClient, str | None]:
+        """Send once with key A of a two-key pool; return the client and any error code."""
+        client = make_client(lambda request: reply(status, body), (KEY_A, KEY_B))
+        try:
+            client.get(ProviderRequest.profile("x"), client.keys.key(ID_A))
+        except ProviderCallError as error:
+            self.assertEqual(error.key_id, ID_A)
+            return client, error.code
+        return client, None
 
-    def test_rotates_on_exhausted_key_and_stays_rotated(self) -> None:
-        """Move to the next key after 402 and keep using it."""
-        log: list[str] = []
-        statuses = {KEY_A: (402, {"message": "no credits"}), KEY_B: (200, OK_BODY)}
-        client = self.rotating_client(statuses, log, (KEY_A, KEY_B))
-        response = client.get(ProviderRequest.users_search("pop"))
-        self.assertEqual((response.key_id, response.skipped_keys), (ID_B, (ID_A,)))
-        self.assertEqual(client.get(ProviderRequest.users_search("rock")).skipped_keys, ())
-        self.assertEqual(log, [KEY_A, KEY_B, KEY_B])
+    def test_key_rejections_retire_the_key(self) -> None:
+        """Retire a key after 401, 402 or 403 with the mapped reason."""
+        for status, code in (
+            (401, "PROVIDER_NOT_CONFIGURED"),
+            (402, "QUOTA_EXCEEDED"),
+            (403, "PROVIDER_NOT_CONFIGURED"),
+        ):
+            with self.subTest(status=status):
+                client, raised = self.send(status, {})
+                self.assertEqual(raised, code)
+                self.assertEqual(client.keys.retired(), {ID_A: code})
+
+    def test_zero_remaining_retires_after_success(self) -> None:
+        """Keep the successful response and retire the key that reports zero credits."""
+        client, raised = self.send(200, {**OK_BODY, "credits_remaining": 0})
+        self.assertIsNone(raised)
         self.assertEqual(client.keys.retired(), {ID_A: "QUOTA_EXCEEDED"})
 
-    def test_rotates_on_rejected_keys(self) -> None:
-        """Move past keys rejected with 401 or 403."""
-        statuses: dict[str, tuple[int, JsonValue]] = {
-            KEY_A: (401, {}),
-            KEY_B: (403, {}),
-            KEY_C: (200, OK_BODY),
-        }
-        response = self.rotating_client(statuses, []).get(ProviderRequest.profile("x"))
-        self.assertEqual((response.key_id, response.skipped_keys), (ID_C, (ID_A, ID_B)))
-
-    def test_zero_remaining_retires_without_extra_call(self) -> None:
-        """Retire a key that reports zero credits left without probing it again."""
-        log: list[str] = []
-        spent = {**OK_BODY, "credits_remaining": 0}
-        client = self.rotating_client(
-            {KEY_A: (200, spent), KEY_B: (200, OK_BODY)}, log, (KEY_A, KEY_B)
-        )
-        self.assertEqual(client.get(ProviderRequest.profile("x")).key_id, ID_A)
-        self.assertEqual(client.get(ProviderRequest.profile("x")).key_id, ID_B)
-        self.assertEqual(log, [KEY_A, KEY_B])
-
-    def test_all_keys_exhausted(self) -> None:
-        """Raise the last key error as QUOTA_EXCEEDED and stop calling the vendor."""
-        log: list[str] = []
-        client = self.rotating_client({KEY_A: (402, {}), KEY_B: (402, {})}, log, (KEY_A, KEY_B))
-        with self.assertRaises(ProviderCallError) as raised:
-            client.get(ProviderRequest.profile("x"))
-        error = raised.exception
-        self.assertEqual(
-            (error.code, error.outcome, error.credits_charged), ("QUOTA_EXCEEDED", "ERROR", 0)
-        )
-        self.assertEqual(
-            (error.key_id, error.skipped_keys, error.http_status), (ID_B, (ID_A,), 402)
-        )
+    def test_other_failures_keep_the_key(self) -> None:
+        """Never retire after a rate limit, a server error or a possibly charged failure."""
+        for status in (429, 500):
+            with self.subTest(status=status):
+                client, raised = self.send(status, {})
+                self.assertIsNotNone(raised)
+                self.assertEqual(client.keys.retired(), {})
+        client = make_client(raising(TimeoutError()), (KEY_A,))
         with self.assertRaises(ProviderCallError):
-            client.get(ProviderRequest.profile("x"))
-        self.assertEqual(log, [KEY_A, KEY_B])
-
-    def test_all_keys_rejected(self) -> None:
-        """Report PROVIDER_NOT_CONFIGURED when no key ran out of credits."""
-        client = self.rotating_client({KEY_A: (401, {})}, [], (KEY_A,))
-        with self.assertRaises(ProviderCallError) as raised:
-            client.get(ProviderRequest.profile("x"))
-        self.assertEqual(raised.exception.code, "PROVIDER_NOT_CONFIGURED")
-
-    def test_ambiguous_and_other_failures_do_not_rotate(self) -> None:
-        """Never rotate after a possibly charged failure or a rate limit."""
-        client = make_client(raising(TimeoutError()), (KEY_A, KEY_B))
-        with self.assertRaises(ProviderCallError) as raised:
-            client.get(ProviderRequest.profile("x"))
-        self.assertEqual((raised.exception.outcome, raised.exception.key_id), ("UNKNOWN", ID_A))
-        log: list[str] = []
-        busy = self.rotating_client({KEY_A: (429, {}), KEY_B: (200, OK_BODY)}, log, (KEY_A, KEY_B))
-        with self.assertRaises(ProviderCallError) as raised:
-            busy.get(ProviderRequest.profile("x"))
-        self.assertEqual(raised.exception.code, "RATE_LIMITED")
-        self.assertEqual((log, busy.keys.retired()), ([KEY_A], {}))
-
-    def test_pinned_key(self) -> None:
-        """Use exactly the requested key."""
-        log: list[str] = []
-        client = self.rotating_client(
-            {KEY_A: (200, OK_BODY), KEY_B: (200, OK_BODY)}, log, (KEY_A, KEY_B)
-        )
-        response = client.get(ProviderRequest.credit_balance(), key_id=ID_B)
-        self.assertEqual((response.key_id, log), (ID_B, [KEY_B]))
+            client.get(ProviderRequest.profile("x"), client.keys.key(ID_A))
+        self.assertEqual(client.keys.retired(), {})
 
 
 class FieldParserTests(SimpleTestCase):

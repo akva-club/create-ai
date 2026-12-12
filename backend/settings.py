@@ -1,6 +1,7 @@
 """Local, PostgreSQL-only settings."""
 
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -76,3 +77,16 @@ MEDIA_ROOT = BASE_DIR / "data/uploads"
 DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
+
+SCRAPECREATORS_API_KEYS = tuple(
+    key for key in re.split(r"[\s,;]+", os.environ.get("SCRAPECREATORS_API_KEYS", "")) if key
+)
+try:
+    CREDIT_SPEND_LIMIT = int(os.environ.get("CREDIT_SPEND_LIMIT", "80"))
+    DEMO_CREDIT_RESERVE = int(os.environ.get("DEMO_CREDIT_RESERVE", "20"))
+    initial_credits = os.environ.get("PROVIDER_INITIAL_CREDITS", "").strip()
+    PROVIDER_INITIAL_CREDITS = int(initial_credits) if initial_credits else None
+except ValueError:
+    raise ImproperlyConfigured("Provider credit settings must be whole numbers.") from None
+if CREDIT_SPEND_LIMIT < 0 or DEMO_CREDIT_RESERVE < 0 or (PROVIDER_INITIAL_CREDITS or 0) < 0:
+    raise ImproperlyConfigured("Provider credit settings must not be negative.")

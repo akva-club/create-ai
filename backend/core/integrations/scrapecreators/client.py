@@ -68,10 +68,10 @@ class KeyPool:
                 return key
         raise ValueError(f"unknown provider key id {key_id!r}")
 
-    def active(self) -> ApiKey | None:
-        """Return the first key still in rotation, or None when every key is retired."""
+    def active(self) -> tuple[ApiKey, ...]:
+        """Return the keys still in rotation, in order."""
         with self._lock:
-            return next((k for k in self._keys if k.key_id not in self._retired), None)
+            return tuple(k for k in self._keys if k.key_id not in self._retired)
 
     def retire(self, key_id: str, code: str = QUOTA_EXCEEDED) -> None:
         """Take a key out of rotation, remembering the first reason."""
@@ -101,7 +101,6 @@ class ProviderResponse:
     credits_charged: int | None
     credits_remaining: int | None
     key_id: str = ""
-    skipped_keys: tuple[str, ...] = ()
 
 
 class ProviderCallError(DomainError):
@@ -118,7 +117,6 @@ class ProviderCallError(DomainError):
         credits_charged: int | None = None,
         credits_remaining: int | None = None,
         key_id: str | None = None,
-        skipped_keys: tuple[str, ...] = (),
     ) -> None:
         """Record the public error and the accounting facts of the failed call."""
         super().__init__(code, message)
@@ -128,7 +126,6 @@ class ProviderCallError(DomainError):
         self.credits_charged = credits_charged
         self.credits_remaining = credits_remaining
         self.key_id = key_id
-        self.skipped_keys = skipped_keys
 
 
 def non_negative_int(value: JsonValue) -> int | None:
@@ -147,10 +144,10 @@ class _RefuseRedirects(HTTPRedirectHandler):
 
 
 class ScrapeCreatorsClient:
-    """Thread-safe vendor client. No pagination and no retries except key rotation.
+    """Thread-safe vendor client: one GET per call, no pagination and no retries.
 
     A key that answers 401/402/403 (never charged) or reports zero credits left is
-    retired and the request moves to the next key. Ambiguous failures never rotate.
+    retired from its pool; choosing the next key belongs to the caller.
     """
 
     BASE_URL = "https://api.scrapecreators.com"
@@ -190,39 +187,8 @@ class ScrapeCreatorsClient:
         self.opener = build_opener(_RefuseRedirects)
         self._clock = clock
 
-    def get(self, request: ProviderRequest, *, key_id: str | None = None) -> ProviderResponse:
-        """Send with the first active key, rotating on key errors; ``key_id`` pins one key.
-
-        Raises ProviderCallError. When every key is retired the last key error is raised
-        with code QUOTA_EXCEEDED or PROVIDER_NOT_CONFIGURED.
-        """
-        if key_id is not None:
-            return self._attempt(request, self.keys.key(key_id))
-        skipped: list[str] = []
-        last_error: ProviderCallError | None = None
-        while key := self.keys.active():
-            try:
-                response = self._attempt(request, key)
-            except ProviderCallError as error:
-                error.skipped_keys = tuple(skipped)
-                if error.http_status not in self.ROTATE_STATUSES:
-                    raise
-                skipped.append(key.key_id)
-                last_error = error
-                continue
-            return replace(response, skipped_keys=tuple(skipped))
-        if last_error is not None:
-            last_error.code = self.keys.exhausted_code()
-            raise last_error
-        raise ProviderCallError(
-            self.keys.exhausted_code(),
-            "All provider keys are exhausted or rejected.",
-            outcome="ERROR",
-            credits_charged=0,
-        )
-
-    def _attempt(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:
-        """Send once with one key and update its rotation state."""
+    def get(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:
+        """Send once with ``key`` and update its rotation state; raise ProviderCallError."""
         try:
             response = self._send(request, key)
         except ProviderCallError as error:
