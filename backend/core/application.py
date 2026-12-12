@@ -12,6 +12,7 @@ from backend.core.creators.discovery import MAX_CANDIDATES, CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import ContentScorer
+from backend.core.intake.conversations import ConversationService
 from backend.core.intake.services import IntakeService
 from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.ollama import OllamaClient
@@ -44,9 +45,21 @@ def source_parser() -> ResponseParser:
 
 
 @lru_cache(maxsize=1)
+def source_reader() -> PublicSourceReader:
+    """Read explicit sources without requiring unused TikTok credentials."""
+    return PublicSourceReader(provider_caller, source_parser())
+
+
+@lru_cache(maxsize=1)
 def intake_service() -> IntakeService:
-    """Compose public task analysis without requiring unused TikTok credentials."""
-    return IntakeService(copy_generator(), PublicSourceReader(provider_caller, source_parser()))
+    """Compose public task analysis."""
+    return IntakeService(copy_generator(), source_reader())
+
+
+@lru_cache(maxsize=1)
+def conversation_service() -> ConversationService:
+    """Compose account conversations over the shared intake turn."""
+    return ConversationService(intake_service(), source_reader())
 
 
 @lru_cache(maxsize=1)

@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
-import { getApiClient } from '../api/client'
-import type { IntakeMessage } from '../api/types'
+import { DomainError, getApiClient } from '../api/client'
+import type { Conversation, ConversationFact, IntakeMessage, IntakeResponse } from '../api/types'
 import { IntakeAnalysis } from '../intake/IntakeAnalysis'
+import { ConversationFacts } from '../intake/ConversationFacts'
+import { conversationSession, importable } from '../intake/conversations'
+import { conversationResult } from '../intake/intake'
 import Brief from '../briefs/Brief'
-import { load, save, type Msg } from '../sessions/persist'
+import { load, save, signedIn, type Msg } from '../sessions/persist'
 import { EASE_UI, ease3, finished } from './engine'
 
 export interface Release {
@@ -41,6 +44,8 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
   const [api] = useState(getApiClient)
   const [text, setText] = useState(() => load().text)
   const [conversation, setConversation] = useState(() => load().intake ?? null)
+  // The account conversation storing these turns; guests have none.
+  const [memory, setMemory] = useState(() => load().conversation ?? null)
   const [pending, setPending] = useState(false)
   const [asked, setAsked] = useState('')
   const launch = useRef<DOMRect | null>(null)
@@ -70,8 +75,16 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
 
   const [reattached, setReattached] = useState<string | null>(null)
   const [reattachedFile, setReattachedFile] = useState<File | null>(null)
-  useEffect(() => save({ text, intake: conversation ?? undefined }), [text, conversation])
+  useEffect(() => save({ text, intake: conversation ?? undefined, conversation: memory ?? undefined }), [text, conversation, memory])
   useEffect(() => () => { request.current?.abort(); request.current = null }, [])
+  // A stored conversation may have new turns from another device: show the account's copy.
+  useEffect(() => {
+    const id = load().conversation?.id
+    if (!signedIn() || !id) return
+    let active = true
+    api.conversation(id).then((stored) => active && show(stored), (failure: unknown) => active && setError(errorMessage(failure)))
+    return () => { active = false }
+  }, [api])
   const [badCover, setBadCover] = useState<string | null>(null)
   const intake = useRef<HTMLFormElement>(null)
   const box = useRef<HTMLElement>(null)
@@ -192,6 +205,31 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     }
   }, [release])
 
+  /** Show a stored conversation; turns it holds but has not answered here keep the browser's answer. */
+  function show(stored: Conversation): void {
+    const next = conversationSession(stored)
+    setConversation((local) => next.intake ? {
+      ...next.intake,
+      result: next.intake.result ?? (local?.messages.length === next.intake.messages.length ? local.result : null),
+    } : null)
+    setMemory(next.conversation ?? null)
+  }
+
+  /** Explain a failed request; a conversation deleted elsewhere is unlinked so the next message stores it again. */
+  function errorMessage(failure: unknown): string {
+    if (failure instanceof DomainError && failure.code === 'NOT_FOUND') {
+      setMemory(null)
+      return 'This conversation is no longer in your account. Send a message to save it again.'
+    }
+    return failure instanceof Error ? failure.message : 'Task analysis failed.'
+  }
+
+  /** Store the facts the user keeps for this conversation. */
+  async function saveFacts(facts: Pick<ConversationFact, 'key' | 'value'>[]): Promise<void> {
+    if (!memory) return
+    show(await api.updateConversationFacts(memory.id, facts))
+  }
+
   /** Analyze one task through the backend and commit only a completed model response. */
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -206,20 +244,43 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     setText('')
     setPending(true)
     setError('')
+    let id = memory?.id
     try {
-      const result = await api.analyzeIntake(messages, controller.signal)
-      if (controller.signal.aborted) return
-      const history: IntakeMessage[] = [...messages, { role: 'assistant', content: result.reply }]
-      setConversation({ messages: history, result })
+      let history: IntakeMessage[]
+      let result: IntakeResponse | null
+      if (signedIn()) {
+        // Accounts store each turn; the server reads recent turns and the facts it keeps.
+        if (!id) {
+          const started = await api.startConversation(importable(conversation?.messages ?? []))
+          id = started.id
+          setMemory({ id, facts: started.facts })
+        }
+        const stored = await api.sendConversationMessage(id, message, controller.signal)
+        if (controller.signal.aborted) return
+        show(stored)
+        // Saved now, not by the effect: a track opens the brief in this render, and it continues this conversation.
+        save({ conversation: { id: stored.id, facts: stored.facts } })
+        history = conversationSession(stored).intake?.messages ?? []
+        result = conversationResult(stored)
+      } else {
+        result = await api.analyzeIntake(messages, controller.signal)
+        if (controller.signal.aborted) return
+        history = [...messages, { role: 'assistant', content: result.reply }]
+        setConversation({ messages: history, result })
+      }
       // A recognized track continues straight into the brief, carrying this conversation along.
-      const source = result.source
+      const source = result?.source
       if (source?.kind === 'track' && source.title)
         take({ title: source.title, url: source.url, file: null, audioUrl: null,
           cover: source.coverUrl, source: source.provider, artistHint: source.artist }, history)
     } catch (failure: unknown) {
       if (controller.signal.aborted) return
       setText(message)
-      setError(failure instanceof Error ? failure.message : 'Task analysis failed.')
+      setError(errorMessage(failure))
+      // Another tab stored a turn first: show it, so a retry continues from there.
+      if (id && failure instanceof DomainError && failure.code === 'CONVERSATION_CHANGED') {
+        api.conversation(id).then(show, (reload: unknown) => setError(errorMessage(reload)))
+      }
     } finally {
       if (request.current === controller) {
         request.current = null
@@ -281,6 +342,7 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
       {!talking && <h1 className="greet">Hi! What are we releasing?</h1>}
 
       {talking && <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? asked : null} launch={launch} />}
+      {talking && memory && <ConversationFacts facts={memory.facts} disabled={pending} onSave={saveFacts} />}
       {/* Only file drags are intercepted: dropping text into the input keeps the native behavior. */}
       <div
         className={`ask-row${dragging ? ' dragging' : ''}`}

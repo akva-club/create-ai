@@ -13,10 +13,12 @@ import {
   renameSection,
   sections,
   setArchived,
+  started,
   subscribe,
   type ChatItem,
   type Section,
 } from '../sessions/persist'
+import { DomainError, getApiClient } from '../api/client'
 
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
@@ -115,7 +117,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
             <PanelLeftClose size={18} />
           </button>
         </div>
-        <button type="button" className="side-item side-new" aria-current={!load().release || undefined} onClick={() => go(newChat)}>
+        <button type="button" className="side-item side-new" aria-current={!started(load()) || undefined} onClick={() => go(newChat)}>
           <SquarePen size={16} /> New release
         </button>
         <div className="side-scroll">
@@ -180,8 +182,19 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
               </Item>
               <Item
                 danger
-                onClick={() => {
+                onClick={async () => {
                   if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return
+                  if (c.conversationId) {
+                    try {
+                      await getApiClient().deleteConversation(c.conversationId)
+                    } catch (failure: unknown) {
+                      // A conversation already deleted elsewhere is gone either way.
+                      if (!(failure instanceof DomainError && failure.code === 'NOT_FOUND')) {
+                        alert(failure instanceof Error ? failure.message : 'The conversation could not be deleted.')
+                        return
+                      }
+                    }
+                  }
                   // Deleting the open release remounts the board on another one.
                   if (c.active) go(() => deleteChat(c.id))
                   else deleteChat(c.id)

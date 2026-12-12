@@ -1,8 +1,8 @@
 
 
 import { EMPTY_BRIEF, type BriefForm } from '../briefs/briefForm.ts'
-import type { IntakeMessage, IntakeResponse } from '../api/types'
-import { isIntakeResponse } from '../intake/intake.ts'
+import type { ConversationFact, IntakeMessage, IntakeResponse } from '../api/types'
+import { isFact, isIntakeResponse } from '../intake/intake.ts'
 
 
 export interface SavedRelease {
@@ -39,8 +39,14 @@ export interface Session {
   text: string
   release: SavedRelease | null
   brief: SavedBrief | null
-  intake?: { messages: IntakeMessage[]; result: IntakeResponse }
+  /** Confirmed turns; result is null when the server holds turns it has not answered here. */
+  intake?: { messages: IntakeMessage[]; result: IntakeResponse | null }
+  /** The account conversation that stores these turns, with the facts it keeps. */
+  conversation?: { id: string; facts: ConversationFact[] }
 }
+
+/** Longest conversation kept in the browser; matches the server limit. */
+const MAX_MESSAGES = 200
 
 let account: string | null = null
 export const EMPTY: Session = { text: '', release: null, brief: null }
@@ -53,9 +59,12 @@ function valid(d: unknown): d is Session {
   if (!obj(d) || !str(d.text)) return false
   if (d.intake !== undefined && (
     !obj(d.intake) || !Array.isArray(d.intake.messages) ||
-    d.intake.messages.length < 2 || d.intake.messages.length > 16 || d.intake.messages.length % 2 !== 0 ||
+    d.intake.messages.length < 2 || d.intake.messages.length > MAX_MESSAGES || d.intake.messages.length % 2 !== 0 ||
     !d.intake.messages.every((m, index) => obj(m) && m.role === (index % 2 === 0 ? 'user' : 'assistant') && str(m.content) && m.content.length > 0 && m.content.length <= 2000) ||
-    !isIntakeResponse(d.intake.result)
+    (d.intake.result !== null && !isIntakeResponse(d.intake.result))
+  )) return false
+  if (d.conversation !== undefined && (
+    !obj(d.conversation) || !str(d.conversation.id) || !Array.isArray(d.conversation.facts) || !d.conversation.facts.every(isFact)
   )) return false
   const r = d.release
   const b = d.brief
@@ -179,9 +188,12 @@ export function save(patch: Partial<Session>) {
 
 
 
-/** New release; the current one stays in history. A draft without a release is not listed, so it is cleared into the new release. */
+/** Whether a chat is kept in history: it has a release or a conversation stored in the account. */
+export const started = (s: Session): boolean => !!s.release || !!s.conversation
+
+/** New release; the current one stays in history. A draft that is not kept is cleared into the new release. */
 export function newChat() {
-  if (!load().release) return save({ ...EMPTY, intake: undefined })
+  if (!started(load())) return save({ ...EMPTY, intake: undefined, conversation: undefined })
   const c = fresh()
   db().chats.push(c)
   db().cur = c.id
@@ -251,14 +263,53 @@ export const sections = () => db().sections
 export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
 export const getVersion = () => version
 
-/** Releases for the list: newest first, only those with a track already added. */
+/** The signed-in account's chats. */
+export const accountChats = (): readonly Chat[] => db().chats
+
+/** Change one chat of the signed-in account. */
+export function updateChat(id: string, patch: Partial<Session>): void {
+  const c = chat(id)
+  if (c) c.session = { ...c.session, ...patch }
+  write()
+}
+
+/** Add a chat to the signed-in account's history without opening it. */
+export function addChat(session: Session, at: number): void {
+  db().chats.push({ ...fresh(session), at })
+  write()
+}
+
+/** Guest chats with a conversation, which move to an account after sign-in. */
+export function guestConversations(): Chat[] {
+  return parseStore(localStorage.getItem(HKEY), null).chats.filter((c) => c.session.intake)
+}
+
+/** Move a guest chat into the signed-in account's history. */
+export function adoptGuestChat(guest: Chat, session: Session): void {
+  const rest = parseStore(localStorage.getItem(HKEY), null)
+  rest.chats = rest.chats.filter((c) => c.id !== guest.id)
+  if (!rest.chats.some((c) => c.id === rest.cur)) {
+    const c = fresh()
+    rest.chats.push(c)
+    rest.cur = c.id
+  }
+  localStorage.setItem(HKEY, JSON.stringify(rest))
+  db().chats.push({ ...guest, session })
+  write()
+}
+
+/** Chat title: the release, otherwise the first message of the conversation. */
+const title = (s: Session): string => s.release?.title ?? s.intake?.messages[0].content.slice(0, 80) ?? 'New conversation'
+
+/** Chats for the list: newest first, only those with a release or a stored conversation. */
 export const chats = () =>
   db()
-    .chats.filter((c) => c.session.release)
+    .chats.filter((c) => started(c.session))
     .sort((a, b) => b.at - a.at)
     .map((c) => ({
       id: c.id,
-      title: c.session.release!.title,
+      title: title(c.session),
+      conversationId: c.session.conversation?.id ?? null,
       active: c.id === db().cur,
       archived: !!c.archived,
       section: db().sections.some((x) => x.id === c.section) ? c.section! : null,

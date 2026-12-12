@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode }
 import { getApiClient } from '../api/client'
 import type { SessionState } from '../api/types'
 import { scopeToUser } from './persist'
+import { syncConversations } from '../intake/conversations'
 import { callbackMessage, SESSION_EXPIRED_EVENT } from './contracts'
 
 /** Remove account-specific board state when the authoritative server session changes. */
@@ -27,9 +28,18 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   useEffect(() => {
     let active = true
     if (location.pathname === '/auth/callback') history.replaceState(null, '', '/')
-    api.session().then((state) => {
+    api.session().then(async (state) => {
       if (!active) return
       changeAccount(state.user?.id ?? null)
+      // The board opens after the sync, so it shows the account's stored conversations.
+      if (state.user) {
+        try {
+          await syncConversations(api)
+        } catch (failure: unknown) {
+          if (active) setError(`Conversations were not synced with your account. ${failure instanceof Error ? failure.message : 'The request failed.'}`)
+        }
+      }
+      if (!active) return
       setSession(state)
       setConnectionError('')
     }).catch((failure: unknown) => {
