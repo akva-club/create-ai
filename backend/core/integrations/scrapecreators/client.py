@@ -1,14 +1,11 @@
-"""Bounded ScrapeCreators HTTP transport with API key rotation and charge-aware errors."""
+"""Bounded ScrapeCreators HTTP transport with charge-aware errors."""
 
-import hashlib
 import json
 import math
-import threading
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable
+from dataclasses import dataclass
 from http.client import HTTPException
 from time import monotonic
-from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -17,77 +14,17 @@ from pydantic import JsonValue
 
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
+from backend.core.integrations.scrapecreators.errors import (
+    PROVIDER_NOT_CONFIGURED,
+    QUOTA_EXCEEDED,
+    RATE_LIMITED,
+    SCHEMA_CHANGED,
+    UPSTREAM_TIMEOUT,
+    UPSTREAM_UNAVAILABLE,
+    ProviderCallError,
+)
+from backend.core.integrations.scrapecreators.keys import ApiKey
 from backend.core.integrations.scrapecreators.requests import ProviderRequest
-
-PROVIDER_NOT_CONFIGURED = "PROVIDER_NOT_CONFIGURED"
-QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
-RATE_LIMITED = "RATE_LIMITED"
-UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"
-UPSTREAM_UNAVAILABLE = "UPSTREAM_UNAVAILABLE"
-SCHEMA_CHANGED = "SCHEMA_CHANGED"
-
-type CallOutcome = Literal["ERROR", "UNKNOWN"]
-
-
-@dataclass(frozen=True)
-class ApiKey:
-    """Provider key. Only ``key_id`` (a fingerprint) may be stored or logged."""
-
-    secret: str = field(repr=False)
-
-    @property
-    def key_id(self) -> str:
-        """Return a stable 12-character fingerprint of the key."""
-        return hashlib.sha256(self.secret.encode()).hexdigest()[:12]
-
-
-class KeyPool:
-    """Ordered provider keys; a key leaves rotation once it is out of credits or rejected."""
-
-    def __init__(self, secrets: Iterable[str]) -> None:
-        """Keep unique non-blank keys in order; raise PROVIDER_NOT_CONFIGURED when none remain."""
-        keys: dict[str, ApiKey] = {}
-        for secret in secrets:
-            if secret.strip():
-                keys.setdefault(secret.strip(), ApiKey(secret.strip()))
-        if not keys:
-            raise DomainError(PROVIDER_NOT_CONFIGURED, "No ScrapeCreators API key is configured.")
-        self._keys = tuple(keys.values())
-        self._retired: dict[str, str] = {}
-        self._lock = threading.Lock()
-
-    @property
-    def key_ids(self) -> tuple[str, ...]:
-        """Return the fingerprints of all keys in rotation order."""
-        return tuple(key.key_id for key in self._keys)
-
-    def key(self, key_id: str) -> ApiKey:
-        """Return the key with this fingerprint; raise ValueError when it is unknown."""
-        for key in self._keys:
-            if key.key_id == key_id:
-                return key
-        raise ValueError(f"unknown provider key id {key_id!r}")
-
-    def active(self) -> tuple[ApiKey, ...]:
-        """Return the keys still in rotation, in order."""
-        with self._lock:
-            return tuple(k for k in self._keys if k.key_id not in self._retired)
-
-    def retire(self, key_id: str, code: str = QUOTA_EXCEEDED) -> None:
-        """Take a key out of rotation, remembering the first reason."""
-        with self._lock:
-            self._retired.setdefault(key_id, code)
-
-    def retired(self) -> dict[str, str]:
-        """Return retired key fingerprints mapped to the reason code."""
-        with self._lock:
-            return dict(self._retired)
-
-    def exhausted_code(self) -> str:
-        """Return QUOTA_EXCEEDED if any key ran out of credits, else PROVIDER_NOT_CONFIGURED."""
-        return (
-            QUOTA_EXCEEDED if QUOTA_EXCEEDED in self.retired().values() else PROVIDER_NOT_CONFIGURED
-        )
 
 
 @dataclass(frozen=True)
@@ -95,37 +32,24 @@ class ProviderResponse:
     """Successful vendor response with its accounting metadata."""
 
     request: ProviderRequest
+    key_id: str
     payload: JsonObject
     http_status: int
     latency_ms: int
     credits_charged: int | None
     credits_remaining: int | None
-    key_id: str = ""
 
+    @property
+    def exhausts_key(self) -> bool:
+        """Return True when the key reported no credits left after this call."""
+        return self.credits_remaining == 0
 
-class ProviderCallError(DomainError):
-    """Failed call. ERROR: charge known or request never sent. UNKNOWN: may be charged."""
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        *,
-        outcome: CallOutcome,
-        http_status: int | None = None,
-        latency_ms: int | None = None,
-        credits_charged: int | None = None,
-        credits_remaining: int | None = None,
-        key_id: str | None = None,
-    ) -> None:
-        """Record the public error and the accounting facts of the failed call."""
-        super().__init__(code, message)
-        self.outcome = outcome
-        self.http_status = http_status
-        self.latency_ms = latency_ms
-        self.credits_charged = credits_charged
-        self.credits_remaining = credits_remaining
-        self.key_id = key_id
+    @property
+    def credits_spent(self) -> int:
+        """Return the reported charge, else the endpoint's estimate."""
+        if self.credits_charged is None:
+            return self.request.endpoint.estimated_credits
+        return self.credits_charged
 
 
 def non_negative_int(value: JsonValue) -> int | None:
@@ -144,16 +68,11 @@ class _RefuseRedirects(HTTPRedirectHandler):
 
 
 class ScrapeCreatorsClient:
-    """Thread-safe vendor client: one GET per call, no pagination and no retries.
-
-    A key that answers 401/402/403 (never charged) or reports zero credits left is
-    retired from its pool; choosing the next key belongs to the caller.
-    """
+    """Thread-safe vendor transport: one GET with the given key, no retries, no key state."""
 
     BASE_URL = "https://api.scrapecreators.com"
     TIMEOUT_SECONDS = 18.0
     MAX_RESPONSE_BYTES = 4 * 1024 * 1024
-    ROTATE_STATUSES = frozenset({401, 402, 403})
     STATUS_ERRORS = {
         400: (SCHEMA_CHANGED, "Provider rejected the request parameters."),
         401: (PROVIDER_NOT_CONFIGURED, "Provider rejected the API key."),
@@ -165,7 +84,6 @@ class ScrapeCreatorsClient:
 
     def __init__(
         self,
-        keys: KeyPool,
         *,
         base_url: str = BASE_URL,
         timeout_seconds: float = TIMEOUT_SECONDS,
@@ -181,27 +99,13 @@ class ScrapeCreatorsClient:
             or not math.isfinite(timeout_seconds)
         ):
             raise DomainError("CONFIGURATION_ERROR", "Invalid ScrapeCreators configuration.")
-        self.keys = keys
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.opener = build_opener(_RefuseRedirects)
         self._clock = clock
 
-    def get(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:
-        """Send once with ``key`` and update its rotation state; raise ProviderCallError."""
-        try:
-            response = self._send(request, key)
-        except ProviderCallError as error:
-            error.key_id = key.key_id
-            if error.http_status in self.ROTATE_STATUSES:
-                self.keys.retire(key.key_id, error.code)
-            raise
-        if response.credits_remaining == 0:
-            self.keys.retire(key.key_id)
-        return replace(response, key_id=key.key_id)
-
-    def _send(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:
-        """Perform one GET and classify transport failures by whether a charge is possible."""
+    def send(self, request: ProviderRequest, key: ApiKey) -> ProviderResponse:
+        """Perform one GET; raise ProviderCallError classified by whether a charge is possible."""
         query = f"?{urlencode(request.params)}" if request.params else ""
         http_request = Request(
             self.base_url + request.endpoint.path + query,
@@ -216,13 +120,14 @@ class ScrapeCreatorsClient:
         except HTTPError as error:
             with error:
                 body = error.read(self.MAX_RESPONSE_BYTES + 1)
-            return self._interpret(request, error.code, body, self._elapsed(started))
+            return self._interpret(request, key, error.code, body, self._elapsed(started))
         except URLError as error:
             timed_out = isinstance(error.reason, TimeoutError)
             raise ProviderCallError(
                 UPSTREAM_TIMEOUT if timed_out else UPSTREAM_UNAVAILABLE,
                 "Provider connection failed before the request was sent.",
                 outcome="ERROR",
+                key_id=key.key_id,
                 latency_ms=self._elapsed(started),
                 credits_charged=0,
             ) from error
@@ -231,22 +136,23 @@ class ScrapeCreatorsClient:
                 UPSTREAM_TIMEOUT if isinstance(error, TimeoutError) else UPSTREAM_UNAVAILABLE,
                 "Provider call failed; the charge is unknown.",
                 outcome="UNKNOWN",
+                key_id=key.key_id,
                 latency_ms=self._elapsed(started),
             ) from error
-        return self._interpret(request, status, body, self._elapsed(started))
+        return self._interpret(request, key, status, body, self._elapsed(started))
 
     def _elapsed(self, started: float) -> int:
         """Return whole milliseconds since ``started``."""
         return max(0, round((self._clock() - started) * 1000))
 
     def _interpret(
-        self, request: ProviderRequest, status: int, raw: bytes, latency_ms: int
+        self, request: ProviderRequest, key: ApiKey, status: int, raw: bytes, latency_ms: int
     ) -> ProviderResponse:
         """Map status and envelope to a response or a ProviderCallError."""
         body = self._json_object(raw)
         fields: JsonObject = body or {}
         charged = non_negative_int(fields.get("credits_charged"))
-        remaining = non_negative_int(fields.get("credits_remaining"))
+        remaining = non_negative_int(fields.get(request.endpoint.remaining_field))
         if status >= 400:
             code, message = self.STATUS_ERRORS.get(
                 status, (UPSTREAM_UNAVAILABLE, "Provider returned an error.")
@@ -255,6 +161,7 @@ class ScrapeCreatorsClient:
                 code,
                 message,
                 outcome="ERROR",
+                key_id=key.key_id,
                 http_status=status,
                 latency_ms=latency_ms,
                 credits_charged=0 if charged is None else charged,
@@ -265,6 +172,7 @@ class ScrapeCreatorsClient:
             raise ProviderCallError(
                 *failure,
                 outcome="UNKNOWN" if charged is None else "ERROR",
+                key_id=key.key_id,
                 http_status=status,
                 latency_ms=latency_ms,
                 credits_charged=charged,
@@ -272,6 +180,7 @@ class ScrapeCreatorsClient:
             )
         return ProviderResponse(
             request=request,
+            key_id=key.key_id,
             payload=fields,
             http_status=status,
             latency_ms=latency_ms,

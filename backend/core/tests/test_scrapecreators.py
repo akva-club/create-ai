@@ -1,4 +1,4 @@
-"""ScrapeCreators requests, transport, key rotation, parsing, provenance and quota."""
+"""ScrapeCreators requests, transport, keys, parsing, provenance and quota."""
 
 import io
 import json
@@ -16,12 +16,12 @@ from pydantic import JsonValue
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.client import (
-    ApiKey,
-    KeyPool,
-    ProviderCallError,
+    ProviderResponse,
     ScrapeCreatorsClient,
     non_negative_int,
 )
+from backend.core.integrations.scrapecreators.errors import ProviderCallError
+from backend.core.integrations.scrapecreators.keys import ApiKey, KeyPool
 from backend.core.integrations.scrapecreators.parsing import FieldParser, ResponseParser
 from backend.core.integrations.scrapecreators.provenance import Provenance
 from backend.core.integrations.scrapecreators.quota import (
@@ -104,9 +104,9 @@ class StubOpener:
         return self.handler(request)
 
 
-def make_client(handler: Handler, keys: tuple[str, ...] = (SECRET,)) -> ScrapeCreatorsClient:
+def make_client(handler: Handler) -> ScrapeCreatorsClient:
     """Build a client whose HTTP opener is replaced by ``handler``."""
-    client = ScrapeCreatorsClient(KeyPool(keys), clock=FakeClock())
+    client = ScrapeCreatorsClient(clock=FakeClock())
     client.opener = StubOpener(handler)
     return client
 
@@ -187,7 +187,7 @@ class TransportTests(SimpleTestCase):
     ) -> ProviderCallError:
         """Assert the classification of a failed call and that the key stays secret."""
         with self.assertRaises(ProviderCallError) as raised:
-            make_client(handler).get(ProviderRequest.profile("x"), KEY)
+            make_client(handler).send(ProviderRequest.profile("x"), KEY)
         error = raised.exception
         self.assertEqual(
             (error.code, error.outcome, error.credits_charged), (code, outcome, charged)
@@ -198,7 +198,7 @@ class TransportTests(SimpleTestCase):
     def test_success(self) -> None:
         """Send the key as a header and report credits and latency."""
         client = make_client(lambda request: reply(200, fixture("users_search")))
-        response = client.get(ProviderRequest.users_search("indie pop"), KEY)
+        response = client.send(ProviderRequest.users_search("indie pop"), KEY)
         request = client.opener.requests[0]
         self.assertEqual(request.get_header("X-api-key"), SECRET)
         self.assertEqual(
@@ -215,7 +215,7 @@ class TransportTests(SimpleTestCase):
         self.assertEqual(raised.exception.code, "PROVIDER_NOT_CONFIGURED")
         for base_url in ("ftp://api.test", "https://", "https://api.test/?x=1"):
             with self.assertRaises(DomainError) as raised:
-                ScrapeCreatorsClient(KeyPool([SECRET]), base_url=base_url)
+                ScrapeCreatorsClient(base_url=base_url)
             self.assertEqual(raised.exception.code, "CONFIGURATION_ERROR")
 
     def test_http_status_mapping(self) -> None:
@@ -269,7 +269,7 @@ class TransportTests(SimpleTestCase):
         client = make_client(lambda request: reply(200, OK_BODY))
         client.MAX_RESPONSE_BYTES = 10
         with self.assertRaises(ProviderCallError) as raised:
-            client.get(ProviderRequest.profile("x"), KEY)
+            client.send(ProviderRequest.profile("x"), KEY)
         self.assertEqual(raised.exception.outcome, "UNKNOWN")
 
     def test_network_failures(self) -> None:
@@ -289,7 +289,7 @@ class TransportTests(SimpleTestCase):
     def test_invalid_credit_fields(self) -> None:
         """Ignore credit fields that are not non-negative integers."""
         body = {"success": True, "credits_charged": "1", "credits_remaining": -5, "users": []}
-        response = make_client(lambda request: reply(200, body)).get(
+        response = make_client(lambda request: reply(200, body)).send(
             ProviderRequest.users_search("x"), KEY
         )
         self.assertIsNone(response.credits_charged)
@@ -320,46 +320,44 @@ class KeyPoolTests(SimpleTestCase):
         self.assertEqual(rejected.exhausted_code(), "PROVIDER_NOT_CONFIGURED")
 
 
-class KeyRetirementTests(SimpleTestCase):
-    def send(self, status: int, body: JsonValue) -> tuple[ScrapeCreatorsClient, str | None]:
-        """Send once with key A of a two-key pool; return the client and any error code."""
-        client = make_client(lambda request: reply(status, body), (KEY_A, KEY_B))
-        try:
-            client.get(ProviderRequest.profile("x"), client.keys.key(ID_A))
-        except ProviderCallError as error:
-            self.assertEqual(error.key_id, ID_A)
-            return client, error.code
-        return client, None
+class KeyStateTests(SimpleTestCase):
+    def failure(self, handler: Handler) -> ProviderCallError:
+        """Return the error of one failed call with key A."""
+        with self.assertRaises(ProviderCallError) as raised:
+            make_client(handler).send(ProviderRequest.profile("x"), ApiKey(KEY_A))
+        self.assertEqual(raised.exception.key_id, ID_A)
+        return raised.exception
 
-    def test_key_rejections_retire_the_key(self) -> None:
-        """Retire a key after 401, 402 or 403 with the mapped reason."""
-        for status, code in (
-            (401, "PROVIDER_NOT_CONFIGURED"),
-            (402, "QUOTA_EXCEEDED"),
-            (403, "PROVIDER_NOT_CONFIGURED"),
-        ):
+    def test_only_key_refusals_reject_the_key(self) -> None:
+        """401, 402 and 403 reject the key; rate limits, outages and timeouts do not."""
+        for status in (401, 402, 403):
             with self.subTest(status=status):
-                client, raised = self.send(status, {})
-                self.assertEqual(raised, code)
-                self.assertEqual(client.keys.retired(), {ID_A: code})
-
-    def test_zero_remaining_retires_after_success(self) -> None:
-        """Keep the successful response and retire the key that reports zero credits."""
-        client, raised = self.send(200, {**OK_BODY, "credits_remaining": 0})
-        self.assertIsNone(raised)
-        self.assertEqual(client.keys.retired(), {ID_A: "QUOTA_EXCEEDED"})
-
-    def test_other_failures_keep_the_key(self) -> None:
-        """Never retire after a rate limit, a server error or a possibly charged failure."""
+                self.assertTrue(self.failure(lambda request, s=status: reply(s, {})).rejects_key)
         for status in (429, 500):
             with self.subTest(status=status):
-                client, raised = self.send(status, {})
-                self.assertIsNotNone(raised)
-                self.assertEqual(client.keys.retired(), {})
-        client = make_client(raising(TimeoutError()), (KEY_A,))
-        with self.assertRaises(ProviderCallError):
-            client.get(ProviderRequest.profile("x"), client.keys.key(ID_A))
-        self.assertEqual(client.keys.retired(), {})
+                self.assertFalse(self.failure(lambda request, s=status: reply(s, {})).rejects_key)
+        self.assertFalse(self.failure(raising(TimeoutError())).rejects_key)
+
+    def test_zero_remaining_exhausts_the_key(self) -> None:
+        """Report key exhaustion only when the vendor says zero credits remain."""
+        spent = {**OK_BODY, "credits_remaining": 0}
+        client = make_client(lambda request: reply(200, spent))
+        self.assertTrue(client.send(ProviderRequest.profile("x"), KEY).exhausts_key)
+        unknown = make_client(lambda request: reply(200, {"success": True, "user": {}}))
+        self.assertFalse(unknown.send(ProviderRequest.profile("x"), KEY).exhausts_key)
+
+    def test_balance_reports_credit_count_as_remaining(self) -> None:
+        """Read the balance endpoint's creditCount as remaining credits; it charges nothing."""
+        client = make_client(lambda request: reply(200, fixture("credit_balance")))
+        response = client.send(ProviderRequest.credit_balance(), KEY)
+        self.assertEqual((response.credits_remaining, response.credits_charged), (333, None))
+        self.assertEqual(response.credits_spent, 0)
+
+    def test_credits_spent_falls_back_to_the_estimate(self) -> None:
+        """Use the endpoint estimate when the vendor reports no charge."""
+        request = ProviderRequest.audience("x")
+        response = ProviderResponse(request, ID_A, {}, 200, 1, None, None)
+        self.assertEqual(response.credits_spent, 26)
 
 
 class FieldParserTests(SimpleTestCase):
@@ -516,12 +514,6 @@ class ResponseParserTests(SimpleTestCase):
         self.assert_schema_changed(self.parser.audience, {"audience": []})
         self.assertEqual(self.parser.audience({"audienceLocations": []})["countries"], [])
 
-    def test_credit_balance(self) -> None:
-        """Read creditCount strictly."""
-        self.assertEqual(self.parser.credit_balance(fixture("credit_balance")), 333)
-        for payload in [{"creditCount": -1}, {"creditCount": "333"}, {"credits_remaining": 3}]:
-            self.assert_schema_changed(self.parser.credit_balance, payload)
-
 
 class ProvenanceTests(SimpleTestCase):
     def test_stored_and_presented(self) -> None:
@@ -562,7 +554,7 @@ def row(
     charged: int | None,
     remaining: int | None,
     status: LedgerStatus,
-    key_id: str = "",
+    key_id: str = "a",
 ) -> LedgerRow:
     """Build a ledger row."""
     return LedgerRow(endpoint, estimated, charged, remaining, status, key_id)
@@ -574,7 +566,7 @@ class QuotaCalculatorTests(SimpleTestCase):
         calculator = QuotaCalculator(
             spend_limit=80, credit_reserve=20, manual_initial_credits=manual
         )
-        return calculator.status(rows)
+        return calculator.status(rows, ["a"])
 
     def test_unknown_balance_blocks_spending(self) -> None:
         """Allow no spending while B0 is unknown."""
@@ -641,12 +633,22 @@ class QuotaCalculatorTests(SimpleTestCase):
             row(SEARCH, 1, None, None, "UNKNOWN", "b"),
             row(SEARCH, 1, 1, None, "SUCCESS", "c"),
         ]
-        status = self.status(rows)
+        calculator = QuotaCalculator(spend_limit=80, credit_reserve=20)
+        status = calculator.status(rows, ["a", "b", "c"])
         self.assertEqual(dict(status.remaining_by_key), {"a": 74, "b": 29, "c": None})
         self.assertEqual(status.credits_remaining, 103)
         self.assertEqual(status.credits_committed, 28)
         self.assertEqual(status.available_to_spend, 52)
         self.assertNotIn("remainingByKey", status.to_dto())
+
+    def test_unconfigured_keys_add_no_credits_but_count_as_spent(self) -> None:
+        """Ignore the balance of a removed key while still counting its charges."""
+        rows = [row(BAL, 0, 0, 100, "SUCCESS", "gone"), row(AUD, 26, 26, 74, "SUCCESS", "gone")]
+        calculator = QuotaCalculator(spend_limit=80, credit_reserve=20)
+        status = calculator.status([*rows, row(BAL, 0, 0, 50, "SUCCESS", "a")], ["a"])
+        self.assertEqual(dict(status.remaining_by_key), {"a": 50})
+        self.assertEqual((status.credits_remaining, status.credits_committed), (50, 26))
+        self.assertEqual(status.available_to_spend, 30)
 
     def test_manual_credits_apply_per_configured_key(self) -> None:
         """Apply confirmed initial credits to each configured key."""
@@ -654,3 +656,16 @@ class QuotaCalculatorTests(SimpleTestCase):
         status = calculator.status([row(SEARCH, 1, 1, 99, "SUCCESS", "a")], key_ids=["a", "b"])
         self.assertEqual(dict(status.remaining_by_key), {"a": 99, "b": 100})
         self.assertEqual(status.available_to_spend, 179)
+
+    def test_payer_is_the_first_key_able_to_pay(self) -> None:
+        """Pick the first key with enough known credits within the spending policy."""
+        status = QuotaStatus(0, 0, 130, 80, 20, 80, 0, {"a": 10, "b": None, "c": 120})
+        self.assertEqual(status.payer(["a", "b", "c"], 1), "a")
+        self.assertEqual(status.payer(["a", "b", "c"], 26), "c")
+        self.assertEqual(status.payer(["b", "c"], 1), "c")
+        cases = [(["b"], 1), (["a", "c"], 81), (["a"], 26)]
+        for key_ids, cost in cases:
+            with self.subTest(key_ids=key_ids, cost=cost):
+                with self.assertRaises(DomainError) as raised:
+                    status.payer(key_ids, cost)
+                self.assertEqual(raised.exception.code, "QUOTA_EXCEEDED")

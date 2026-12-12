@@ -16,10 +16,11 @@ HANDLE_PATTERN = re.compile(r"[A-Za-z0-9._]{1,64}")
 
 @dataclass(frozen=True)
 class Endpoint:
-    """Vendor route and its documented credit cost."""
+    """Vendor route, its documented credit cost and the field reporting remaining credits."""
 
     path: str
     estimated_credits: int
+    remaining_field: str = "credits_remaining"
 
 
 class Endpoints:
@@ -30,7 +31,7 @@ class Endpoints:
     PROFILE_VIDEOS = Endpoint("/v3/tiktok/profile/videos", 1)
     KEYWORD_SEARCH = Endpoint("/v1/tiktok/search/keyword", 1)
     AUDIENCE = Endpoint("/v1/tiktok/user/audience", 26)
-    CREDIT_BALANCE = Endpoint("/v1/account/credit-balance", 0)
+    CREDIT_BALANCE = Endpoint("/v1/account/credit-balance", 0, "creditCount")
 
 
 class OperationCosts:

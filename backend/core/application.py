@@ -8,11 +8,15 @@ from django.conf import settings
 
 from backend.core.campaigns.services import CampaignService
 from backend.core.integrations.ollama import OllamaClient
-from backend.core.integrations.scrapecreators.client import KeyPool, ScrapeCreatorsClient
+from backend.core.integrations.scrapecreators.account import CreditAccount
+from backend.core.integrations.scrapecreators.calls import AccountedCaller
+from backend.core.integrations.scrapecreators.client import ScrapeCreatorsClient
 from backend.core.integrations.scrapecreators.gateway import ProviderGateway
+from backend.core.integrations.scrapecreators.keys import KeyPool
 from backend.core.integrations.scrapecreators.ledger import CreditLedger
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.integrations.scrapecreators.quota import QuotaCalculator
+from backend.core.integrations.scrapecreators.snapshots import SnapshotStore
 from backend.core.uploads.services import AudioStorage
 
 
@@ -23,18 +27,41 @@ def campaign_service() -> CampaignService:
 
 
 @lru_cache(maxsize=1)
-def provider_gateway() -> ProviderGateway:
-    """Build the provider gateway once per process; raise PROVIDER_NOT_CONFIGURED without keys."""
-    keys = KeyPool(settings.SCRAPECREATORS_API_KEYS)
+def provider_keys() -> KeyPool:
+    """Share one key pool per process so key retirement is seen everywhere."""
+    return KeyPool(settings.SCRAPECREATORS_API_KEYS)
+
+
+@lru_cache(maxsize=1)
+def credit_ledger() -> CreditLedger:
+    """Build the credit ledger with the configured spending policy."""
     calculator = QuotaCalculator(
         spend_limit=settings.CREDIT_SPEND_LIMIT,
         credit_reserve=settings.CREDIT_RESERVE,
         manual_initial_credits=settings.PROVIDER_INITIAL_CREDITS,
     )
+    return CreditLedger(provider_keys(), calculator)
+
+
+@lru_cache(maxsize=1)
+def provider_caller() -> AccountedCaller:
+    """Build the ledger-accounted provider caller."""
+    return AccountedCaller(ScrapeCreatorsClient(), credit_ledger(), provider_keys())
+
+
+@lru_cache(maxsize=1)
+def credit_account() -> CreditAccount:
+    """Build the provider credit account; raise PROVIDER_NOT_CONFIGURED without keys."""
+    return CreditAccount(provider_caller(), credit_ledger(), provider_keys())
+
+
+@lru_cache(maxsize=1)
+def provider_gateway() -> ProviderGateway:
+    """Build the provider gateway; raise PROVIDER_NOT_CONFIGURED without keys."""
     return ProviderGateway(
-        ScrapeCreatorsClient(keys),
-        CreditLedger(keys, calculator),
+        provider_caller(),
         ResponseParser(),
+        SnapshotStore(),
         cache_ttl=timedelta(seconds=settings.CACHE_TTL_SECONDS),
     )
 
