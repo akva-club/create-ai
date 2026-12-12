@@ -8,10 +8,13 @@ umask 077
 : "${SERVER_SSH_KEY:?SERVER_SSH_KEY is required}"
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 server_port=${SERVER_PORT:-22}
+frontend_port=${FRONTEND_PORT:-18080}
 [[ "$SERVER_HOST" =~ ^[a-zA-Z0-9._:-]+$ ]]
 [[ "$SERVER_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]]
 [[ "$server_port" =~ ^[0-9]+$ ]]
 ((10#$server_port > 0 && 10#$server_port <= 65535))
+[[ "$frontend_port" =~ ^[0-9]+$ ]]
+((10#$frontend_port > 0 && 10#$frontend_port <= 65535))
 
 printf '%s\n' "$SERVER_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/akva-deploy-key"
 ssh-keygen -y -P '' -f "$RUNNER_TEMP/akva-deploy-key" > /dev/null
@@ -45,4 +48,4 @@ case "$architecture" in
 esac
 printf 'platform=%s\n' "$platform" >> "$GITHUB_OUTPUT"
 ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy \
-  "docker ps --filter publish=${FRONTEND_PORT:-18080} --format 'Published frontend port: {{.Names}} | {{.Ports}} | project={{.Label \"com.docker.compose.project\"}} | service={{.Label \"com.docker.compose.service\"}}'"
+  "docker ps --filter publish=$frontend_port --format 'Published frontend port: {{.Names}} | {{.Ports}} | project={{.Label \"com.docker.compose.project\"}} | service={{.Label \"com.docker.compose.service\"}}'"

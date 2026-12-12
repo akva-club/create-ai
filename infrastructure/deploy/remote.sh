@@ -28,6 +28,10 @@ fi
 deploy_root=${requested_root:-${existing_root:-"$HOME/akva-club"}}
 mkdir -p "$deploy_root"
 deploy_root=$(cd "$deploy_root" && pwd -P)
+case "$deploy_root" in
+  "$HOME"/*) printf 'Deployment directory: $HOME/%s\n' "${deploy_root#"$HOME"/}" ;;
+  *) printf 'Deployment directory: %s\n' "$deploy_root" ;;
+esac
 if [[ -n "$existing_root" && "$(cd "$existing_root" && pwd -P)" != "$deploy_root" ]]; then
   printf 'SERVER_DEPLOY_PATH must match the existing Compose working directory.\n' >&2
   exit 1
