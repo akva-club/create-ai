@@ -1,0 +1,25 @@
+[project]
+name = "akva-club-backend"
+version = "0.1.0"
+description = "AKVA CLUB — STAGE=BASE backend scaffold"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "django>=5.2,<5.3",
+    "strawberry-graphql>=0.345,<0.346",
+    "psycopg[binary]>=3.3,<4",
+    "python-dotenv>=1.2,<2",
+    "dj-database-url>=3.1,<4",
+]
+
+[dependency-groups]
+dev = ["ruff>=0.17,<0.18"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
