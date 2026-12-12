@@ -1,0 +1,8 @@
+.account-menu { position: fixed; top: 12px; right: 16px; z-index: 60; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px); }
+.account-menu > button { padding: 8px 12px; border-radius: 8px; }
+.account-panel { position: absolute; top: calc(100% + 8px); right: 0; box-sizing: border-box; width: min(320px, calc(100vw - 32px)); display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--lift-shadow); }
+.account-panel p { margin: 0; }
+.account-panel form { display: grid; gap: 8px; }
+.account-provider { width: 100%; min-height: 44px; padding: 10px 16px; border-radius: 8px; }
+.account-provider:disabled { opacity: 0.5; cursor: not-allowed; }
+.account-unavailable { font-size: 13px; color: var(--muted); }

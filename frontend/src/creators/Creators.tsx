@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
 import { COST, getProjectApi } from '../api/client'
 import type { AudienceSnapshot, CreatorMatch, Project, SearchRun } from '../api/types'
-import { compact, hue, initials, pct, shortDate } from '../lib/format'
+import { compact, hue, initials, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag } from '../ui'
-import Draft from './Draft'
+import { Badge, Empty, MockTag, Button, ErrorText, Stats, Warnings } from '../common/ui'
+import Draft from '../outreach/Draft'
 
 const DAY = 86_400_000
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -15,7 +15,7 @@ interface Props {
   reload(): Promise<void>
 }
 
-/** Creator search, cards, audience, shortlist and the invitation draft. Paid actions run only from a button that shows the price. */
+/** Creator search, cards, audience, shortlist and the invitation draft. Paid actions run only from an explicit button with a price. */
 export default function Creators({ project, reload }: Props) {
   const brief = project.brief
   const [query, setQuery] = useState(() => brief?.keywords.slice(0, 3).join(' ') ?? '')
@@ -86,11 +86,7 @@ export default function Creators({ project, reload }: Props) {
         </p>
       </section>
 
-      {error && (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
 
       {!run ? (
         <Empty title="No searches yet">Adjust the query and press Find.</Empty>
@@ -115,9 +111,9 @@ export default function Creators({ project, reload }: Props) {
             </span>
             {!latest && <Badge tone="warn">Previous version</Badge>}
             {brief.id !== run.briefRevisionId && <Badge tone="warn">Older brief</Badge>}
-            <button type="button" className="btn-ghost cr-btn cr-filter" aria-pressed={savedOnly} onClick={() => setSavedOnly(!savedOnly)}>
-              <Star size={14} /> Shortlist {shortlist.length}/3
-            </button>
+            <Button className="cr-filter" icon={<Star size={14} />} aria-pressed={savedOnly} onClick={() => setSavedOnly(!savedOnly)}>
+              Shortlist {shortlist.length}/3
+            </Button>
           </section>
           {run.status === 'MIXED' && <p className="muted">Mixed run: refreshed creators have newer snapshots than the rest; check each card’s timestamps.</p>}
           {run.partialErrors.length > 0 && (
@@ -189,26 +185,14 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
         </button>
       </header>
       {p.bio && <p className="cr-bio">{p.bio}</p>}
-      <dl className="cr-stats">
-        <div>
-          <dt>Followers</dt>
-          <dd>{compact(p.followerCount)}</dd>
-        </div>
-        <div>
-          <dt>Median views</dt>
-          <dd>{compact(m.medianViews)}</dd>
-        </div>
-        <div>
-          <dt>ER</dt>
-          <dd>{pct(m.medianEr)}</dd>
-        </div>
-        <div>
-          <dt>Sample</dt>
-          <dd>
-            {m.sampleSize} {m.sampleSize === 1 ? 'video' : 'videos'}
-          </dd>
-        </div>
-      </dl>
+      <Stats
+        items={[
+          ['Followers', compact(p.followerCount)],
+          ['Median views', compact(m.medianViews)],
+          ['ER', pct(m.medianEr)],
+          ['Sample', `${m.sampleSize} ${m.sampleSize === 1 ? 'video' : 'videos'}`],
+        ]}
+      />
       {m.sampleSize > 0 && (
         <p className="muted cr-small">
           Videos {shortDate(m.sampleFrom)} – {shortDate(m.sampleTo)}
@@ -229,15 +213,7 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
           {b.formula} · {m.scoreVersion}
         </p>
       </details>
-      {m.warnings.length > 0 && (
-        <p className="cr-warn">
-          {m.warnings.map((w) => (
-            <Badge key={w} tone="warn">
-              {w}
-            </Badge>
-          ))}
-        </p>
-      )}
+      <Warnings items={m.warnings} />
 
       <section className="cr-aud" aria-label={`Audience of @${p.handle}`}>
         <p>
@@ -261,9 +237,9 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
         ) : (
           <p className="muted cr-small">Not checked. Content fit says nothing about where the audience lives.</p>
         )}
-        <button type="button" className="btn-ghost cr-btn" disabled={!!busy} onClick={() => onAudience(!!audience)}>
-          {busy === `aud:${m.creatorId}` ? 'Checking…' : audience ? `Refresh audience · ${COST.audience} credits` : `Check audience · ${COST.audience} credits`}
-        </button>
+        <Button busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
+          {audience ? 'Refresh' : 'Check'} audience · {COST.audience} credits
+        </Button>
       </section>
 
       <footer className="cr-foot">
@@ -272,9 +248,9 @@ function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAu
           {p.provenance.isCached ? ' (cache)' : ''}
           {m.videoProvenance ? ` · videos ${when(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : ' · videos unavailable'}
         </span>
-        <button type="button" className="btn-ghost cr-btn" disabled={!!busy} onClick={onRefresh}>
-          <RefreshCw size={13} /> {busy === `metrics:${m.creatorId}` ? 'Refreshing…' : `Metrics · ${COST.refresh} credits`}
-        </button>
+        <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>
+          Metrics · {COST.refresh} credits
+        </Button>
       </footer>
     </li>
   )

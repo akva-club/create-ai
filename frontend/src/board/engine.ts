@@ -1,9 +1,9 @@
 import { interpolateZoom } from 'd3-interpolate'
 
+// Board camera and card reveal. Animate only transform/opacity
+// with samples and linear easing, so everything runs on the compositor.
 
-
-
-
+// Card size on the board; CSS takes it from --cardW/--cardH (Board.tsx).
 export const CARD_W = 368
 export const CARD_H = 230
 
@@ -16,42 +16,89 @@ export interface Cam {
 export interface Geo {
   vw: number
   vh: number
-
+  /** Thumbnail factor: a vw×vh page in the card becomes vw·k × vh·k. */
   k: number
   miniW: number
   miniH: number
   centers: [number, number][]
   overview: Cam
-
+  /** Release block size in board px; CSS takes it from --askW/--askH (Board.tsx). */
   ask: [number, number]
-
+  /** Block scale on the board (--askQ): on the wide board it cancels the camera zoom-out so the chat keeps the brief's on-screen size. */
+  askQ: number
+  /** Sidebar width: the board fills the screen but fits with this margin on both sides, so the center stays at the window center. */
   side: number
 }
 
-
-
+// Central release block (.ask in board/styles/ask.css), centered at (0,0). Fixed width; height is almost the full screen during the brief
+// (EDGE px from each screen edge), within [min, max] board px. Cards are placed from the block size.
+// EDGE is the common margin: the block never comes closer to the window edge.
 const EDGE = 32
+// Top and bottom margin of the chat: smaller than EDGE so the chat takes nearly the full screen height.
+const EDGE_Y = 12
 function askSize(vw: number, vh: number, wide: boolean): [number, number] {
   const [w, min, max] = wide ? [920, 560, 1400] : [600, 760, 1400]
   const s = Math.min(1, (vw - 2 * EDGE) / w)
-  return [w, Math.round(Math.min(max, Math.max(min, (vh - 2 * EDGE) / s)))]
+  return [w, Math.round(Math.min(max, Math.max(min, (vh - 2 * EDGE_Y) / s)))]
 }
 
+const PYRAMID_GAP = 40
+/** Wide board: 5 card slots as a pyramid, 2 cards over 3, read left to right; its left edge at x0, centred on y = 0. */
+function pyramid(x0: number): [number, number][] {
+  const [dx, dy] = [CARD_W + PYRAMID_GAP, (CARD_H + PYRAMID_GAP) / 2]
+  const x = x0 + CARD_W / 2
+  return [[x + dx / 2, -dy], [x + 1.5 * dx, -dy], [x, dy], [x + dx, dy], [x + 2 * dx, dy]]
+}
 
-function star([askW, askH]: [number, number], wide: boolean): [number, number][] {
-  const gap = wide ? 40 : 30
+/** Narrow board: apex above the row of shoulders, shoulders above the block, legs below it. */
+function column(askH: number): [number, number][] {
+  const gap = 30
   const top = askH / 2 + gap + CARD_H / 2
-  if (wide) {
-
-    const side = askW / 2 + gap + CARD_W / 2
-    return [[0, -top], [side, -0.31 * top], [0.62 * side, top], [-0.62 * side, top], [-side, -0.31 * top]]
-  }
-
   const x = CARD_W / 2 + 16
   return [[0, -top - CARD_H - gap], [x, -top], [x, top], [-x, top], [-x, -top]]
 }
 
+/** Narrow board-stage camera: fits the block and every card plus an 80 px margin, with 120 px above for the logo. */
+function boardCam(ask: [number, number], centers: [number, number][], fw: number, vh: number): Cam {
+  const W = 2 * Math.max(ask[0] / 2, ...centers.map(([x]) => Math.abs(x) + CARD_W / 2)) + 80
+  const ys = centers.flatMap(([, y]) => [y - CARD_H / 2, y + CARD_H / 2]).concat(-ask[1] / 2, ask[1] / 2)
+  const [y0, y1] = [Math.min(...ys) - 120, Math.max(...ys)]
+  return { x: 0, y: (y0 + y1) / 2, s: Math.min(fw / W, vh / (y1 - y0 + 80), 1) }
+}
 
+// Wide board: the chat keeps the brief's on-screen zoom (text never shrinks) and narrows to BOARD_CHAT_W of its own px;
+// the camera zooms out only as far as the pyramid needs to fit beside it. BOARD_GAP is in screen px.
+const BOARD_CHAT_W = 520
+const BOARD_GAP = 24
+// Side margin of the wide board: the chat's top-left corner clears the sidebar toggle (.side-toggle, 42 px).
+const BOARD_EDGE = 48
+
+/** Wide board stage fitted into the area right of the open panel (side px); sb is the brief's zoom, kept by the chat. */
+function wideBoard(askH: number, sb: number, vw: number, vh: number, side: number): Pick<Geo, 'centers' | 'overview' | 'ask' | 'askQ'> {
+  const chatW = BOARD_CHAT_W * sb
+  const [cardsW, cardsH] = [3 * CARD_W + 2 * PYRAMID_GAP, 2 * CARD_H + PYRAMID_GAP]
+  const s = Math.min(1, (vw - side - 2 * BOARD_EDGE - chatW - BOARD_GAP) / cardsW, (vh - 2 * EDGE_Y) / cardsH)
+  const half = chatW / s / 2
+  const x0 = half + BOARD_GAP / s
+  return {
+    centers: pyramid(x0),
+    overview: { x: (x0 + cardsW - half) / 2 - side / 2 / s, y: 0, s },
+    ask: [BOARD_CHAT_W, askH],
+    askQ: sb / s,
+  }
+}
+
+/** Block keyframes for a camera flight from geo a to geo b: its size and on-screen zoom move straight from a's to b's while the camera zooms. */
+export function askFlight(a: Geo, b: Geo, cams: Cam[]): Keyframe[] {
+  const [qa, qb] = [a.askQ * a.overview.s, b.askQ * b.overview.s]
+  return cams.map((c, n) => {
+    const t = n / (cams.length - 1)
+    const [w, h] = [a.ask[0] + (b.ask[0] - a.ask[0]) * t, a.ask[1] + (b.ask[1] - a.ask[1]) * t]
+    return { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px`, transform: `scale(${(qa + (qb - qa) * t) / c.s})` }
+  })
+}
+
+/** Board stage: track field only → release and brief chat → cards after the brief. */
 export type Stage = 'intake' | 'brief' | 'board'
 
 export function geometry(vw: number, vh: number, stage: Stage, side = 0): Geo {
@@ -59,36 +106,35 @@ export function geometry(vw: number, vh: number, stage: Stage, side = 0): Geo {
   const k = Math.max(CARD_W / vw, CARD_H / vh)
   const fw = vw - 2 * side
   const ask = askSize(fw, vh, wide)
-  const centers = star(ask, wide)
-
-  const ys = centers.flatMap(([, y]) => [y - CARD_H / 2, y + CARD_H / 2]).concat(-ask[1] / 2, ask[1] / 2)
-  const W = 2 * Math.max(ask[0] / 2, ...centers.map(([x]) => Math.abs(x) + CARD_W / 2)) + 80
-  const [y0, y1] = [Math.min(...ys) - (wide ? 0 : 120), Math.max(...ys)]
-
+  const brief = { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / ask[0], (vh - 2 * EDGE_Y) / ask[1]) }
+  const base = { vw, vh, k, miniW: vw * k, miniH: vh * k, side }
+  if (stage === 'board' && wide) return { ...base, ...wideBoard(ask[1], brief.s, vw, vh, side) }
+  const centers = wide ? pyramid(ask[0] / 2 + PYRAMID_GAP) : column(ask[1])
+  // Before the track only the .ask.intake field (640 px) is visible, until the brief ends only the release block; scale is computed from what is visible.
   const overview =
     stage === 'board'
-      ? { x: 0, y: (y0 + y1) / 2, s: Math.min(fw / W, vh / (y1 - y0 + 80), 1) }
+      ? boardCam(ask, centers, fw, vh)
       : stage === 'brief'
-        ? { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / ask[0], (vh - 2 * EDGE) / ask[1]) }
+        ? brief
         : { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / Math.min(ask[0], 640)) }
-  return { vw, vh, k, miniW: vw * k, miniH: vh * k, centers, overview, ask, side }
+  return { ...base, centers, overview, ask, askQ: 1 }
 }
 
 export const ease3 = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 export const EASE_UI = 'cubic-bezier(.65,0,.35,1)'
 
 export const camTransform = (g: Geo, c: Cam) => `translate(${g.vw / 2}px,${g.vh / 2}px) scale(${c.s}) translate(${-c.x}px,${-c.y}px)`
-const P = 0.45
+const P = 0.45 // far layer parallax
 export const farTransform = (g: Geo, c: Cam) =>
   `translate(${g.vw / 2}px,${g.vh / 2}px) scale(${c.s ** P}) translate(${-c.x * P}px,${-c.y * P}px)`
 
-
+/** Camera at which the thumbnail of card i lands on screen 1:1. */
 export function fitCam(g: Geo, i: number): Cam {
   const [cx, cy] = g.centers[i]
   return { x: cx - CARD_W / 2 + g.miniW / 2, y: cy - CARD_H / 2 + g.miniH / 2, s: 1 / g.k }
 }
 
-
+/** van Wijk–Nuij trajectory: 61 samples along ease3 and duration D. */
 export function flight(g: Geo, a: Cam, b: Cam) {
   const zi = interpolateZoom([a.x, a.y, g.vw / a.s], [b.x, b.y, g.vw / b.s])
   const cams = Array.from({ length: 61 }, (_, n) => {
@@ -98,7 +144,7 @@ export function flight(g: Geo, a: Cam, b: Cam) {
   return { cams, D: Math.min(1700, Math.max(1000, zi.duration * 0.7)) }
 }
 
-
+/** Reveal o ∈ [0,1]: the clip is shrunk, the page stretched back, so the crop shows without distortion. */
 export function reveal(g: Geo, o: number) {
   const sx = (CARD_W + (g.miniW - CARD_W) * o) / g.miniW
   const sy = (CARD_H + (g.miniH - CARD_H) * o) / g.miniH
@@ -121,7 +167,7 @@ export interface Poses {
 
 export const poseAt = (p: Pose, o: number) => `translate(${p.dx * (1 - o)}px,${p.dy * (1 - o)}px) scale(${1 + (p.s - 1) * (1 - o)})`
 
-
+/** Layout offset of an element relative to root: offsetLeft/Top ignore transform, unlike getBoundingClientRect. */
 function offsetIn(el: HTMLElement, root: HTMLElement) {
   let x = 0
   let y = 0
@@ -134,7 +180,7 @@ function offsetIn(el: HTMLElement, root: HTMLElement) {
   return { x, y }
 }
 
-
+/** Poses of page parts in the card (in page px). sec is the section page root (position: relative). */
 export function measure(sec: HTMLElement, g: Geo): Poses {
   const cw = CARD_W / g.k
   const ch = CARD_H / g.k
@@ -152,17 +198,19 @@ export function measure(sec: HTMLElement, g: Geo): Poses {
   const last = tl.lastElementChild as HTMLElement | null
   const wt = last ? last.offsetLeft + last.offsetWidth : tl.offsetWidth
   const ht = tl.offsetHeight
-
+  // shortcut: on a narrow screen the header does not fit in the card (ch−H ≤ 0), so the tiles are just small.
   const s2 = Math.max(0.3, Math.min(2.6, (0.86 * cw) / wt, (0.6 * (ch - H)) / ht))
   const tlPose = { dx: cw / 2 - (wt * s2) / 2 - b.x, dy: (H + ch) / 2 - (ht * s2) / 2 - b.y, s: s2 }
 
   return { ext, h1: h1Pose, tl: tlPose, pm: { dx: 0, dy: ext, s: 1 } }
 }
 
-
+/** Card elements animated during the reveal. */
 export interface CardEls {
   root: HTMLElement
-
+  /** Light edge over the cover; fades during the flight. The shadow, stack and contact shadow are not animated:
+   *  Chrome rasterizes an animated element in .board at ×1/k·DPR, and blur shadows there cost 50–100 ms of GPU per frame
+   *  (dropped frames and tile flicker). Kept static, they stay in the board layer and move off screen on their own. */
   shadow: HTMLElement[]
   clip: HTMLElement
   pg: HTMLElement
@@ -186,7 +234,7 @@ export function cardEls(root: HTMLElement): CardEls {
   }
 }
 
-
+/** WAAPI reveal from o=from to o=to: 41 samples, linear, fill both. border-radius only on frames where it changes. */
 export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: number, duration: number, delay = 0): Animation[] {
   const N = 40
   const os = Array.from({ length: N + 1 }, (_, n) => from + (to - from) * ease3(n / N))
@@ -207,7 +255,7 @@ export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: nu
   ]
 }
 
-
+/** Pin the reveal inline (o=1) or remove inline styles (null → state o=0 from CSS variables). */
 export function setOpenInline(c: CardEls, g: Geo | null) {
   const r = g && reveal(g, 1)
   c.clip.style.transform = r ? r.clip : ''
@@ -218,7 +266,7 @@ export function setOpenInline(c: CardEls, g: Geo | null) {
   for (const el of c.shadow) el.style.opacity = r ? '0' : ''
 }
 
-
+/** Point on the cubic Bézier line from the center to the card; the card flies out along it on enter. */
 export function linkPath(cx: number, cy: number) {
   return `M0 0 C ${cx / 2} 0 ${cx / 2} ${cy} ${cx} ${cy}`
 }

@@ -3,17 +3,16 @@ import { Copy, Save } from 'lucide-react'
 import { getProjectApi } from '../api/client'
 import type { Project } from '../api/types'
 import { errorText } from '../api/errors'
-import { Empty } from '../ui'
+import { Empty, Button, Section } from '../common/ui'
 
 const MAX = 4000
 
-/** Invitation draft for one shortlisted recipient: revisions and copy; nothing is sent. */
+/** Invitation draft for one shortlisted recipient: revisions, copying, no sending. */
 export default function Draft({ project, reload }: { project: Project; reload(): Promise<void> }) {
   const [to, setTo] = useState<string | null>(null)
   const recipient = project.shortlist.find((x) => x.creatorId === to) ?? project.shortlist[0]
   return (
-    <section className="dr" aria-label="Invitation draft">
-      <h2 className="dr-h">Invitation draft</h2>
+    <Section title="Invitation draft" className="dr">
       {!recipient ? (
         <Empty title="No recipient yet">Add a creator to the shortlist to draft an invitation.</Empty>
       ) : (
@@ -28,11 +27,11 @@ export default function Draft({ project, reload }: { project: Project; reload():
               ))}
             </select>
           </label>
-          {/* key: another recipient gets its own editor, without the previous greeting. */}
+          {/* key: another recipient gets its own editor, without someone else's greeting. */}
           <Editor key={recipient.creatorId} project={project} creatorId={recipient.creatorId} reload={reload} />
         </>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -76,12 +75,12 @@ function Editor({ project, creatorId, reload }: { project: Project; creatorId: s
           {body.length}/{MAX}
           {dirty && ' · unsaved changes'}
         </span>
-        <button type="button" className="btn-ghost cr-btn" disabled={!body} onClick={copy}>
-          <Copy size={14} /> Copy
-        </button>
-        <button type="button" className="btn-primary cr-btn" disabled={busy || !body.trim() || !dirty} onClick={saveDraft}>
-          <Save size={14} /> {busy ? 'Saving…' : 'Save'}
-        </button>
+        <Button icon={<Copy size={14} />} disabled={!body} onClick={copy}>
+          Copy
+        </Button>
+        <Button variant="primary" icon={<Save size={14} />} busy={busy && 'Saving…'} disabled={!body.trim() || !dirty} onClick={saveDraft}>
+          Save
+        </Button>
       </div>
       <p className={note?.err ? 'err' : 'muted cr-small'} role={note?.err ? 'alert' : 'status'}>
         {note?.text}
@@ -92,9 +91,9 @@ function Editor({ project, creatorId, reload }: { project: Project; creatorId: s
           <ol className="dr-revs">
             {revisions.map((r, i) => (
               <li key={r.id}>
-                <button type="button" className="btn-ghost cr-btn" onClick={() => setBody(r.body)}>
+                <Button onClick={() => setBody(r.body)}>
                   {i ? 'Previous version' : 'Latest'} · {new Date(r.createdAt).toLocaleString('en-GB')}
-                </button>
+                </Button>
               </li>
             ))}
           </ol>

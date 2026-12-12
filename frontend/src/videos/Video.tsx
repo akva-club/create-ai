@@ -2,13 +2,13 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { Clapperboard, Upload as UploadIcon, Wand2 } from 'lucide-react'
 import { getProjectApi, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
 import type { Project, VideoTemplate } from '../api/types'
-import { compact } from '../lib/format'
+import { compact } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag } from '../ui'
-import Research, { LANGS, when, type PickedIdea } from './Research'
+import { Badge, Empty, MockTag, Button, ErrorText, Field, Section } from '../common/ui'
+import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
-// Background/accent pairs from the spec (RGB), the same as the renderer uses.
+// Background/accent pairs from the spec (RGB), the same as in the renderer.
 const PALETTES: Record<Palette, { name: string; bg: string; accent: string }> = {
   mint: { name: 'Mint', bg: 'rgb(13 30 30)', accent: 'rgb(163 243 197)' },
   violet: { name: 'Violet', bg: 'rgb(27 21 47)', accent: 'rgb(207 183 255)' },
@@ -18,7 +18,7 @@ const SCENE_LABEL = ['0–3 s · hook', '3–11 s · development', '11–15 s ·
 
 type Props = { project: Project; reload(): Promise<void> }
 
-/** Video studio: idea research, template base, a three-scene editor with a 9:16 preview, an audio excerpt and the MP4 render. */
+/** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt and MP4 render. */
 export default function Video({ project, reload }: Props) {
   const [picked, setPicked] = useState<PickedIdea | null>(null)
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
@@ -50,7 +50,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   const latestSearch = project.searches[0]?.id ?? null
   const studio = getProjectApi().video!
 
-  // References come from saved searches (no provider call); the default is the most viewed one.
+  // References are read from the DB (no HTTP); by default, the first one known by views.
   useEffect(() => {
     let alive = true
     studio.videoReferenceOptions(project.id, null).then(
@@ -70,7 +70,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   }, [picked])
 
   const template = project.videoTemplates.find((t) => t.id === templateId) ?? project.videoTemplates[0] ?? null
-  // Never send two bases at once.
+  // Two sources are never sent at once.
   const source = (): TemplateSource =>
     base === 'idea' && picked
       ? { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
@@ -94,8 +94,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   }
 
   return (
-    <section className="cr dr" aria-label="Video template">
-      <h2 className="dr-h">Template</h2>
+    <Section title="Template" className="cr dr">
       <fieldset className="vd-seg vd-base">
         <legend>Base</legend>
         <label>
@@ -110,8 +109,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
         </label>
       </fieldset>
       {base === 'reference' && refs && refs.videos.length > 0 && (
-        <label className="vd-field">
-          <span>Reference video</span>
+        <Field label="Reference video">
           <select value={refId ?? ''} onChange={(e) => setRefId(e.target.value)}>
             {refs.videos.map((v) => (
               <option key={v.providerVideoId} value={v.providerVideoId}>
@@ -119,11 +117,10 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
               </option>
             ))}
           </select>
-        </label>
+        </Field>
       )}
       <div className="dr-bar">
-        <label className="vd-field vd-narrow">
-          <span>Template language</span>
+        <Field narrow label="Template language">
           <select value={language} onChange={(e) => setLanguage(e.target.value)}>
             {LANGS.map(([v, l]) => (
               <option key={v} value={v}>
@@ -131,17 +128,13 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
               </option>
             ))}
           </select>
-        </label>
+        </Field>
         <span className="cr-small">The local model sees the brief and the text of the base, never its frames or sound. 0 credits.</span>
-        <button type="button" className="btn-primary cr-btn" disabled={busy || blocked} onClick={create}>
-          <Wand2 size={14} /> {busy ? 'Adapting… up to a minute' : 'Adapt with the local LLM'}
-        </button>
+        <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to a minute'} disabled={blocked} onClick={create}>
+          Adapt with the local LLM
+        </Button>
       </div>
-      {error && (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
       {!template ? (
         <Empty title="No template yet">Pick a base and adapt it.</Empty>
       ) : (
@@ -168,7 +161,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
           <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}`} project={project} template={template} reload={reload} />
         </>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -199,7 +192,7 @@ interface Audio {
 }
 
 function Editor({ project, template, reload }: Props & { template: VideoTemplate }) {
-  // Restore the template's last saved render configuration, else its scenes.
+  // Restore: the last saved config of this template (from a render), otherwise the template scenes.
   const last = project.videoRenders.find((r) => r.templateId === template.id)
   const [texts, setTexts] = useState(() => last?.config.texts ?? template.data.scenes.map((s) => s.text))
   const [palette, setPalette] = useState<Palette>(last?.config.palette ?? 'mint')
@@ -263,13 +256,10 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     <div className="vd-editor">
       <div className="vd-fields">
         {texts.map((t, i) => (
-          <label key={i} className="vd-field">
-            <span>
-              {SCENE_LABEL[i]} · {t.length}/120
-            </span>
+          <Field key={i} label={`${SCENE_LABEL[i]} · ${t.length}/120`}>
             <input value={t} maxLength={120} onFocus={() => setScene(i)} onChange={(e) => setTexts(texts.map((x, j) => (j === i ? e.target.value : x)))} />
             <small className="cr-small">{template.data.scenes[i]?.direction}</small>
-          </label>
+          </Field>
         ))}
         <fieldset className="vd-seg vd-pal">
           <legend>Palette</legend>
@@ -281,8 +271,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
           ))}
         </fieldset>
         <div className="vd-audio">
-          <label className="vd-field">
-            <span>Soundtrack</span>
+          <Field label="Soundtrack">
             <select value={uploadId ?? ''} onChange={(e) => setUploadId(e.target.value || null)}>
               <option value="">Choose audio…</option>
               {Object.entries(audios).map(([id, a]) => (
@@ -291,27 +280,22 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
           <label className="btn-ghost cr-btn vd-file">
             <UploadIcon size={14} /> {busy === 'upload' ? 'Uploading…' : 'Upload WAV/MP3'}
             <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" disabled={!!busy} onChange={(e) => (e.target.files?.[0] && upload(e.target.files[0]), (e.target.value = ''))} />
           </label>
-          <label className="vd-field vd-narrow">
-            <span>Clip starts at, s</span>
+          <Field narrow label="Clip starts at, s">
             <input type="number" min={0} step={0.5} value={offset} onChange={(e) => setOffset(e.target.value)} />
-          </label>
+          </Field>
         </div>
         {problem && <p className="pl-missing">{problem}</p>}
-        {error && (
-          <p className="err" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <div className="dr-bar">
           <span className="cr-small">Preview changes never render. A new palette does not change MP4 files already made.</span>
-          <button type="button" className="btn-primary cr-btn" disabled={!!busy || !!problem} onClick={render}>
-            <Clapperboard size={14} /> {busy === 'render' ? 'Rendering… up to 100 s' : 'Create MP4'}
-          </button>
+          <Button variant="primary" icon={<Clapperboard size={14} />} busy={busy === 'render' && 'Rendering… up to 100 s'} disabled={!!busy || !!problem} onClick={render}>
+            Create MP4
+          </Button>
         </div>
       </div>
 
@@ -340,8 +324,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
 function Renders({ project }: { project: Project }) {
   const name = (id: string) => project.videoTemplates.find((t) => t.id === id)?.data.name ?? 'template'
   return (
-    <section className="cr dr" aria-label="Renders">
-      <h2 className="dr-h">Renders</h2>
+    <Section title="Renders" className="cr dr">
       {project.videoRenders.length === 0 ? (
         <Empty title="No renders yet">Create an MP4 from the editor above.</Empty>
       ) : (
@@ -368,6 +351,6 @@ function Renders({ project }: { project: Project }) {
           ))}
         </ul>
       )}
-    </section>
+    </Section>
   )
 }

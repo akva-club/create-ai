@@ -1,4 +1,4 @@
-
+// Formatting without precision loss: counters are decimal strings via BigInt, money is cents.
 
 const UNITS: [bigint, string][] = [
   [1_000_000_000n, 'B'],
@@ -54,7 +54,7 @@ export const STATUS_LABEL: Record<string, string> = {
   NOT_RUN: 'Not run',
 }
 
-
+/** Deterministic hue from a string, for covers and avatars. */
 export function hue(s: string): number {
   let h = 0
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) % 360

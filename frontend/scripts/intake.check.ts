@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { isIntakeResponse, parseIntakeResponse } from '../src/lib/intake.ts'
+import { isIntakeResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 
 const answer = { task: 'release_planning', reply: 'What is your release goal?', model: 'fixture-model', source: null }
 assert.deepEqual(parseIntakeResponse(answer), answer)

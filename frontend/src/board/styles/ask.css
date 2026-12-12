@@ -1,0 +1,324 @@
+/* ---------- Central block ---------- */
+.ask {
+  position: absolute;
+  /* Main board element: size = askSize() in engine.ts (--askW/--askH); cards are placed from it. */
+  left: calc(var(--askW) / -2);
+  top: calc(var(--askH) / -2);
+  width: var(--askW);
+  height: var(--askH);
+  box-sizing: border-box;
+  padding: 28px 36px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  isolation: isolate;
+}
+/* Block backdrop as a separate layer: during the morph from the start screen only it scales, not the text. */
+.ask-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--well);
+  border-radius: 14px;
+  box-shadow: var(--lift-shadow);
+}
+/* Copy of the start screen during the morph: only what does not move into the release block is visible. */
+.ask.ghost {
+  pointer-events: none;
+  z-index: 2; /* above the release block background, otherwise badges and link text vanish instantly instead of fading */
+}
+.ask.ghost .link-card {
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+.ask.ghost .link-card .cover,
+.ask.ghost .link-card h2,
+.ask.ghost .ask-row [type='submit'] {
+  visibility: hidden;
+}
+.ask.ghost .ask-row,
+.ask.ghost .ask-row input {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+/* During the morph the chat field is still the "link field": the placeholder appears after landing. */
+.ask.morph .brief input::placeholder {
+  color: transparent;
+}
+/* Start: only the field over the background, no backdrop; narrower than the release block (width = intakeW in engine.ts). */
+.ask.intake {
+  left: -320px;
+  width: 640px;
+  height: auto;
+  top: 0;
+  padding: 0;
+
+  transform: translateY(-50%);
+  background: none;
+  box-shadow: none;
+}
+.ask.intake .greet {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin-bottom: 20px;
+  text-align: center;
+  font: 500 34px/1.2 var(--f-text);
+  text-transform: none;
+  transition: opacity 0.3s, transform 0.45s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+/* Player open: the field is lifted (--lift), the greeting is hidden, the video gets the height (LinkPreview in AskBox.tsx). */
+.ask.intake.playing .greet {
+  opacity: 0;
+  transform: translateY(-12px);
+  pointer-events: none;
+}
+/* Chat field frame: one row with paperclip, field, submit. */
+.ask.intake .ask-row {
+  align-items: center;
+  padding: 8px;
+  background: var(--well);
+  border-radius: 14px;
+  border: 1px solid rgba(148, 29, 48, 0.7);
+  box-shadow: 0 0 0 3px rgba(122, 22, 38, 0.2), var(--lift-shadow);
+  transition: border-color 0.15s, box-shadow 0.15s;
+  position: relative;
+}
+.ask.intake .ask-row:hover {
+  border-color: #a8253a;
+}
+.ask.intake .ask-row:focus-within {
+  border-color: #c42a43;
+  box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35), var(--lift-shadow);
+}
+/* A light arc runs around over the burgundy frame (the mask leaves only a 1px strip). */
+@property --ring {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.ask.intake .ask-row::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--ring), transparent 0 65%, var(--accent-hi) 85%, #d9475c 92%, transparent);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  animation: ring 3.5s linear infinite;
+}
+.ask.intake .ask-row:focus-within::before {
+  opacity: 1;
+}
+/* The same arc around the brief chat field: a layer on the row, with right padding for the button (--sq) and a 10px gap. */
+.brief .ask-row {
+  --sq: 52px;
+  position: relative;
+}
+.brief .ask-row::before {
+  content: '';
+  position: absolute;
+  inset: -1px calc(var(--sq) + 9px) -1px -1px;
+  padding: 1px;
+  border-radius: 11px;
+  background: conic-gradient(from var(--ring), transparent 0 65%, var(--accent-hi) 85%, #d9475c 92%, transparent);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  animation: ring 3.5s linear infinite;
+}
+.brief .ask-row:has(input:focus)::before {
+  opacity: 1;
+}
+@keyframes ring {
+  to {
+    --ring: 360deg;
+  }
+}
+.ask.intake .ask-row input {
+  height: 48px;
+  padding: 0 4px;
+  font-size: 16px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.ask.intake .ask-row .square {
+  width: 40px;
+  height: 40px;
+}
+/* Paperclip to the left of the field; in the DOM it comes after the input so Tab goes to the field first. */
+.ask.intake .ask-row [type='button'] {
+  order: -1;
+}
+/* The preview hangs under the field outside the flow: otherwise centering (translateY(-50%)) jerks the field up when the card appears. */
+.ask.intake > .err,
+.ask.intake > .link-card {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+}
+.ask.intake > .link-card {
+  top: calc(100% + 30px); /* below the .err row, so the card does not cover the error */
+}
+.ask.intake > .greet,
+.ask.intake .err {
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+.ask h1 {
+  font: 600 52px/1 var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+.ask-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ask-head .label {
+  margin-top: 6px;
+}
+/* Compact release header: the block height is fixed, so the space goes to the chat. */
+.ask-head h1 {
+  font-size: 34px;
+}
+/* Vinyl cover: a small static element, not animated. */
+.cover {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex: none;
+  border-radius: 6px;
+  background: #1f1f1d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 14px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.disc {
+  position: absolute;
+  left: 22px;
+  top: 6px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--accent) 0 17%, #0b0b0a 18% 21%, transparent 22%),
+    repeating-radial-gradient(circle, #121211 0 1.5px, #1d1d1b 1.5px 3px);
+  box-shadow: -4px 0 10px rgba(0, 0, 0, 0.6);
+}
+.player {
+  width: 100%;
+  height: 34px;
+}
+.ask-row {
+  display: flex;
+  gap: 10px;
+}
+.ask-row input {
+  flex: 1;
+  min-width: 0;
+  height: 64px;
+  font-size: 19px;
+}
+/* The block is viewed in a scaled-down overview (scale ≈ 0.85 on a Full HD laptop), so small text in it is larger than the base. */
+.ask .label {
+  font-size: 13px;
+}
+.ask .small,
+.ask .err {
+  font-size: 14px;
+}
+.ask-row .square {
+  width: 64px;
+  height: 64px;
+}
+.ask-head .cover {
+  width: 60px;
+  height: 60px;
+}
+.ask-head .cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ask-head .disc {
+  left: 22px;
+  top: 6px;
+  width: 48px;
+  height: 48px;
+}
+.err {
+  /* Exactly one line: 1em is less than line-height, so text appearing would shift the centered field. */
+  min-height: 1lh;
+  font-size: 12.5px;
+  color: var(--err);
+}
+
+input {
+  height: 48px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid rgba(148, 29, 48, 0.7);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px rgba(122, 22, 38, 0.2);
+  font: inherit;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+input::placeholder {
+  color: #67635b;
+}
+input:hover {
+  border-color: #a8253a;
+}
+/* Burgundy field glow: barely visible at rest, brighter with a halo on focus. */
+input:focus {
+  outline: none;
+  border-color: #c42a43;
+  box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35);
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
+}
+button:active {
+  transform: scale(0.97);
+}
+.square {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 0;
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.btn-primary:hover {
+  background: var(--accent-hi);
+}
+.btn-ghost {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.btn-ghost:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}

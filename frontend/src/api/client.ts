@@ -1,5 +1,5 @@
 import { DomainError } from './errors'
-import { parseIntakeResponse } from '../lib/intake'
+import { parseIntakeResponse } from '../intake/intake'
 import type {
   AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
   SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
@@ -8,7 +8,7 @@ import { mockApi } from './mock'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
 export { DomainError } from './errors'
-export { COST } from './costs'
+export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`

@@ -1,8 +1,8 @@
 
 
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from './brief.ts'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, type BriefForm } from '../briefs/briefForm.ts'
 import type { IntakeMessage, IntakeResponse } from '../api/types'
-import { isIntakeResponse } from './intake.ts'
+import { isIntakeResponse } from '../intake/intake.ts'
 
 
 export interface SavedRelease {
@@ -30,9 +30,9 @@ export interface SavedBrief {
   text: string
 }
 
-
+/** The stage derives from state: no release means start, an unfinished brief means chat, otherwise the board; the section is in the #p= URL. */
 export interface Session {
-
+  /** Link draft on the start screen. */
   text: string
   release: SavedRelease | null
   brief: SavedBrief | null
@@ -73,7 +73,7 @@ function valid(d: unknown): d is Session {
   )
 }
 
-
+/** Schema check on read: broken JSON or an old/foreign shape gives an empty session (start screen). */
 export function parse(raw: string | null): Session {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
@@ -86,14 +86,15 @@ export function parse(raw: string | null): Session {
 export const briefDone = (s: Session): boolean => !!s.brief?.revisionId
 
 
+/** Release history (sidebar): each release is its own session; load/save work with the current one. */
 export interface Chat {
   id: string
-
+  /** Creation time, ms: list order. */
   at: number
   session: Session
-
+  /** Sidebar section id; absent or deleted section means no section. */
   section?: string
-
+  /** Hidden from the list, kept in "Archived". */
   archived?: boolean
 }
 export interface Section {
@@ -109,7 +110,7 @@ export interface Store {
 const HKEY = 'akva:history:v1'
 const fresh = (session: Session = EMPTY): Chat => ({ id: crypto.randomUUID(), at: Date.now(), session })
 
-
+/** History from localStorage; broken entries are dropped. Without history, one session from the old key (v1). */
 export function parseStore(raw: string | null, legacy: string | null): Store {
   try {
     const d: unknown = JSON.parse(raw ?? 'null')
@@ -118,13 +119,13 @@ export function parseStore(raw: string | null, legacy: string | null): Store {
         (c): c is Chat =>
           obj(c) && str(c.id) && Number.isFinite(c.at) && valid(c.session) && (c.section === undefined || str(c.section)) && (c.archived === undefined || typeof c.archived === 'boolean'),
       )
-
+      // Sections did not exist before v1 with sections: empty list.
       const sections = Array.isArray(d.sections) ? d.sections.filter((x): x is Section => obj(x) && str(x.id) && str(x.name)) : []
       if (chats.some((c) => c.id === d.cur)) return { cur: d.cur, chats, sections }
       if (chats.length) return { cur: chats[0].id, chats, sections }
     }
   } catch {
-
+    // broken JSON: treated as empty history
   }
   const c = fresh(parse(legacy))
   return { cur: c.id, chats: [c], sections: [] }
@@ -158,7 +159,7 @@ function write() {
   try {
     localStorage.setItem(historyKey(), JSON.stringify(store))
   } catch {
-
+    // Quota/private mode: the stage just won't survive a reload, the page keeps working.
   }
 }
 
@@ -173,6 +174,8 @@ export function save(patch: Partial<Session>) {
 }
 
 
+
+/** New release; the current one stays in history. An empty draft (no release) is not duplicated: it is the new release. */
 export function newChat() {
   if (!load().release) return
   const c = fresh()
@@ -188,7 +191,7 @@ export function openChat(id: string) {
 
 const chat = (id: string) => db().chats.find((c) => c.id === id)
 
-
+/** Deletes a release permanently. If the current one is deleted, the newest unarchived opens, or a new draft. */
 export function deleteChat(id: string) {
   const d = db()
   d.chats = d.chats.filter((c) => c.id !== id)
@@ -210,7 +213,7 @@ export function setArchived(id: string, archived: boolean) {
   write()
 }
 
-
+/** section null removes it from a section. */
 export function moveToSection(id: string, section: string | null) {
   const c = chat(id)
   if (c) c.section = section ?? undefined
@@ -230,7 +233,7 @@ export function renameSection(id: string, name: string) {
   write()
 }
 
-
+/** The section disappears; its releases return to the main list. */
 export function deleteSection(id: string) {
   const d = db()
   d.sections = d.sections.filter((x) => x.id !== id)
@@ -240,11 +243,11 @@ export function deleteSection(id: string) {
 
 export const sections = () => db().sections
 
-
+/** For useSyncExternalStore in the sidebar. */
 export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
 export const getVersion = () => version
 
-
+/** Releases for the list: newest first, only those with a track already added. */
 export const chats = () =>
   db()
     .chats.filter((c) => c.session.release)

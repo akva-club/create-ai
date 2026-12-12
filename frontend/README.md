@@ -54,14 +54,20 @@ still go to the backend.
 | `src/api/types.ts` | Re-exports of the published contracts |
 | `src/api/mock.ts` | In-browser `ProjectApi` for `VITE_API=mock` |
 | `src/projects/useProject.ts` | Loads the release's saved project for the sections |
-| `src/lib/brief.ts` | Guided field validation and minor-unit conversion |
-| `src/lib/persist.ts` | Account-scoped browser draft state |
+| `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
+| `src/briefs/briefForm.ts` | Guided field validation and minor-unit conversion |
+| `src/sessions/persist.ts` | Account-scoped browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
-| `src/features/IntakeAnalysis.tsx` | Model replies and provider-observed source fields |
-| `src/features/Brief.tsx` | Guided input and server-acknowledged brief persistence |
-| `src/features/Creators.tsx`, `Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
-| `src/features/Plan.tsx`, `Budget.tsx` | Campaign plan and creator rates |
-| `src/features/Research.tsx`, `Video.tsx` | Idea research and the video template studio |
+| `src/intake/` | Model replies and provider-observed source fields |
+| `src/briefs/Brief.tsx` | Guided input and server-acknowledged brief persistence |
+| `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
+| `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and creator rates |
+| `src/research/Research.tsx`, `src/videos/Video.tsx` | Idea research and the video template studio |
+| `src/uploads/musicLink.ts` | Music link parsing |
+| `src/integrations/costs.ts` | Provider credit cost estimates |
+| `src/common/` | UI primitives (`ui.tsx`), formatting (`format.ts`), base styles |
+
+Each domain keeps its stylesheet next to its components; `src/styles.css` only sets the import order.
 
 Use the root README's live HTTP check for runtime acceptance. Pure parser checks
 are separate regression checks and do not stand in for backend integration testing.

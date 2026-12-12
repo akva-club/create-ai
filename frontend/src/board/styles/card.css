@@ -1,0 +1,156 @@
+/* ---------- Card = vinyl sleeve ---------- */
+.bcard {
+  position: absolute;
+  width: var(--cardW);
+  height: var(--cardH);
+  cursor: pointer;
+  border-radius: 12px;
+}
+.bcard:focus-visible {
+  outline-offset: 6px;
+}
+/* Cards slide out from under the central block (enter); an expanded card in flight is above it (z-index 2 inline, Board.tsx). */
+.ask {
+  z-index: 1;
+}
+/* Contact shadow on the "table": does not tilt with the card. */
+.bfloor {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: -26px;
+  height: 46px;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.7), transparent);
+  transition: transform 0.35s var(--ease), opacity 0.35s var(--ease);
+}
+body:not(.flying) .bcard:hover .bfloor {
+  transform: scale(0.9, 0.8);
+  opacity: 0.6;
+}
+.tilt {
+  width: 100%;
+  height: 100%;
+  transform: perspective(900px) rotateX(var(--ty, 0deg)) rotateY(var(--tx, 0deg)) translateY(var(--lift, 0px)) scale(var(--press, 1));
+  transition: transform 0.3s var(--ease);
+}
+.bcard:hover .tilt {
+  --lift: -8px;
+}
+.bcard:active .tilt {
+  --press: 0.97;
+}
+body.flying .tilt {
+  transform: none;
+  transition: none;
+}
+/* Shadow and the stack of sleeves behind: a separate block without filter, repainted only on hover. */
+.bshadow {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  box-shadow: var(--lift-shadow);
+}
+.bshadow::before,
+.bshadow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: #1a1a18;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 18px rgba(0, 0, 0, 0.5);
+  transition: transform 0.35s var(--ease);
+}
+.bshadow::before {
+  transform: translate(10px, -9px) rotate(2.2deg) scale(0.96);
+  opacity: 0.55;
+}
+.bshadow::after {
+  transform: translate(5px, -5px) rotate(1.1deg) scale(0.98);
+}
+body:not(.flying) .bcard:hover .bshadow::before {
+  transform: translate(18px, -16px) rotate(4deg) scale(0.96);
+}
+body:not(.flying) .bcard:hover .bshadow::after {
+  transform: translate(9px, -9px) rotate(2deg) scale(0.98);
+}
+/* Light edge (bevel) and cursor glare over the cover. */
+.bedge {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+.bedge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.08), transparent 70%);
+  transition: opacity 0.3s var(--ease);
+}
+body:not(.flying) .bcard:hover .bedge::after {
+  opacity: 1;
+}
+/* In flight the card decor switches instantly, like .tilt: a transition would turn it into an animated layer in .board,
+   which Chrome rasterizes at ×1/k·DPR (blur shadows cost 50–100 ms of GPU per frame, tile flicker). */
+body.flying .bfloor,
+body.flying .bshadow::before,
+body.flying .bshadow::after,
+body.flying .bedge::after {
+  transition: none;
+}
+/* At rest: the card window in page px under a uniform scale(k), the page without transform, rounding via clip-path.
+   The same picture as reveal o=0. With a transform on .pg or a rounded overflow clip (border-radius) over
+   the h1/tile poses, Chrome does not merge the card into the board layer, and in flight every neighbouring card is its own layer
+   at ×1/k·DPR (thousands of empty tiles, flicker). */
+.clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--cardW) * var(--ck));
+  height: calc(var(--cardH) * var(--ck));
+  overflow: hidden;
+  contain: strict;
+  transform-origin: 0 0;
+  transform: scale(calc(1 / var(--ck)));
+  clip-path: inset(0 round calc(12px * var(--ck)));
+  background: var(--page);
+}
+.pg {
+  width: var(--vw);
+  height: var(--vh);
+  transform-origin: 0 0;
+}
+/* Open card (Board.tsx): a thumbnail-sized window + page counter-scale + border-radius; this is what the reveal
+   animates (engine.ts). It is also the last in the board paint order: everything painted after an animated .clip
+   Chrome moves into overlap layers. */
+.bcard.open {
+  z-index: 2;
+}
+.bcard.open .clip {
+  width: var(--miniW);
+  height: var(--miniH);
+  transform: scale(var(--sx0), var(--sy0));
+  clip-path: none;
+  border-radius: var(--r0);
+}
+.bcard.open .pg {
+  transform: scale(var(--pgx0), var(--pgy0));
+}
+.bcard .sec-h1 {
+  transform: var(--h1);
+}
+.bcard .tiles {
+  transform: var(--tl);
+}
+.bcard .page-main {
+  transform: var(--pm);
+}
+.bcard .mini-hide {
+  opacity: 0;
+}

@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Search, Shuffle } from 'lucide-react'
 import { getProjectApi } from '../api/client'
 import type { IdeaResearchRun, Project } from '../api/types'
-import { compact, pct, shortDate } from '../lib/format'
+import { compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag } from '../ui'
+import { Badge, Empty, MockTag, Button, ErrorText, Field, Section, Stats, Warnings } from '../common/ui'
 
 export const LANGS = [
   ['uk', 'Ukrainian'],
@@ -19,7 +19,7 @@ export interface PickedIdea {
   title: string
 }
 
-/** Idea research: queries suggested by ideaResearchPlan, an explicit priced run, regroup for 0 API credits, and run history. */
+/** "Research ideas": queries from ideaResearchPlan (no HTTP), an explicit run with a price, regroup for 0 API credits, run history. */
 export default function Research({ project, reload, onUse }: { project: Project; reload(): Promise<void>; onUse(idea: PickedIdea): void }) {
   const brief = project.brief!
   const [queries, setQueries] = useState<string[]>(['', '', ''])
@@ -28,7 +28,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Query suggestions load once per brief version; this is not a paid action.
+  // Query suggestions are read from the API once per brief version; this is not a paid action.
   useEffect(() => {
     let alive = true
     getProjectApi().ideaResearchPlan(project.id, [], 7).then(
@@ -57,8 +57,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
   }
 
   return (
-    <section className="cr" aria-label="Idea research">
-      <h2 className="dr-h">Research ideas</h2>
+    <Section title="Research ideas">
       <p className="muted">
         Reads popular TikTok videos for up to three queries in the chosen window and groups their captions into up to three ideas. It looks at text only, not frames or sound, and one
         snapshot does not prove a trend.
@@ -71,10 +70,9 @@ export default function Research({ project, reload, onUse }: { project: Project;
         }}
       >
         {queries.map((q, i) => (
-          <label key={i} className="vd-field">
-            <span>Query {i + 1}</span>
+          <Field key={i} label={`Query ${i + 1}`}>
             <input value={q} maxLength={180} onChange={(e) => setQueries(queries.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i ? 'optional' : 'required'} />
-          </label>
+          </Field>
         ))}
         <fieldset className="vd-seg">
           <legend>Window</legend>
@@ -94,18 +92,14 @@ export default function Research({ project, reload, onUse }: { project: Project;
         </div>
       </form>
 
-      {error && (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
 
       {!run ? (
         <Empty title="No research yet">Check the queries and press Research.</Empty>
       ) : (
         <Run project={project} run={run} busy={busy} setRunId={setRunId} onUse={onUse} onRegroup={() => act('regroup', () => getProjectApi().regroupIdeaResearch(project.id, run.id))} />
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -134,9 +128,9 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
           {run.creditsCharged} credits
         </span>
         {!current && <Badge tone="warn">Older brief</Badge>}
-        <button type="button" className="btn-ghost cr-btn cr-filter" disabled={!!busy || !current || !d.videos.length} onClick={onRegroup} title="Regroups the saved videos; no TikTok request">
-          <Shuffle size={14} /> {busy === 'regroup' ? 'Regrouping…' : 'Retry LLM · 0 API credits'}
-        </button>
+        <Button className="cr-filter" icon={<Shuffle size={14} />} busy={busy === 'regroup' && 'Regrouping…'} disabled={!!busy || !current || !d.videos.length} onClick={onRegroup} title="Regroups the saved videos; no TikTok request">
+          Retry LLM · 0 API credits
+        </Button>
       </div>
       {run.error && <p className="cr-small">{run.error}</p>}
       <p className="cr-small">
@@ -170,34 +164,17 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
               </p>
               <p className="cr-bio">{idea.proposal}</p>
               <p>Hook: “{idea.hook}”</p>
-              <dl className="cr-stats">
-                <div>
-                  <dt>Score</dt>
-                  <dd>{idea.score}</dd>
-                </div>
-                <div>
-                  <dt>Videos</dt>
-                  <dd>{idea.sampleSize}</dd>
-                </div>
-                <div>
-                  <dt>Authors</dt>
-                  <dd>{idea.knownCreatorCount}</dd>
-                </div>
-                <div>
-                  <dt>ER</dt>
-                  <dd>{pct(idea.medianEr)}</dd>
-                </div>
-              </dl>
-              {idea.warnings.length > 0 && (
-                <p className="cr-warn">
-                  {idea.warnings.map((w) => (
-                    <Badge key={w} tone="warn">
-                      {w}
-                    </Badge>
-                  ))}
-                  <span className="cr-small">ER from {idea.validErSampleSize} videos</span>
-                </p>
-              )}
+              <Stats
+                items={[
+                  ['Score', idea.score],
+                  ['Videos', idea.sampleSize],
+                  ['Authors', idea.knownCreatorCount],
+                  ['ER', pct(idea.medianEr)],
+                ]}
+              />
+              <Warnings items={idea.warnings}>
+                <span className="cr-small">ER from {idea.validErSampleSize} videos</span>
+              </Warnings>
               <details className="cr-small">
                 <summary>Reference videos ({idea.referenceVideos.length})</summary>
                 <ul className="pl-list">
@@ -212,9 +189,9 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
                 </ul>
                 <p className="muted">{d.scoreFormula}</p>
               </details>
-              <button type="button" className="btn-primary cr-btn vd-use" disabled={!current} onClick={() => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
+              <Button variant="primary" className="vd-use" disabled={!current} onClick={() => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
                 Use idea
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

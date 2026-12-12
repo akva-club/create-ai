@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { IntakeMessage, IntakeResponse, SourceObservation } from '../api/types'
-import { parseMusicLink } from '../lib/musicLink'
+import { parseMusicLink } from '../uploads/musicLink'
 
 /** Show only observed fields, keeping missing provider data visibly unknown. */
 function SourceFacts({ source }: { source: SourceObservation }): ReactNode {

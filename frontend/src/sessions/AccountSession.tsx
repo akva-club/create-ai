@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { getApiClient } from '../api/client'
 import type { AuthProvider, SessionState } from '../api/types'
-import { scopeToUser } from '../lib/persist'
+import { scopeToUser } from './persist'
 import { callbackMessage, SESSION_EXPIRED_EVENT } from './contracts'
 
 const PROVIDERS: readonly [AuthProvider, string][] = [['google', 'Google'], ['apple', 'Apple']]

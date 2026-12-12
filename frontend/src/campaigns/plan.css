@@ -1,0 +1,60 @@
+/* ---------- Plan section ---------- */
+.pl-missing {
+  color: var(--warn);
+  font-size: 13px;
+}
+.pl-strategy {
+  max-width: 72ch;
+  line-height: 1.55;
+}
+.pl-days {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pl-days li {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.pl-date {
+  font: 12px var(--f-mono);
+  color: var(--muted);
+}
+.pl-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pl-who {
+  color: var(--info);
+  font-size: 13px;
+}
+.pl-shots,
+.pl-list {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  font-size: 13px;
+  list-style: decimal;
+}
+.pl-list {
+  list-style: disc;
+  margin-top: 6px;
+}
+.pl-ev a {
+  color: var(--info);
+}
+
+@media (max-width: 640px) {
+  .pl-days li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

@@ -1,0 +1,188 @@
+/* ---------- Section page ---------- */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: none;
+  overflow: auto;
+  scrollbar-width: none;
+  background: var(--page);
+  transform-origin: 0 0;
+  outline: none;
+}
+.page::-webkit-scrollbar {
+  display: none;
+}
+.sec {
+  position: relative;
+  min-height: 100%;
+  background: var(--page);
+}
+.hero {
+  position: relative;
+  background: var(--tone);
+}
+.hero-body {
+  position: relative;
+  box-sizing: border-box;
+  min-height: max(230px, 34vh);
+  /* the top leaves room for the "Board" button (top 72 + 34) */
+  padding: 118px 48px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+/* Large catalog number: decor, not animated; the right edge follows the width visible in the card (CARD_W/k). */
+.num {
+  position: absolute;
+  left: calc(var(--cardW) * var(--ck) - 40px);
+  bottom: 0;
+  transform: translateX(-100%);
+  font: 700 calc(max(230px, 34vh) * 0.82) / 0.8 var(--f-head);
+  letter-spacing: -0.03em;
+  color: rgba(255, 255, 255, 0.045);
+  pointer-events: none;
+  user-select: none;
+}
+.cat {
+  position: absolute;
+  top: 36px;
+  left: calc(var(--cardW) * var(--ck) - 40px);
+  transform: translateX(-100%);
+  font: 500 12px var(--f-mono);
+  letter-spacing: 0.14em;
+  color: rgba(239, 235, 227, 0.55);
+  white-space: nowrap;
+}
+.ext {
+  position: relative;
+  height: var(--heroExt, 0px);
+}
+.back {
+  position: absolute;
+  top: 72px;
+  left: 48px;
+  height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  background: rgba(10, 10, 9, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  font: 500 12px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.kicker {
+  position: relative;
+  font: 500 12px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgba(239, 235, 227, 0.7);
+}
+.kicker b {
+  /* text accent: a lighter burgundy shade, otherwise it gets lost on dark */
+  color: var(--accent-hi);
+  font-weight: 500;
+}
+.sec-h1 {
+  position: relative;
+  z-index: 2;
+  width: fit-content;
+  margin: 10px 0 10px;
+  font: 600 clamp(52px, 7.5vw, 112px) / 0.9 var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: -0.005em;
+  transform-origin: 0 0;
+}
+.desc {
+  position: relative;
+  font-size: 15px;
+  color: rgba(239, 235, 227, 0.72);
+  max-width: 560px;
+}
+.tiles {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  margin: 22px 0 0;
+  transform-origin: 0 0;
+}
+.tiles > div {
+  padding: 0 24px;
+  border-left: 1px solid var(--line-2);
+}
+.tiles > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.tiles dt {
+  font: 500 10.5px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.tiles dd {
+  margin: 4px 0 0;
+  font: 500 24px/1.1 var(--f-head);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* Preview in the header strip under the title; sizes in card px via zoom 1/k. */
+.peek {
+  position: absolute;
+  left: 0;
+  top: 0;
+  zoom: var(--ck);
+  width: var(--cardW);
+  height: calc(var(--heroExt) / var(--ck));
+  box-sizing: border-box;
+  padding: 0 22px 10px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+.peek::before {
+  content: '';
+  position: absolute;
+  left: 22px;
+  top: 32%;
+  bottom: 32%;
+  width: 2px;
+  background: var(--accent);
+}
+.peek strong {
+  font: 500 14px var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.peek span {
+  font: 400 9.5px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(239, 235, 227, 0.55);
+}
+/* The body paints only the background: during a flight it is a solid color layer without rasterization. */
+.page-main {
+  position: relative;
+  z-index: 1;
+  margin-top: calc(-1 * var(--heroExt, 0px));
+  min-height: calc(var(--heroExt, 0px) + 50vh);
+  background: var(--page);
+  transform-origin: 0 0;
+}
+.page-content {
+  padding: 32px 48px;
+  animation: fade-up 0.35s var(--ease) both;
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}

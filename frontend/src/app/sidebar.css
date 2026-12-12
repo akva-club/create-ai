@@ -1,0 +1,270 @@
+/* ---------- Sidebar: new release and history ---------- */
+/* The panel sits over the board, the board fills the screen; --side is the margin the board fits with on both sides (Board.tsx).
+   An open section page (.page, z 40) covers it: the section fills the screen. */
+:root {
+  --side: 0px;
+}
+@media (min-width: 1100px) {
+
+  :root {
+    --side: 220px;
+  }
+}
+/* The collapsed panel (or one without releases) slides out to the left; visibility keeps its buttons out of Tab order. */
+.side {
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 0.25s var(--ease), visibility 0s 0.25s;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 38;
+  width: 220px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 8px;
+  background: var(--well);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.side-on .side {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.25s var(--ease);
+}
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 8px 6px;
+}
+.side-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0;
+  border-radius: 8px;
+}
+.side-brand .logo {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+}
+.side-brand b {
+  font: 600 15px var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.logo {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 14px var(--f-head);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: 13px var(--f-text);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.side-list .side-item {
+  display: block;
+  line-height: 30px;
+}
+.side-item:hover {
+  background: var(--surface);
+}
+.side-item[aria-current] {
+  background: var(--surface-2);
+}
+.side-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.side-h {
+  margin: 14px 8px 4px;
+  font: 500 11px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.side-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* History row: title + ⋯ (visible on hover, focus, and for the current one). */
+.side-row {
+  position: relative;
+}
+.side-row .side-item {
+  padding-right: 34px;
+}
+.side-more {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.side-row:hover .side-more,
+.side-row:focus-within .side-more,
+.side-item[aria-current] + .side-more {
+  opacity: 1;
+}
+.side-more:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.side-more:focus-visible {
+  outline: 2px solid var(--accent);
+  opacity: 1;
+}
+.side-sec .side-h {
+  padding-right: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-sec .side-more {
+  top: auto;
+  bottom: -4px;
+  transform: none;
+}
+.side-arch summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+}
+.side-arch summary::-webkit-details-marker {
+  display: none;
+}
+.side-arch summary svg {
+  transition: transform 0.15s;
+}
+.side-arch[open] summary svg {
+  transform: rotate(90deg);
+}
+.side-arch .side-item {
+  color: var(--muted);
+}
+
+.menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--lift-shadow);
+}
+.menu hr {
+  margin: 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--line-2);
+}
+.menu-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 8px 4px;
+  font: 500 12px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.menu-i {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: 14px var(--f-text);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.menu-i.sub {
+  padding-left: 30px;
+}
+.menu-i:hover,
+.menu-i:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+.menu-i.danger {
+  color: var(--err);
+}
+/* Button that expands the collapsed panel; above the release block, which has 16 px at the top (EDGE in engine.ts). */
+.side-toggle {
+  position: fixed;
+  top: 6px;
+  left: 8px;
+  z-index: 39;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 8px;
+}
+body.flying .side-toggle {
+  visibility: hidden;
+}
+/* Narrow window: the panel is a drawer over the board, the board has no margin (--side 0). */
+@media (max-width: 1099px) {
+  .side {
+    box-shadow: var(--lift-shadow);
+  }
+}
+/* Re-attaching the audio file after a reload. */
+.ask-url .btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+}

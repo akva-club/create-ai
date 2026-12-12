@@ -1,6 +1,6 @@
 import type { BriefInput } from '../api/types'
 
-
+/** Brief form fields as typed text; only parseBrief turns them into BriefInput. */
 export interface BriefForm {
   freeText: string
   genre: string
@@ -20,14 +20,14 @@ export const EMPTY_BRIEF: BriefForm = { freeText: '', genre: '', keywords: '', l
 const MAX_BUDGET_MINOR = 100_000_000
 const MAX_KEYWORDS = 20
 
-
+/** List split by comma/semicolon/newline: trimmed, without empty entries and duplicates. */
 export const splitList = (s: string) => [...new Set(s.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))]
 
 const regions = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' })
-
+// shortcut: a "known region" per ICU rather than an exact ISO 3166-1 table (EU/UN pass too); the backend validates finally.
 export const countryName = (code: string) => (/^[A-Z]{2}$/.test(code) && code !== 'ZZ' ? regions.of(code) : undefined)
 
-
+/** Decimal number with ≤ 2 fractional digits → integer ×100 (EUR → cents, % → bps) without float error. */
 export function hundredths(s: string): number | null {
   const t = s.replace(/[\s ]/g, '').replace(',', '.')
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return null
@@ -41,7 +41,7 @@ function validDate(s: string) {
   return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s)
 }
 
-
+/** saveBrief rules from the API contract. Critical fields come only from form fields, not from free text. */
 export function parseBrief(f: BriefForm): { input: BriefInput | null; errors: BriefErrors } {
   const e: BriefErrors = {}
   const genre = f.genre.trim()
@@ -79,7 +79,7 @@ export function parseBrief(f: BriefForm): { input: BriefInput | null; errors: Br
   }
 }
 
-
+/** Brief interview questions: one per BriefInput field, in conversation order. */
 export const BRIEF_QUESTIONS: [keyof BriefForm, string][] = [
   ['freeText', 'Tell me about the release: the mood, the story, who it is for.'],
   ['genre', 'What genre is it?'],

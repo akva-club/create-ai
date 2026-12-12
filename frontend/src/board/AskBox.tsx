@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Paperclip } from 'lucide-react'
+import { ArrowUp, Paperclip } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IntakeMessage } from '../api/types'
-import { IntakeAnalysis } from '../features/IntakeAnalysis'
-import Brief from '../features/Brief'
-import { load, save } from '../lib/persist'
+import { IntakeAnalysis } from '../intake/IntakeAnalysis'
+import Brief from '../briefs/Brief'
+import { load, save } from '../sessions/persist'
 import { EASE_UI, ease3, finished } from './engine'
 
 export interface Release {
@@ -38,6 +38,7 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   const [pending, setPending] = useState(false)
   const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
+  const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const [reattached, setReattached] = useState<string | null>(null)
@@ -245,14 +246,30 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
           {conversation?.result.source?.kind === 'track' && <button type="button" className="btn-primary" disabled={pending} onClick={useTrack}>Use this track</button>}
         </div>
       </>}
-      <div className="ask-row">
+      {/* Only file drags are intercepted: dropping text into the input keeps the native behavior. */}
+      <div
+        className={`ask-row${dragging ? ' dragging' : ''}`}
+        onDragOver={(e) => {
+          if (pending || !e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
+        onDrop={(e) => {
+          const f = e.dataTransfer.files[0]
+          if (!f) return
+          e.preventDefault()
+          setDragging(false)
+          take(fromFile(f))
+        }}
+      >
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe your task or paste a track / TikTok profile link" aria-label="Release task" maxLength={2000} disabled={pending} aria-invalid={!!error} autoFocus />
         <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden disabled={pending} onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />
         <button type="button" className="btn-ghost square" disabled={pending} aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} />
         </button>
         <button type="submit" className="btn-primary square" disabled={pending || !text.trim()} aria-label="Analyze task">
-          <ArrowRight size={18} />
+          <ArrowUp size={18} />
         </button>
       </div>
       <p className="err" role="alert" aria-live="polite">

@@ -1,17 +1,19 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { AskBox, type Release } from './AskBox'
 import { Feed } from './Feed'
-import { briefDone as savedDone, load, save } from '../lib/persist'
+import { briefDone as savedDone, load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import {
-  CARD_H, CARD_W, EASE_UI, animateReveal, camTransform, cardEls, farTransform, finished, fitCam, flight, geometry,
+  CARD_H, CARD_W, EASE_UI, animateReveal, askFlight, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
 } from './engine'
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-
+// Sidebar width (--side in app/sidebar.css): the board fits with this margin on both sides.
 const side = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side')) || 0
+// Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
+const SIDE_MS = 300
 
 const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i: number; g: Geo; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
@@ -23,7 +25,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
     const fy = (e.clientY - r.top) / r.height
     t.style.setProperty('--tx', `${(fx - 0.5) * 12}deg`)
     t.style.setProperty('--ty', `${-(fy - 0.5) * 12}deg`)
-
+    // Glare position in card px (CARD_W×CARD_H).
     t.style.setProperty('--mx', `${fx * CARD_W}px`)
     t.style.setProperty('--my', `${fy * CARD_H}px`)
   }
@@ -60,7 +62,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
 })
 
 export default function Board() {
-
+  // The stage after a reload comes from the saved session; a restored stage is set at once, without enter animations.
   const [boot] = useState(() => {
     const s = load()
     const release: Release | null = s.release && { ...s.release, file: null, audioUrl: null }
@@ -69,7 +71,7 @@ export default function Board() {
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side()))
-
+  // Cards appear only after the brief; before that the board has only the central block.
   const [ready, setReady] = useState(boot.ready)
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
@@ -93,7 +95,7 @@ export default function Board() {
     far.current!.style.transform = farTransform(gRef.current, c)
   }
 
-
+  // Poses of page parts in the card: after every layout and after web fonts load.
   useLayoutEffect(() => {
     const run = () =>
       cards.current.forEach((el, i) => {
@@ -110,7 +112,7 @@ export default function Board() {
     document.fonts.ready.then(run)
   }, [g])
 
-
+  // Camera: overview, or (if a section is open) a snapshot of the open state; the board "parks" in the overview.
   useLayoutEffect(() => {
     place(g.overview)
     const i = openRef.current
@@ -118,7 +120,7 @@ export default function Board() {
     if (c) setOpenInline(cardEls(c), g)
   }, [g])
 
-
+  // Track added: the camera moves smoothly from the track field to the release block (smaller scale on a short screen).
   useLayoutEffect(() => {
     if (!release || release === boot.release || reduced()) return
     const G = gRef.current
@@ -147,15 +149,17 @@ export default function Board() {
     setG(geometry(innerWidth, innerHeight, 'board', side()))
   }, [])
 
-
-
-
+  // Enter after the brief: the camera moves smoothly from the release block to the overview, the lines draw, the cards float in
+  // from the last quarter of their curve. While this plays, sections do not open (flying): the cards are not in place yet.
+  // Layout effect: animations start before the first frame, otherwise the cards are briefly visible in place.
   useLayoutEffect(() => {
     if (!ready || boot.ready || reduced()) return
     const G = gRef.current
-    const { cams } = flight(G, geometry(G.vw, G.vh, 'brief', G.side).overview, G.overview)
-    const calm = 'cubic-bezier(.3,0,.15,1)'
+    const B = geometry(G.vw, G.vh, 'brief', G.side)
+    const { cams } = flight(G, B.overview, G.overview)
+    const calm = 'cubic-bezier(.3,0,.15,1)' // zero speed at the start, long deceleration
     const anims: Animation[] = [
+      board.current!.querySelector('.ask')!.animate(askFlight(B, G, cams), { duration: 2200, easing: 'linear' }),
       board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), { duration: 2200, easing: 'linear' }),
     ]
@@ -189,7 +193,7 @@ export default function Board() {
     setLanded(true)
   }
 
-
+  /** snap: no flight, open state at once (direct #p= link / reload). */
   const flyIn = useCallback(async (i: number, snap = false) => {
     const el = cards.current[i]
     if (flying.current || openRef.current != null || !el) return
@@ -201,7 +205,7 @@ export default function Board() {
     const p = poses.current[i]
     page.current!.style.setProperty('--heroExt', `${p.ext}px`)
     document.body.classList.add('flying')
-    el.classList.add('open')
+    el.classList.add('open') // above neighbours and rounded via border-radius (board/styles/card.css)
 
     if (snap || reduced()) {
       setOpenInline(c, G)
@@ -225,7 +229,7 @@ export default function Board() {
     await finished(anims)
     setOpenInline(c, G)
     tint.current!.style.opacity = '.18'
-
+    // Parking: while the page covers the board, its transform is the overview one, not ×1/k (otherwise Chrome rasterizes at ×5).
     place(G.overview)
     board.current!.style.willChange = far.current!.style.willChange = ''
     anims.forEach((a) => a.cancel())
@@ -275,7 +279,7 @@ export default function Board() {
     const anims = [
       board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), lin),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
-
+      // The live page rides over its thumbnail and fades out by 55% of the flight.
       pg.animate(
         cams.map((cm) => ({ transform: `translate(${G.vw / 2 + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k})` })),
         lin,
@@ -290,7 +294,7 @@ export default function Board() {
     anims.forEach((x) => x.cancel())
   }, [])
 
-
+  // URL: #p=<section>. Before opening, push a board entry to history so "Back" leads to the board.
   const openSection = useCallback(
     (i: number) => {
       if (flying.current || openRef.current != null) return
@@ -309,9 +313,9 @@ export default function Board() {
   }, [flyOut])
 
   useEffect(() => {
-
-
-
+    // #p= on load: the section opens with snap if the board already exists (brief done), otherwise the hash is removed.
+    // A direct link without our history entry: push a board entry under it so "Back"/Esc lead to the board.
+    // openRef: StrictMode runs the effect twice; the second time the section is already open.
     if (openRef.current == null) {
       const p = /^#p=(.+)$/.exec(location.hash)?.[1]
       const j = SECTIONS.findIndex((s) => s.id === p)
@@ -324,7 +328,7 @@ export default function Board() {
       } else if (location.hash) history.replaceState(null, '', location.pathname)
     }
     const onPop = () => {
-      if (flying.current) return
+      if (flying.current) return // deliberate simplification: popstate during a flight is ignored
       const j = SECTIONS.findIndex((s) => s.id === history.state?.p)
       if (j >= 0 && openRef.current == null) flyIn(j)
       else if (j < 0 && openRef.current != null) flyOut()
@@ -332,7 +336,21 @@ export default function Board() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && openRef.current != null && !document.querySelector('dialog[open]')) back()
     }
-    const onResize = () => setG(geometry(innerWidth, innerHeight, stage.current, side()))
+    // Panel toggle (same window size): the board re-fits frame by frame together with the sliding panel, not in one jump.
+    let raf = 0
+    const onResize = () => {
+      cancelAnimationFrame(raf)
+      const G = gRef.current
+      const [from, to] = [G.side, side()]
+      if (from === to || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to))
+      const t0 = performance.now()
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / SIDE_MS)
+        setG(geometry(innerWidth, innerHeight, stage.current, from + (to - from) * ease3(t)))
+        if (t < 1) raf = requestAnimationFrame(step)
+      }
+      raf = requestAnimationFrame(step)
+    }
     addEventListener('popstate', onPop)
     addEventListener('keydown', onKey)
     addEventListener('resize', onResize)
@@ -340,6 +358,7 @@ export default function Board() {
       removeEventListener('popstate', onPop)
       removeEventListener('keydown', onKey)
       removeEventListener('resize', onResize)
+      cancelAnimationFrame(raf)
     }
   }, [flyIn, flyOut, back])
 
@@ -359,6 +378,7 @@ export default function Board() {
     '--ck': 1 / g.k,
     '--askW': `${g.ask[0]}px`,
     '--askH': `${g.ask[1]}px`,
+    '--askQ': g.askQ,
   } as CSSProperties
 
   return (
@@ -376,7 +396,11 @@ export default function Board() {
               ))}
             </svg>
           )}
-          <AskBox release={release} onCreate={create} onBriefDone={briefDone} />
+          <AskBox
+            release={release}
+            onCreate={create}
+            onBriefDone={briefDone}
+          />
           {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} onOpen={openSection} setRef={setRef} />)}
         </div>
         <div className="vignette" />

@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF } from '../src/lib/brief.ts'
-import { EMPTY, briefDone, parse, parseStore, load, save, scopeToUser } from '../src/lib/persist.ts'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF } from '../src/briefs/briefForm.ts'
+import { EMPTY, briefDone, parse, parseStore, load, save, scopeToUser } from '../src/sessions/persist.ts'
 
 const release = { title: 'Night drive', url: 'https://open.spotify.com/track/x', cover: 'https://i.scdn.co/a.jpg', source: 'Spotify', artistHint: null }
 const brief = { msgs: [{ from: 'ai', text: 'Q' }, { from: 'me', text: 'A' }], form: { ...EMPTY_BRIEF, freeText: 'A' }, step: 1, text: 'dra' }

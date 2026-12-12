@@ -1,0 +1,26 @@
+/* ---------- Primitives ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font: 500 10.5px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.badge-ok { color: var(--ok); background: rgba(127, 214, 174, 0.16); }
+.badge-warn { color: var(--warn); background: rgba(242, 196, 107, 0.12); }
+.badge-err { color: var(--err); background: rgba(229, 72, 77, 0.14); }
+.badge-info { color: var(--info); background: rgba(168, 210, 245, 0.12); }
+.badge-muted { color: var(--muted); background: var(--surface); }
+.empty {
+  padding: 28px;
+  text-align: center;
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+}
+.empty p {
+  color: var(--muted);
+  margin-top: 4px;
+}

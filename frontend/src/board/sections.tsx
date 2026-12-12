@@ -3,12 +3,12 @@ import { ArrowLeft } from 'lucide-react'
 import type { Project } from '../api/types'
 import { getProjectApi } from '../api/client'
 import type { ProjectState } from '../projects/useProject'
-import { MockTag } from '../ui'
-import Creators from '../features/Creators'
-import Plan from '../features/Plan'
-import Budget from '../features/Budget'
-import Video from '../features/Video'
-import Marketing from '../features/Marketing'
+import { MockTag } from '../common/ui'
+import Creators from '../creators/Creators'
+import Plan from '../campaigns/Plan'
+import Budget from '../creators/Budget'
+import Video from '../videos/Video'
+import Marketing from '../campaigns/Marketing'
 
 export interface Section {
   id: string
@@ -19,17 +19,17 @@ export interface Section {
   Body: ComponentType<{ project: Project; reload(): Promise<void> }>
 }
 
-
-
+// Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
+// shortcut: tiles/peek are static empty states; compute them from Project once data is connected.
 export const SECTIONS: Section[] = [
   { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'], Body: Creators },
-  { id: 'plan', title: 'Plan', desc: 'A 7-day plan and two scripts from the local model.', tiles: [['Plan', 'none'], ['Readiness', '2 missing'], ['Versions', '0']], peek: ['Plan not generated', 'missing: brief'], Body: Plan },
+  { id: 'plan', title: 'Content plan', desc: 'A 7-day content calendar: what each creator posts, when, and with which script.', tiles: [['Days', '0/7'], ['Posts', '0'], ['Scripts', '0/2']], peek: ['No content plan yet', 'missing: brief'], Body: Plan },
   { id: 'budget', title: 'Budget', desc: 'Creator rates, reserve and what is left, in EUR.', tiles: [['Budget', '—'], ['Remaining', '—'], ['Unknown rates', '0']], peek: ['Budget not set', 'it comes from the brief'], Body: Budget },
   { id: 'video', title: 'Video', desc: 'Idea research, a three-scene template and a real MP4.', tiles: [['Research', '0'], ['Templates', '0'], ['Renders', '0']], peek: ['No template yet', 'start with idea research'], Body: Video },
   { id: 'marketing', title: 'Marketing', desc: 'Release marketing: channels, timing and results.', tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'], Body: Marketing },
 ]
 
-
+/** The same page for the card (mini) and for the open section. */
 export function SectionPage({ sec, index, mini, landed, onBack, project }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState }) {
   return (
     <div className="sec">

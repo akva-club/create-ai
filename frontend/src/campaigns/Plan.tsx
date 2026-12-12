@@ -3,12 +3,12 @@ import { Sparkles } from 'lucide-react'
 import { getProjectApi } from '../api/client'
 import type { CampaignRun, Project, VideoSnapshot } from '../api/types'
 import { errorText } from '../api/errors'
-import { Badge, Empty, MockTag } from '../ui'
+import { Badge, Empty, MockTag, Button, ErrorText, Section } from '../common/ui'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' })
 
-/** What generateCampaign still needs: a brief, a search of the current brief version and a shortlisted creator from it. */
+/** What generateCampaign is missing: a brief, a search for the current brief version, and at least one creator from it in the shortlist. */
 function readiness(project: Project) {
   const brief = project.brief
   const search = brief ? (project.searches.find((s) => s.briefRevisionId === brief.id) ?? null) : null
@@ -17,7 +17,7 @@ function readiness(project: Project) {
   return { search, crew, missing }
 }
 
-/** Content plan: strategy, 7 days and two scripts. Generation is an explicit action and spends no TikTok credits. */
+/** Content plan: strategy, 7 days, two scripts. Generation is an explicit action, without TikTok credits. */
 export default function Plan({ project, reload }: { project: Project; reload(): Promise<void> }) {
   const [runId, setRunId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,17 +53,13 @@ export default function Plan({ project, reload }: { project: Project; reload(): 
           </p>
         )}
         <div>
-          <button type="button" className="btn-primary cr-btn pl-go" disabled={busy || !!missing} onClick={generate}>
-            <Sparkles size={15} /> {busy ? 'Generating… up to a minute' : run ? 'Generate a new version' : 'Generate the plan'}
-          </button>
+          <Button variant="primary" className="pl-go" icon={<Sparkles size={15} />} busy={busy && 'Generating… up to a minute'} disabled={!!missing} onClick={generate}>
+            {run ? 'Generate a new version' : 'Generate the plan'}
+          </Button>
         </div>
       </section>
 
-      {error && (
-        <p className="err" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
 
       {!run ? <Empty title="No plan yet">{missing ? 'Complete the missing step above first.' : 'Press Generate the plan.'}</Empty> : <Campaign project={project} run={run} setRunId={setRunId} />}
     </div>
@@ -128,18 +124,13 @@ function Campaign({ project, run, setRunId }: { project: Project; run: CampaignR
         {r && latest && project.searches[0] && r.searchRunId !== project.searches[0].id && <Badge tone="warn">Newer search exists</Badge>}
       </section>
       {run.status === 'TEMPLATE_FALLBACK' && <p className="cr-small">Template copy, not model output{run.error ? `: ${run.error}` : '.'}</p>}
-      {run.status === 'FAILED' && (
-        <p className="err" role="alert">
-          {run.error || 'Generation failed.'}
-        </p>
-      )}
+      {run.status === 'FAILED' && <ErrorText>{run.error || 'Generation failed.'}</ErrorText>}
 
       {r && (
         <>
           <p className="pl-strategy">{r.strategy}</p>
 
-          <section aria-label="7-day calendar">
-            <h2 className="dr-h">7 days</h2>
+          <Section title="7 days" className="">
             <ol className="pl-days">
               {r.planItems.map((it) => (
                 <li key={it.dayOffset}>
@@ -154,10 +145,9 @@ function Campaign({ project, run, setRunId }: { project: Project; run: CampaignR
                 </li>
               ))}
             </ol>
-          </section>
+          </Section>
 
-          <section aria-label="Scripts">
-            <h2 className="dr-h">Scripts</h2>
+          <Section title="Scripts" className="">
             <ul className="cr-grid">
               {r.videoScripts.map((s) => (
                 <li key={s.id} className="cr-card">
@@ -174,7 +164,7 @@ function Campaign({ project, run, setRunId }: { project: Project; run: CampaignR
                 </li>
               ))}
             </ul>
-          </section>
+          </Section>
 
           {r.assumptions.length > 0 && (
             <details className="cr-small">

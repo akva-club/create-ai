@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from '../lib/brief'
-import { load, save, type Msg } from '../lib/persist'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from './briefForm'
+import { load, save, type Msg } from '../sessions/persist'
 import { getProjectApi } from '../api/client'
 import type { BriefRevision } from '../api/types'
 import type { Release } from '../board/AskBox'
@@ -11,7 +11,7 @@ const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric'
 const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' })
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-
+/** Month grid (weeks start on Monday) for the start date question; clicking a day answers YYYY-MM-DD. */
 function Calendar({ onPick }: { onPick(date: string): void }) {
   const today = new Date()
   const [m, setM] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
@@ -55,8 +55,56 @@ function Calendar({ onPick }: { onPick(date: string): void }) {
   )
 }
 
+const stripes = (dir: 'h' | 'v', colors: string[]) =>
+  colors.map((c, i) =>
+    dir === 'h' ? <rect key={i} y={(20 / colors.length) * i} width={30} height={20 / colors.length} fill={c} /> : <rect key={i} x={(30 / colors.length) * i} width={30 / colors.length} height={20} fill={c} />,
+  )
 
-function Chips({ options, multi, onPick }: { options: [string, string][]; multi?: { text: string; setText(t: string): void }; onPick(a: string): void }) {
+// Windows renders flag emoji as letters, so these are simplified SVGs (3:2) without coats of arms or stars. Keyed by country code.
+const FLAGS: Record<string, ReactNode> = {
+  UA: stripes('h', ['#0057b7', '#ffd700']),
+  GB: (
+    <svg viewBox="0 0 60 30" width={30} height={20} preserveAspectRatio="xMidYMid slice">
+      <rect width={60} height={30} fill="#012169" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" strokeWidth={6} />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#c8102e" strokeWidth={2} />
+      <path d="M30,0 v30 M0,15 h60" stroke="#fff" strokeWidth={10} />
+      <path d="M30,0 v30 M0,15 h60" stroke="#c8102e" strokeWidth={6} />
+    </svg>
+  ),
+  PL: stripes('h', ['#fff', '#dc143c']),
+  RO: stripes('v', ['#002b7f', '#fcd116', '#ce1126']),
+  MD: [...stripes('v', ['#0046ae', '#ffd200', '#cc092f']), <ellipse key="e" cx={15} cy={10} rx={2.5} ry={3.5} fill="#b07e45" />],
+  DE: stripes('h', ['#000', '#dd0000', '#ffce00']),
+  US: [
+    ...stripes('h', Array.from({ length: 13 }, (_, i) => (i % 2 ? '#fff' : '#b22234'))),
+    <rect key="c" width={12} height={(20 / 13) * 7} fill="#3c3b6e" />,
+  ],
+  ES: stripes('h', ['#aa151b', '#f1bf00', '#f1bf00', '#aa151b']),
+  FR: stripes('v', ['#0055a4', '#fff', '#ef4135']),
+  PT: [<rect key="g" width={12} height={20} fill="#006600" />, <rect key="r" x={12} width={18} height={20} fill="#ff0000" />, <circle key="c" cx={12} cy={10} r={4} fill="#ffcc00" />],
+  IT: stripes('v', ['#009246', '#fff', '#ce2b37']),
+  CZ: [...stripes('h', ['#fff', '#d7141a']), <polygon key="t" points="0,0 15,10 0,20" fill="#11457e" />],
+  LT: stripes('h', ['#fdb913', '#006a44', '#c1272d']),
+  TR: [
+    <rect key="bg" width={30} height={20} fill="#e30a17" />,
+    <circle key="a" cx={11} cy={10} r={5} fill="#fff" />,
+    <circle key="b" cx={12.25} cy={10} r={4} fill="#e30a17" />,
+    <polygon key="s" points="14.5,10 16.23,9.44 16.23,7.62 17.29,9.1 19.02,8.53 17.95,10 19.02,11.47 17.29,10.9 16.23,12.38 16.23,10.56" fill="#fff" />,
+  ],
+}
+/** A language's flag is the country where it is primary; it matches the language code except for these. */
+const LANG_COUNTRY: Record<string, string> = { uk: 'UA', en: 'GB' }
+
+const Flag = ({ code }: { code: string }) =>
+  FLAGS[code] ? (
+    <svg className="flag" viewBox="0 0 30 20" aria-hidden>
+      {FLAGS[code]}
+    </svg>
+  ) : null
+
+/** Option chips: a single choice answers at once; multiple (multi) are collected into the answer field as "a, b" and sent with the field button. */
+function Chips({ options, multi, icon, onPick }: { options: [string, string][]; multi?: { text: string; setText(t: string): void }; icon?(v: string): ReactNode; onPick(a: string): void }) {
   const on = multi ? splitList(multi.text) : []
   const has = (v: string) => on.some((x) => x.toLowerCase() === v.toLowerCase())
   const toggle = (v: string) => multi!.setText((has(v) ? on.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...on, v]).join(', '))
@@ -64,6 +112,7 @@ function Chips({ options, multi, onPick }: { options: [string, string][]; multi?
     <div className="chips">
       {options.map(([v, label]) => (
         <button key={v} type="button" className="chip" aria-pressed={multi ? has(v) : undefined} onClick={() => (multi ? toggle(v) : onPick(v))}>
+          {icon?.(v)}
           {label}
         </button>
       ))}
@@ -71,7 +120,7 @@ function Chips({ options, multi, onPick }: { options: [string, string][]; multi?
   )
 }
 
-
+/** Slider over fixed steps (the value is an integer for the answer). */
 function Slider({ label, stops, start, format, onPick }: { label: string; stops: number[]; start: number; format(v: number): string; onPick(a: string): void }) {
   const [i, setI] = useState(stops.indexOf(start))
   return (
@@ -92,10 +141,11 @@ function Slider({ label, stops, start, format, onPick }: { label: string; stops:
 const langName = new Intl.DisplayNames(['en'], { type: 'language' })
 const named = (codes: string[], name: (c: string) => string | undefined): [string, string][] => codes.map((c) => [c, name(c) ?? c])
 
+// Popular options are hints for a quick answer; a custom option can always be typed in the field.
 const PICKERS: Partial<Record<keyof BriefForm, (pick: (a: string) => void, field: { text: string; setText(t: string): void }) => ReactNode>> = {
   genre: (p) => <Chips options={['Pop', 'Hip-hop', 'Rap', 'Drill', 'R&B', 'Indie', 'Rock', 'Electronic', 'House', 'Techno', 'Phonk', 'Folk'].map((g) => [g, g])} onPick={p} />,
-  languages: (p, f) => <Chips multi={f} options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} onPick={p} />,
-  countries: (p, f) => <Chips multi={f} options={named(['UA', 'PL', 'RO', 'MD', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'CZ', 'LT'], countryName)} onPick={p} />,
+  languages: (p, f) => <Chips multi={f} options={named(['uk', 'en', 'pl', 'ro', 'de', 'es', 'fr', 'pt', 'it', 'tr'], (c) => langName.of(c))} icon={(c) => <Flag code={LANG_COUNTRY[c] ?? c.toUpperCase()} />} onPick={p} />,
+  countries: (p, f) => <Chips multi={f} options={named(['UA', 'PL', 'RO', 'MD', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'CZ', 'LT'], countryName)} icon={(c) => <Flag code={c} />} onPick={p} />,
   region: (p) => (
     <Chips options={[...['Eastern Europe', 'Western Europe', 'Central Europe', 'Baltics', 'Balkans', 'North America', 'Latin America', 'Worldwide'].map((r): [string, string] => [r, r]), ['skip', 'Skip']]} onPick={p} />
   ),
@@ -233,9 +283,25 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
               <dt>Keywords</dt>
               <dd>{input.keywords.join(', ')}</dd>
               <dt>Languages</dt>
-              <dd>{input.languages.join(', ')}</dd>
+              <dd>
+                {input.languages.map((c, i) => (
+                  <span key={c}>
+                    {i > 0 && ', '}
+                    <Flag code={LANG_COUNTRY[c] ?? c.toUpperCase()} />
+                    {c}
+                  </span>
+                ))}
+              </dd>
               <dt>Countries</dt>
-              <dd>{input.targetCountries.map(countryName).join(', ')}</dd>
+              <dd>
+                {input.targetCountries.map((c, i) => (
+                  <span key={c}>
+                    {i > 0 && ', '}
+                    <Flag code={c} />
+                    {countryName(c)}
+                  </span>
+                ))}
+              </dd>
               <dt>Region</dt>
               <dd>{input.targetRegion || '—'}</dd>
               <dt>Budget</dt>

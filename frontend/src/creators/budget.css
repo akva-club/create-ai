@@ -1,0 +1,47 @@
+/* ---------- Budget section ---------- */
+.bu-sum {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.bu-sum > div {
+  padding: 14px;
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+.bu-sum dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.bu-sum dd {
+  margin-top: 4px;
+  font: 600 18px var(--f-mono);
+}
+.bu-neg {
+  color: var(--err);
+}
+.bu-rows {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.bu-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) 160px minmax(80px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.bu-row input {
+  height: 38px;
+  padding: 0 12px;
+}
+.bu-err {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .bu-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}

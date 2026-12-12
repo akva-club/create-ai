@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, FolderInput, FolderPlus, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2 } from 'lucide-react'
-import Board from './board/Board'
-import { AccountSession } from './sessions/AccountSession'
 import {
   addSection,
   chats,
@@ -18,26 +16,26 @@ import {
   subscribe,
   type ChatItem,
   type Section,
-} from './lib/persist'
+} from '../sessions/persist'
 
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
 
-
-function Sidebar({ onGo }: { onGo(f: () => void): void }) {
+/** Sidebar: new release and release history. A separate component, so list updates do not re-render the board. */
+export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   useSyncExternalStore(subscribe, getVersion)
-
+  // Wide window: the panel sits at the side and its collapsed state is remembered. Narrow window: a drawer over the board, closed at first.
   const [open, setOpen] = useState(() => matchMedia(WIDE).matches && localStorage.getItem(SIDE_KEY) !== 'closed')
   const all = chats()
   const list = all.filter((c) => !c.archived)
   const archived = all.filter((c) => c.archived)
   const secs = sections()
   const [menu, setMenu] = useState<MenuAt | null>(null)
-
+  // While there are no releases (archived ones included), there is no panel at all.
   const on = all.length > 0 && open
-
+  // The class is set during render: the board (rendered after the panel) fits with the --side margin from the first frame.
   document.documentElement.classList.toggle('side-on', on)
-
+  // The panel appeared or hid: the board recomputes its fit (resize handler in Board.tsx).
   useLayoutEffect(() => void dispatchEvent(new Event('resize')), [on])
   const toggle = (v: boolean) => {
     setOpen(v)
@@ -47,7 +45,7 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
     if (!matchMedia(WIDE).matches) setOpen(false)
     onGo(f)
   }
-
+  // ⋯ opens the menu under the button; right click opens it under the cursor.
   const openMenu = (e: MouseEvent, at: Omit<MenuAt, 'x' | 'y'>) => {
     e.preventDefault()
     const r = e.currentTarget.getBoundingClientRect()
@@ -148,7 +146,7 @@ function Sidebar({ onGo }: { onGo(f: () => void): void }) {
                 danger
                 onClick={() => {
                   if (!confirm(`Delete "${c.title}"? This cannot be undone.`)) return
-
+                  // Deleting the open release remounts the board on another one.
                   if (c.active) go(() => deleteChat(c.id))
                   else deleteChat(c.id)
                 }}
@@ -185,12 +183,12 @@ interface MenuAt {
   section?: Section
 }
 
-
+/** Sidebar context menu: closes on an outside click, Esc or scroll; focus returns to where it was opened from. */
 function Menu({ at, onClose, children }: { at: MenuAt; onClose(): void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current!
-
+    // Keep it inside the window.
     el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - el.offsetWidth - 4))}px`
     el.style.top = `${Math.max(4, Math.min(at.y, innerHeight - el.offsetHeight - 4))}px`
     const back = document.activeElement as HTMLElement | null
@@ -230,24 +228,5 @@ function Item({ onClick, danger, sub, children }: { onClick(): void; danger?: bo
     <button type="button" role="menuitem" className={`menu-i${danger ? ' danger' : ''}${sub ? ' sub' : ''}`} onClick={onClick}>
       {children}
     </button>
-  )
-}
-
-export default function App() {
-
-  const [run, setRun] = useState(0)
-  const go = (f: () => void) => {
-    f()
-    history.replaceState(null, '', location.pathname)
-    document.body.classList.remove('flying')
-    setRun((r) => r + 1)
-  }
-  return (
-    <>
-      <AccountSession>
-        <Sidebar onGo={go} />
-        <Board key={run} />
-      </AccountSession>
-    </>
   )
 }

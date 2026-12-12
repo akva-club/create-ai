@@ -1,0 +1,192 @@
+/* ---------- Brief in the central block ---------- */
+.ask-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ask-head .ask-title .label {
+  margin-top: 0;
+}
+/* The block height is fixed: long titles and URLs stay on one line. */
+.ask-title h1,
+.ask-url {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brief {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* The block height is fixed (cards are placed from it), so the conversation scrolls inside. */
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 0 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.msg {
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.msg.ai {
+  align-self: flex-start;
+  background: var(--surface);
+  border-bottom-left-radius: 4px;
+}
+.msg.me {
+  align-self: flex-end;
+  background: rgba(122, 22, 38, 0.22);
+  border-bottom-right-radius: 4px;
+}
+.brief-sum {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 18px;
+  margin: 0 0 10px;
+}
+.brief-sum dt {
+  align-self: center;
+  font: 500 11px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.brief-sum dd {
+  margin: 0;
+}
+.brief .ask-row input {
+  height: 52px;
+  font-size: 16px;
+}
+.brief .ask-row .square {
+  width: 52px;
+  height: 52px;
+}
+/* Quick answers in the chat: chips, slider, calendar. */
+.msg.pick {
+  max-width: 92%;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip,
+.chip-send {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.chip {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line-2);
+}
+.chip:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.chip[aria-pressed='true'] {
+  background: rgba(122, 22, 38, 0.35);
+  border-color: var(--accent-hi);
+}
+.chip-send {
+  border: 0;
+}
+.slider {
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.slider output {
+  font: 600 24px/1 var(--f-head);
+}
+.slider input[type='range'] {
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--accent-hi);
+}
+.slider-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Calendar in the chat: the start date question. */
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.cal-head strong {
+  font: 500 15px var(--f-head);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.cal-nav {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 36px);
+  gap: 2px;
+  text-align: center;
+}
+.cal-wd {
+  padding: 4px 0;
+  font: 500 10px var(--f-mono);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.cal-day {
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.cal-day:hover {
+  background: var(--surface-2);
+}
+.cal-day.today {
+  box-shadow: inset 0 0 0 1px var(--accent-hi);
+}
+.brief :disabled {
+  opacity: 0.45;
+  cursor: default;
+}

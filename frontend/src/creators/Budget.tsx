@@ -1,46 +1,34 @@
 import { useState } from 'react'
 import { getProjectApi } from '../api/client'
 import type { Project, ShortlistItem } from '../api/types'
-import { hundredths } from '../lib/brief'
-import { euro } from '../lib/format'
+import { hundredths } from '../briefs/briefForm'
+import { euro } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty } from '../ui'
+import { Badge, Empty, Button, Section, Stats } from '../common/ui'
 
-/** Shortlisted creator rates and the server's budget summary; the UI shows Project.budget and computes nothing itself. */
+/** Shortlisted creator rates and the server budget summary. React recomputes nothing itself; it shows Project.budget. */
 export default function Budget({ project, reload }: { project: Project; reload(): Promise<void> }) {
   const b = project.budget
   if (!project.brief || !b) return <Empty title="A brief comes first">The budget and reserve come from the brief.</Empty>
   return (
     <div className="cr">
-      <dl className="bu-sum" aria-label="Budget summary">
-        <div>
-          <dt>Budget</dt>
-          <dd>{euro(b.budgetMinor)}</dd>
-        </div>
-        <div>
-          <dt>Reserve ({project.brief.reserveBps / 100}%)</dt>
-          <dd>{euro(b.reserveMinor)}</dd>
-        </div>
-        <div>
-          <dt>Known rates</dt>
-          <dd>{euro(b.knownCostsMinor)}</dd>
-        </div>
-        <div>
-          <dt>Remaining</dt>
-          <dd className={b.remainingMinor < 0 ? 'bu-neg' : undefined}>{euro(b.remainingMinor)}</dd>
-        </div>
-        <div>
-          <dt>Unknown rates</dt>
-          <dd>{b.unknownRates}</dd>
-        </div>
-      </dl>
+      <Stats
+        className="bu-sum"
+        label="Budget summary"
+        items={[
+          ['Budget', euro(b.budgetMinor)],
+          [`Reserve (${project.brief.reserveBps / 100}%)`, euro(b.reserveMinor)],
+          ['Known rates', euro(b.knownCostsMinor)],
+          ['Remaining', <span className={b.remainingMinor < 0 ? 'bu-neg' : undefined}>{euro(b.remainingMinor)}</span>],
+          ['Unknown rates', b.unknownRates],
+        ]}
+      />
       <p>
         {b.withinKnownBudget ? <Badge tone="ok">Within the known budget</Badge> : <Badge tone="err">Over budget</Badge>}{' '}
         {b.unknownRates > 0 && <span className="cr-small">Remaining ignores {b.unknownRates === 1 ? 'one creator' : `${b.unknownRates} creators`} without a rate.</span>}
       </p>
 
-      <section aria-label="Creator rates">
-        <h2 className="dr-h">Rates</h2>
+      <Section title="Rates" className="">
         <p className="cr-small">EUR per creator. Leave empty when the rate is unknown; 0 means free.</p>
         {project.shortlist.length === 0 ? (
           <Empty title="No creators on the shortlist">Add creators in the Creators section.</Empty>
@@ -51,7 +39,7 @@ export default function Budget({ project, reload }: { project: Project; reload()
             ))}
           </ul>
         )}
-      </section>
+      </Section>
     </div>
   )
 }
@@ -75,7 +63,7 @@ function Rate({ projectId, item, reload }: { projectId: string; item: ShortlistI
       setBusy(false)
       return
     }
-    // A new rate remounts the row (key); an unchanged rate only clears busy.
+    // A new rate remounts the row (key); the same one only clears busy.
     await reload()
     setBusy(false)
   }
@@ -93,9 +81,9 @@ function Rate({ projectId, item, reload }: { projectId: string; item: ShortlistI
         onKeyDown={(e) => e.key === 'Enter' && save()}
       />
       <span className="cr-small">{item.rateMinor == null ? 'unknown' : euro(item.rateMinor)}</span>
-      <button type="button" className="btn-primary cr-btn" disabled={busy || invalid || text === saved} onClick={save}>
-        {busy ? 'Saving…' : 'Save'}
-      </button>
+      <Button variant="primary" busy={busy && 'Saving…'} disabled={invalid || text === saved} onClick={save}>
+        Save
+      </Button>
       {(invalid || error) && (
         <p className="err bu-err" role="alert">
           {invalid ? 'A number in EUR, max 2 decimals.' : error}

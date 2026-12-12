@@ -1,6 +1,6 @@
 
 import assert from 'node:assert/strict'
-import { parseMusicLink, readMeta } from '../src/lib/musicLink.ts'
+import { parseMusicLink, readMeta } from '../src/uploads/musicLink.ts'
 
 const cases: [string, string, string, string | null][] = [
   ['https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=x', 'spotify', 'track', '4cOdK2wGLETKBW3PvgPWqT'],

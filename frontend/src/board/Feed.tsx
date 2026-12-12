@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react'
 
-
-
+// Background UGC "feed": skeletons of short vertical clips, tracks and comments.
+// Markup only; motion is a CSS transform animation in .feed-track (outside .board, on the compositor).
 
 const Note = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
@@ -112,7 +112,7 @@ const Sound = () => (
 const KINDS = [Clip, Track, Comments, Grid, Stats, Clip, Sound, Track]
 const COLS = 6
 
-
+// Two identical copies of the content: the animation to translateY(-50%) loops without a seam.
 const column = (c: number) => {
   const items = Array.from({ length: 7 }, (_, n) => {
     const K = KINDS[(n * 3 + c * 5) % KINDS.length]

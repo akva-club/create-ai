@@ -1,6 +1,6 @@
 
 import assert from 'node:assert/strict'
-import { BRIEF_QUESTIONS, EMPTY_BRIEF, hundredths, advanceBrief, parseBrief } from '../src/lib/brief.ts'
+import { BRIEF_QUESTIONS, EMPTY_BRIEF, hundredths, advanceBrief, parseBrief } from '../src/briefs/briefForm.ts'
 
 assert.equal(hundredths('1500'), 150000)
 assert.equal(hundredths('1 500,5'), 150050)

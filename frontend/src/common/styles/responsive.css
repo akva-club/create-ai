@@ -1,0 +1,91 @@
+@media (max-width: 759px) {
+  /* Narrow overview ≈ ×0.45: chat fonts are larger so they stay readable on a phone. */
+  .msg,
+  .brief .ask-row input {
+    font-size: 22px;
+  }
+  .brief .label,
+  .brief-sum dt {
+    font-size: 17px;
+  }
+  .brief .ask-row input,
+  .brief .ask-row .square {
+    height: 64px;
+  }
+  .brief .ask-row .square {
+    width: 64px;
+  }
+  .brief .ask-row {
+    --sq: 64px;
+  }
+  .cal-grid {
+    grid-template-columns: repeat(7, 52px);
+  }
+  .chips {
+    gap: 10px;
+  }
+  .chip,
+  .chip-send {
+    height: 50px;
+    padding: 0 20px;
+    font-size: 20px;
+  }
+  .slider {
+    width: 420px;
+  }
+  .slider output {
+    font-size: 36px;
+  }
+  /* The native slider does not scale with the font: in the narrow overview (×0.57) scale it as a whole. */
+  .slider input[type='range'] {
+    zoom: 2;
+  }
+  .cal-day,
+  .cal-nav {
+    height: 46px;
+    font-size: 20px;
+  }
+  .cal-nav {
+    width: 46px;
+  }
+  .cal-head strong {
+    font-size: 22px;
+  }
+  .cal-wd {
+    font-size: 15px;
+  }
+  .ask.intake {
+    left: -300px;
+    width: 600px;
+  }
+  .back {
+    top: 64px;
+    left: 18px;
+  }
+  .hero-body {
+    padding: 110px 18px 24px;
+    min-height: 260px;
+  }
+  .num,
+  .cat {
+    left: calc(var(--cardW) * var(--ck) - 18px);
+  }
+  .tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .tiles dd {
+    font-size: 17px;
+  }
+  .page-content {
+    padding: 24px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

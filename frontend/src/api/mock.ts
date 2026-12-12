@@ -1,7 +1,7 @@
 // In-browser mock of the ProjectApi (VITE_API=mock): data lives only in this browser's localStorage, with no network
 // and no TikTok calls. Numbers are generated; the UI marks them with MockTag and never presents them as live results.
 import type { Palette, ProjectApi, ReferenceOptions, VideoStudioApi } from './client'
-import { COST } from './costs.ts'
+import { COST } from '../integrations/costs.ts'
 import { DomainError } from './errors.ts'
 import type {
   AudienceSnapshot, BriefInput, BriefRevision, Budget, CampaignRun, IdeaResearchRun, PlanItem, ResearchData, ResearchIdea, ResearchVideo,

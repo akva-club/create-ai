@@ -1,0 +1,74 @@
+/* Direction: a label catalog with a graphite "studio" background, narrow poster typography,
+   cards as physical vinyl sleeves: a stack, layered shadow, light edge, glare. */
+:root {
+  --bg: #0a0a09;
+  --well: #0e0e0d;
+  --card: #151514;
+  --surface: #1c1c1a;
+  --surface-2: #252522;
+  --page: #111110;
+  --text: #efebe3;
+  --muted: #8d887e;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --accent: #7a1626;
+  --accent-hi: #941d30;
+  --on-accent: #f4ece6;
+  --ok: #7fd6ae;
+  --warn: #f2c46b;
+  --err: #e5484d;
+  --info: #a8d2f5;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* One neutral header tone for all sections. */
+  --tone: #1b1b19;
+  /* Shadow layers of an "object on a table": contact, near, diffuse, far. */
+  --lift-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.5),
+    0 3px 6px rgba(0, 0, 0, 0.35),
+    0 14px 28px -6px rgba(0, 0, 0, 0.55),
+    0 38px 70px -18px rgba(0, 0, 0, 0.75);
+  --f-head: 'Oswald', 'Arial Narrow', system-ui, sans-serif;
+  --f-text: 'Onest', system-ui, sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 var(--f-text);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+h1,
+p {
+  margin: 0;
+}
+.muted {
+  color: var(--muted);
+}
+.label {
+  font: 500 11px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.small a {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  word-break: break-all;
+}
