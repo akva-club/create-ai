@@ -389,6 +389,27 @@ class GraphQLTests(ResearchTestCase):
             ("SAVED_DATA", saved["id"]),
         )
 
+    def test_runs_without_a_sample_expose_null_data(self) -> None:
+        """A FAILED or RUNNING run reads back with null data; a finished one keeps its data."""
+        project = str(self.project.pk)
+        self.vendor.failures[(KEYWORDS, "indie pop")] = 500
+        failed = self.execute(self.RUN, {"p": project, "q": ["indie pop"], "d": 7})
+        self.assertIn("errors", failed)
+        self.vendor.failures.clear()
+        self.execute(self.RUN, {"p": project, "q": ["bedroom pop"], "d": 7})
+        running = IdeaResearchRun.objects.create(
+            project=self.project, brief=self.brief, queries=["dream pop"], days=7
+        )
+        runs = self.execute(
+            "query($id: ID!) { project(id: $id) { ideaResearchRuns { id status data } } }",
+            {"id": project},
+        )["data"]["project"]["ideaResearchRuns"]
+        by_status = {run["status"]: run for run in runs}
+        self.assertIsNone(by_status["FAILED"]["data"])
+        self.assertIsNone(by_status["RUNNING"]["data"])
+        self.assertEqual(by_status["RUNNING"]["id"], str(running.pk))
+        self.assertEqual(by_status["LIVE"]["data"]["scope"], "QUERY_SAMPLE")
+
     def test_anonymous_operations_require_authentication(self) -> None:
         """Refuse every research operation without a session."""
         project = str(self.project.pk)

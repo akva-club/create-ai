@@ -214,6 +214,11 @@ does not.
 | Model, validation or deadline failure | page status | `FAILED` | its code and message |
 | Every page failed | `FAILED`, error raised | `NOT_RUN` | first page error |
 
+A run's `data` is `null` while it is `RUNNING` and after it is `FAILED`: neither
+saved a sample. Every other status carries the full `ResearchData`, so clients
+show a run without data by its status and error, and offer regroup only when
+`data.videos` is not empty.
+
 A failed generation keeps the paid sample, so `regroupIdeaResearch(projectId,
 researchRunId)` can ask the model again: it saves a `SAVED_DATA` run with the
 parent's brief, window, sample and statistics, `scope: SAVED_DATA`,

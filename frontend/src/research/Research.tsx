@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Search, Shuffle } from 'lucide-react'
 import { getApiClient } from '../api/client'
-import type { IdeaResearchRun, Project } from '../api/types'
+import type { IdeaResearchRun, Project, ResearchData } from '../api/types'
 import { compact, pct, shortDate } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Section, Stats, Warnings } from '../common/ui'
@@ -116,7 +116,7 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
               <option key={r.id} value={r.id}>
                 {i ? 'Previous version · ' : ''}
                 {when(r.createdAt)} · {r.days} d · {r.status}
-                {r.data.parentResearchRunId ? ' · regrouped' : ''}
+                {r.data?.parentResearchRunId ? ' · regrouped' : ''}
               </option>
             ))}
           </select>
@@ -127,11 +127,37 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
           {run.creditsCharged} credits
         </span>
         {!current && <Badge tone="warn">Older brief</Badge>}
-        <Button className="cr-filter" icon={<Shuffle size={14} />} busy={busy === 'regroup' && 'Regrouping…'} disabled={!!busy || !current || !d.videos.length} onClick={onRegroup} title="Regroups the saved videos; no TikTok request">
+        <Button className="cr-filter" icon={<Shuffle size={14} />} busy={busy === 'regroup' && 'Regrouping…'} disabled={!!busy || !current || !d?.videos.length} onClick={onRegroup} title="Regroups the saved videos; no TikTok request">
           Retry LLM · 0 API credits
         </Button>
       </div>
-      {run.error && <p className="cr-small">{run.error}</p>}
+      {!d ? (
+        <RunWithoutData run={run} />
+      ) : (
+        <>
+          {run.error && <p className="cr-small">{run.error}</p>}
+          <RunData run={run} d={d} current={current} onUse={onUse} />
+        </>
+      )}
+    </>
+  )
+}
+
+/** A RUNNING or FAILED run saved no sample: its data is null, so only its status and error are shown. */
+function RunWithoutData({ run }: { run: IdeaResearchRun }) {
+  return run.status === 'RUNNING' ? (
+    <Empty title="Research is running">Results appear here when the run finishes.</Empty>
+  ) : (
+    <>
+      <ErrorText>{run.error || 'Research failed.'}</ErrorText>
+      <Empty title="No videos were saved">This run cannot be regrouped. Check the error and run the research again.</Empty>
+    </>
+  )
+}
+
+function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: ResearchData; current: boolean; onUse(i: PickedIdea): void }) {
+  return (
+    <>
       <p className="cr-small">
         Window {shortDate(d.windowStart)} – {shortDate(d.windowEnd)} ({d.sourceTimeFilter}) · {d.stats.returnedRecords} returned, {d.stats.duplicateRecords} duplicates,{' '}
         {d.stats.excludedUnknownDate} without date, {d.stats.excludedOutsideWindow} outside the window · sample {d.stats.sampleSize} ({d.stats.llmSampleSize} to the model) · authors {d.stats.knownCreatorCount}{' '}

@@ -61,6 +61,10 @@ to inspect a source and does not purchase audience estimates or paginate videos.
 The project snapshot cache remains project-scoped; standalone intake inspections
 are not mislabeled as cached snapshots.
 
+The source is the link in the latest user message that contains one, so a clarifying
+answer without a link keeps the earlier source. It is inspected again on every turn:
+a track link stays free, and a TikTok profile costs one credit per turn.
+
 Configure `SCRAPECREATORS_API_KEYS` in private `.env`, recreate web, then run the
 free balance check before paid requests:
 
@@ -81,8 +85,10 @@ Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
 output, a 12288-token context window, at most 900 generated tokens, and a 60-second
 model timeout. The browser request timeout is 90 seconds to accommodate source I/O.
 The instructions include the `CopyRules` plain-text instruction, which names the
-placeholder words validation rejects. A reply with non-English text or a placeholder
-fails with `LLM_UNAVAILABLE`.
+placeholder words validation rejects. The reply may quote the observed source title,
+artist, album or handle verbatim, whole or in part, even when they are not English;
+validation ignores those values. Any other non-English text or a placeholder fails
+with `LLM_UNAVAILABLE`.
 
 The input disables duplicate submissions while waiting. Errors retain the typed
 message for an intentional retry. Confirmed turn pairs and observed source data

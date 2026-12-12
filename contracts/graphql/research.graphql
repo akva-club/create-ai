@@ -12,7 +12,7 @@ type IdeaResearchRun {
   model: String!
   error: String!
   creditsCharged: Int!
-  data: JSON!
+  data: JSON
 }
 
 type IdeaResearchPlan {

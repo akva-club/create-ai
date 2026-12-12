@@ -1,10 +1,14 @@
 from backend.core.api.serialization import public, stamp
 from backend.core.common.types import JsonObject
 from backend.core.research.models import IdeaResearchRun
+from backend.core.research.runs import RunStatus
 
 
 def research_payload(run: IdeaResearchRun) -> JsonObject:
-    """Serialize saved research metadata and allowlisted evidence content."""
+    """Serialize saved research metadata and allowlisted evidence content.
+
+    ``data`` is null while a run is RUNNING or after it FAILED: no sample was saved.
+    """
     return public(
         "IdeaResearchRun",
         {
@@ -20,6 +24,6 @@ def research_payload(run: IdeaResearchRun) -> JsonObject:
             "model": run.model,
             "error": run.error,
             "creditsCharged": run.credits,
-            "data": run.result,
+            "data": None if run.status in RunStatus.WITHOUT_DATA else run.result,
         },
     )
