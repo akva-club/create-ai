@@ -14,8 +14,9 @@ from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import ContentScorer
 from backend.core.intake.conversations import ConversationService
 from backend.core.intake.services import IntakeService
+from backend.core.integrations.claude import ClaudeClient
 from backend.core.integrations.metadata import PublicSourceReader
-from backend.core.integrations.ollama import OllamaClient
+from backend.core.integrations.ollama import CopyGenerator, OllamaClient
 from backend.core.integrations.scrapecreators.account import CreditAccount
 from backend.core.integrations.scrapecreators.calls import AccountedCaller
 from backend.core.integrations.scrapecreators.client import ScrapeCreatorsClient
@@ -33,8 +34,10 @@ from backend.core.uploads.services import AudioStorage
 
 
 @lru_cache(maxsize=1)
-def copy_generator() -> OllamaClient:
-    """Share one generation client per process without making a network request."""
+def copy_generator() -> CopyGenerator:
+    """Share the configured generation client per process without making a network request."""
+    if settings.LLM_PROVIDER == "claude":
+        return ClaudeClient(settings.ANTHROPIC_API_KEY, settings.ANTHROPIC_MODEL)
     return OllamaClient(settings.OLLAMA_BASE_URL, settings.OLLAMA_MODEL)
 
 

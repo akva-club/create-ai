@@ -136,6 +136,11 @@ MEDIA_URL = "/media/"
 STATIC_URL = "/static/"
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama")
+if LLM_PROVIDER not in {"ollama", "claude"}:
+    raise ImproperlyConfigured("LLM_PROVIDER must be ollama or claude.")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
 
 SCRAPECREATORS_API_KEYS = tuple(
     key for key in re.split(r"[\s,;]+", os.environ.get("SCRAPECREATORS_API_KEYS", "")) if key
