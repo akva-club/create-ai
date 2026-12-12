@@ -2,8 +2,10 @@
 
 import io
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from threading import Barrier
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 from urllib.request import Request
@@ -11,7 +13,8 @@ from urllib.request import Request
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from pydantic import JsonValue
 
@@ -30,6 +33,7 @@ from backend.core.integrations.scrapecreators.keys import KeyPool
 from backend.core.integrations.scrapecreators.ledger import CreditLedger
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.integrations.scrapecreators.quota import QuotaCalculator
+from backend.core.integrations.scrapecreators.requests import ProviderRequest
 from backend.core.integrations.scrapecreators.snapshots import SnapshotStore
 from backend.core.projects.models import Project
 from backend.core.tests.test_scrapecreators import (
@@ -463,3 +467,33 @@ class IntakeProfileTests(GatewayTestCase):
         self.assertIsNone(paid.project_id)
         self.assertEqual((paid.estimated, paid.status), (1, "SUCCESS"))
         self.assertEqual(provider.vendor.log, [(KEY_A, BALANCE), (KEY_A, PROFILE)])
+
+
+class ConcurrentReserveTests(TransactionTestCase):
+    def test_parallel_reserves_never_overspend(self) -> None:
+        """Serialize two simultaneous reserves when the quota covers only one of them."""
+        provider = Provider.build(Vendor({KEY_A: {BALANCE: balance(21)}}), (KEY_A,))
+        provider.account.refresh()
+        self.assertEqual(provider.ledger.status().available_to_spend, 1)
+        request = ProviderRequest.users_search("indie pop")
+        barrier = Barrier(2)
+
+        def reserve() -> str:
+            """Reserve one credit on a worker connection; return the outcome."""
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                try:
+                    provider.ledger.reserve(request, project=None, operation_id=uuid.uuid4())
+                except DomainError as error:
+                    return error.code
+                return "RESERVED"
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(reserve) for _ in range(2)]
+            outcomes = sorted(future.result(timeout=20) for future in futures)
+        self.assertEqual(outcomes, ["QUOTA_EXCEEDED", "RESERVED"])
+        self.assertEqual(ApiCall.objects.filter(status="RESERVED").count(), 1)
+        self.assertEqual(provider.ledger.status().available_to_spend, 0)
