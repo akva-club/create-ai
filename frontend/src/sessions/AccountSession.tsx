@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { getApiClient } from '../api/client'
 import type { SessionState } from '../api/types'
 import { scopeToUser } from './persist'
@@ -12,7 +12,17 @@ function changeAccount(userId: string | null): void {
   document.documentElement.classList.remove('side-on')
 }
 
-/** Restore account scope and offer OAuth in a menu while keeping the board public. */
+/** Render the multicolor Google "G" mark for the sign-in button. */
+function GoogleIcon(): ReactNode {
+  return <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+}
+
+/** Restore account scope and start Google OAuth directly from the sidebar while keeping the board public. */
 export function AccountSession({ children }: { children: ReactNode }): ReactNode {
   const [api] = useState(getApiClient)
   const [session, setSession] = useState<SessionState | null>(null)
@@ -21,9 +31,6 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   const [signingIn, setSigningIn] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [menuOpen, setMenuOpen] = useState(() => !!callbackMessage(location.href))
-  const menu = useRef<HTMLElement>(null)
-  const menuButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let active = true
@@ -74,26 +81,6 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     }
   }, [])
 
-  useEffect(() => {
-    if (!menuOpen) return
-    /** Dismiss the nonmodal account menu without interrupting board interactions. */
-    function outside(event: PointerEvent): void {
-      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    /** Return keyboard focus to the account control when dismissing with Escape. */
-    function escape(event: KeyboardEvent): void {
-      if (event.key !== 'Escape') return
-      setMenuOpen(false)
-      menuButton.current?.focus()
-    }
-    window.addEventListener('pointerdown', outside)
-    window.addEventListener('keydown', escape)
-    return () => {
-      window.removeEventListener('pointerdown', outside)
-      window.removeEventListener('keydown', escape)
-    }
-  }, [menuOpen])
-
   /** Submit the latest CSRF token through a real top-level provider form navigation. */
   function signIn(event: FormEvent<HTMLFormElement>): void {
     const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1]
@@ -125,32 +112,28 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
 
   return <>
     <Fragment key={session?.user?.id ?? 'guest'}>{children}</Fragment>
-    <aside className="account-menu" aria-label="Account" ref={menu}>
+    <aside className="account-menu" aria-label="Account">
       {session?.user ? <>
         <span>{session.user.displayName || session.user.email}</span>
         <button className="btn-ghost" disabled={signingOut} onClick={signOut}>Sign out</button>
         {error && <p role="alert">{error}</p>}
       </> : <>
-        <button ref={menuButton} className="btn-ghost" aria-expanded={menuOpen} aria-controls="account-panel" onClick={() => setMenuOpen((value) => !value)}>Sign in</button>
-        {menuOpen && <div id="account-panel" className="account-panel">
-          {!session ? <>
-            <p role={connectionError ? 'alert' : 'status'}>{connectionError || 'Checking your session…'}</p>
-            {connectionError && <button className="btn-ghost" onClick={() => {
-              setConnectionError('')
-              setAttempt((value) => value + 1)
-            }}>Retry</button>}
-          </> : <>
-            <p>Releases are kept in this browser. Sign in to search creators, run research and save releases to your account.</p>
-            <form action={`${session.authOrigin}/api/session/google/`} method="POST" onSubmit={signIn}>
-              <input type="hidden" name="csrfmiddlewaretoken" />
-              <button className="btn-primary account-provider" disabled={!session.providers.google || signingIn} aria-describedby={!session.providers.google ? 'google-unavailable' : undefined}>
-                {signingIn ? 'Connecting to Google…' : 'Continue with Google'}
-              </button>
-              {!session.providers.google && <p id="google-unavailable" className="account-unavailable">Google sign-in is currently unavailable.</p>}
-            </form>
-          </>}
-          {error && <p role="alert" className="err">{error}</p>}
-        </div>}
+        <form action={session ? `${session.authOrigin}/api/session/google/` : undefined} method="POST" onSubmit={signIn}>
+          <input type="hidden" name="csrfmiddlewaretoken" />
+          <button className="btn-ghost account-provider" disabled={!session?.providers.google || signingIn} aria-describedby={session && !session.providers.google ? 'google-unavailable' : undefined}>
+            <GoogleIcon />
+            {signingIn ? 'Connecting to Google…' : !session && !connectionError ? 'Checking your session…' : 'Sign in with Google'}
+          </button>
+        </form>
+        {connectionError && <>
+          <p role="alert">{connectionError}</p>
+          <button className="btn-ghost" onClick={() => {
+            setConnectionError('')
+            setAttempt((value) => value + 1)
+          }}>Retry</button>
+        </>}
+        {session && !session.providers.google && <p id="google-unavailable">Google sign-in is currently unavailable.</p>}
+        {error && <p role="alert">{error}</p>}
       </>}
     </aside>
   </>

@@ -42,7 +42,7 @@
   max-width: 78%;
   padding: 10px 14px;
   border-radius: 12px;
-  font-size: 17px;
+  font-size: 19px;
   line-height: 1.45;
   animation: msg-in 260ms cubic-bezier(.2, .8, .2, 1) backwards;
 }
@@ -182,7 +182,7 @@
   padding-bottom: 106px;
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.15) 0, #000 36px, #000 calc(100% - 150px), rgba(0, 0, 0, 0.15) calc(100% - 30px), transparent);
 }
-.brief form.ask-row {
+.brief .ask-row {
   position: absolute;
   left: 0;
   right: 0;
@@ -214,11 +214,11 @@
   }
 }
 /* The input row floats over the chat, so it dims by color, not opacity, or messages show through. */
-.brief form.ask-row :disabled {
+.brief .ask-row :disabled {
   opacity: 1;
   color: var(--muted);
 }
-.brief form.ask-row button:disabled {
+.brief .ask-row button:disabled {
   background: color-mix(in srgb, var(--accent) 45%, var(--well));
 }
 /* Release block: the block itself runs to the panel and window edges; its content is one centred column up to 1200 px wide,

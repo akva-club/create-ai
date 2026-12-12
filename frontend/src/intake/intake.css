@@ -5,18 +5,21 @@
   width: var(--askW);
   height: var(--askH);
   transform: scale(var(--askQ, 1));
-  padding: 24px 32px 24px var(--chatPad, 32px);
-  justify-content: flex-end;
-  border-radius: 14px;
+  /* The release block's padding and square corners (section.ask, brief.css): a track reply opens it without moving the chat. */
+  padding: calc(15px / var(--chatZ, 1)) calc(32px / var(--chatZ, 1)) 24px var(--chatPad, 32px);
+  border-radius: 0;
+}
+/* The backdrop is its own layer: opening the chat fades only its opacity (AskBox.tsx), which the compositor runs. */
+.ask.intake.talking::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--well);
   box-shadow: var(--lift-shadow);
 }
 .ask.intake.talking > * { width: 100%; max-width: 1200px; margin-inline: auto; }
-/* The input sits below the log here, not over it, so the log needs no bottom room or bottom fade. */
-.ask.intake.talking .chat-log {
-  padding-bottom: 12px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.15) 0, #000 36px);
-}
 .ask.intake.talking .msg { white-space: pre-wrap; overflow-wrap: anywhere; }
 .intake-source { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .intake-source summary { cursor: pointer; }
@@ -28,12 +31,9 @@
 .ask.intake.talking > .err { position: static; margin: 0; }
 /* An empty error row would take a line plus a gap from the chat log. */
 .ask.intake.talking > .err:empty { display: none; }
-.ask.intake.talking .ask-row input { min-width: 0; }
 @media (max-width: 600px) {
   .intake-source { font-size: 24px; }
   .intake-source dl > div { grid-template-columns: 170px 1fr; }
-  .ask.intake.talking .ask-row input { font-size: 28px; height: 72px; }
-  .ask.intake.talking .ask-row .square { width: 64px; height: 64px; }
 }
 .intake-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .intake-facts .fact-action { padding: 2px 6px; border-radius: 6px; }
@@ -41,3 +41,23 @@
 .intake-facts .fact-edit input { flex: 1; min-width: 0; }
 .intake-facts select { margin-top: 8px; }
 .intake-facts .err { position: static; margin: 8px 0 0; }
+/* A message that got no reply: the error stands where the answer would be. */
+.ask.intake.talking .msg.failed { color: var(--err); }
+/* The release header's place in the chat: a shimmering skeleton while a reply is pending, kept empty otherwise. */
+.ask-head.skeleton.idle { visibility: hidden; }
+.ask-head.skeleton .cover,
+.ask-head.skeleton .ask-title span {
+  background: linear-gradient(90deg, var(--surface) 30%, var(--surface-2) 50%, var(--surface) 70%) 100% 0 / 300% 100%;
+  animation: skeleton 1.4s linear infinite;
+}
+.ask-head.skeleton .ask-title span {
+  display: inline-block;
+  height: 0.8em;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+.ask-head.skeleton h1 span { width: 40%; }
+.ask-head.skeleton .label span { width: 25%; }
+.ask-head.skeleton .ask-url span { width: 55%; }
+@keyframes skeleton { to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .ask-head.skeleton * { animation: none; } }

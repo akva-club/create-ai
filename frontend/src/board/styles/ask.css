@@ -50,10 +50,10 @@
 .ask.morph .brief input::placeholder {
   color: transparent;
 }
-/* Start: only the field over the background, no backdrop; narrower than the release block (width = intakeW in engine.ts). */
+/* Start: only the field over the background, no backdrop; narrower than the release block (width = INTAKE_W in engine.ts). */
 .ask.intake {
-  left: -320px;
-  width: 640px;
+  left: -280px;
+  width: 560px;
   height: auto;
   top: 0;
   padding: 0;
@@ -79,10 +79,10 @@
   transform: translateY(-12px);
   pointer-events: none;
 }
-/* Chat field frame: one row with paperclip, field, submit. */
-.ask.intake .ask-row {
+/* Start field frame: one row with paperclip, field, submit. The open chat uses the brief's input (.brief .ask-row). */
+.ask.intake:not(.talking) .ask-row {
   align-items: center;
-  padding: 8px;
+  padding: 6px;
   background: var(--well);
   border-radius: 14px;
   border: 1px solid rgba(148, 29, 48, 0.7);
@@ -90,10 +90,10 @@
   transition: border-color 0.15s, box-shadow 0.15s;
   position: relative;
 }
-.ask.intake .ask-row:hover {
+.ask.intake:not(.talking) .ask-row:hover {
   border-color: #a8253a;
 }
-.ask.intake .ask-row:focus-within {
+.ask.intake:not(.talking) .ask-row:focus-within {
   border-color: #c42a43;
   box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35), var(--lift-shadow);
 }
@@ -103,7 +103,7 @@
   inherits: false;
   initial-value: 0deg;
 }
-.ask.intake .ask-row::before {
+.ask.intake:not(.talking) .ask-row::before {
   content: '';
   position: absolute;
   inset: -1px;
@@ -116,7 +116,7 @@
   transition: opacity 0.2s;
   animation: ring 3.5s linear infinite;
 }
-.ask.intake .ask-row:focus-within::before {
+.ask.intake:not(.talking) .ask-row:focus-within::before {
   opacity: 1;
 }
 /* The same arc around the brief chat field: a layer on the row, with right padding for the button (--sq) and a 10px gap. */
@@ -145,20 +145,20 @@
     --ring: 360deg;
   }
 }
-.ask.intake .ask-row input {
-  height: 48px;
+.ask.intake:not(.talking) .ask-row input {
+  height: 40px;
   padding: 0 4px;
-  font-size: 16px;
+  font-size: 15px;
   background: none;
   border: 0;
   box-shadow: none;
 }
-.ask.intake .ask-row .square {
-  width: 40px;
-  height: 40px;
+.ask.intake:not(.talking) .ask-row .square {
+  width: 34px;
+  height: 34px;
 }
 /* Paperclip to the left of the field; in the DOM it comes after the input so Tab goes to the field first. */
-.ask.intake .ask-row .btn-ghost {
+.ask.intake:not(.talking) .ask-row .btn-ghost {
   order: -1;
   background: transparent;
   border-color: transparent;

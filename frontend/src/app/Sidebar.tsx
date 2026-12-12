@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import logo from './assets/logo.svg'
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, FolderInput, FolderPlus, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2 } from 'lucide-react'
 import {
   addSection,
@@ -110,8 +111,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={startResize} />
       <aside className="side" aria-label="Releases">
         <div className="side-brand">
-          <span className="logo">A</span>
-          <b>AKVA CLUB</b>
+          <img className="logo" src={logo} alt="GO TO TRENDS" />
         </div>
         <button type="button" className="side-item side-new" aria-current={!started(load()) || undefined} onClick={() => go(newChat)}>
           <SquarePen size={16} /> New release

@@ -79,6 +79,8 @@ const BOARD_EDGE = 48
 // Side padding of the release block (section.ask in briefs/brief.css), screen px; with the panel collapsed the board chat's
 // padding clears the panel toggle (.side-toggle: left 8 + 34 px + 1 px borders, app/sidebar.css) with the same 8 px gap after it.
 const CHAT_PAD = 32
+// Width of the bare start field (.ask.intake in ask.css).
+const INTAKE_W = 560
 const TOGGLE_CLEAR = 52
 
 /**
@@ -129,18 +131,20 @@ export function geometry(vw: number, vh: number, stage: Stage, side = 0, panel =
   const base = { vw, vh, k, miniW: vw * k, miniH: vh * k, side, panel }
   if (stage === 'board' && wide) return { ...base, ...wideBoard(ask[1], brief.s, vw, vh, side, panel) }
   const centers = wide ? pyramid(ask[0] / 2 + PYRAMID_GAP) : column(ask[1])
-  // Before the track only the .ask.intake field (640 px) is visible, until the brief ends only the release block; scale is computed from what is visible.
+  // Before the track only the .ask.intake field (INTAKE_W) is visible, until the brief ends only the release block; scale is computed from what is visible.
   const overview =
     stage === 'board'
       ? boardCam(ask, centers, fw, vh)
       : stage === 'brief'
         ? brief
-        : { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / Math.min(ask[0], 640)) }
+        : { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / Math.min(ask[0], INTAKE_W)) }
   return { ...base, centers, overview, ask: stage === 'brief' ? briefAsk : ask, askQ: 1, pad: stage === 'brief' ? CHAT_PAD / bs : CHAT_PAD }
 }
 
 export const ease3 = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 export const EASE_UI = 'cubic-bezier(.65,0,.35,1)'
+/** Moving between the empty start field and an open chat, both ways: slow enough to follow, with a long soft landing. */
+export const CHAT_MOVE: KeyframeAnimationOptions = { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)' }
 
 export const camTransform = (g: Geo, c: Cam) => `translate(${g.vw / 2}px,${g.vh / 2}px) scale(${c.s}) translate(${-c.x}px,${-c.y}px)`
 const P = 0.45 // far layer parallax

@@ -27,7 +27,7 @@
   flex-direction: column;
   gap: 1px;
   padding: 15px 8px 65px; /* 15 px at the top and bottom, matching the chat (section.ask, briefs/brief.css) */
-  background: var(--well);
+  background: var(--card);
   border-right: 1px solid var(--surface);
 }
 /* Only the release list scrolls; the brand, New release and the account control stay in place. */
@@ -54,25 +54,8 @@
   padding: 0 38px 8px 6px;
 }
 .side-brand .logo {
-  width: 26px;
-  height: 26px;
-  font-size: 12px;
-}
-.side-brand b {
-  font: 600 15px var(--f-head);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.logo {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 700 14px var(--f-head);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 10px rgba(0, 0, 0, 0.5);
+  height: 14px;
+  width: auto;
 }
 .side-item {
   display: flex;

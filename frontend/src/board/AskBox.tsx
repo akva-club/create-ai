@@ -7,7 +7,8 @@ import { ConversationFacts } from '../intake/ConversationFacts'
 import { conversationSession, importable } from '../intake/conversations'
 import Brief from '../briefs/Brief'
 import { load, save, signedIn, type Msg, type Session } from '../sessions/persist'
-import { EASE_UI, finished } from './engine'
+import { CHAT_MOVE, EASE_UI, finished } from './engine'
+import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 
 export interface Release {
   title: string
@@ -26,15 +27,6 @@ export interface Release {
 
 const MAX = 20 * 1024 * 1024
 
-/** Where the input row sits on the board, in layout units (camera-independent): the form's computed position and own shift
- * (the bare field is centred with translateY(-50%)) plus the row's offset in it. */
-function rowBox(form: HTMLElement): { x: number; y: number; w: number; h: number } | null {
-  const row = form.querySelector<HTMLElement>('.ask-row')
-  if (!row) return null
-  const { left, top, transform } = getComputedStyle(form)
-  const m = new DOMMatrix(transform === 'none' ? undefined : transform)
-  return { x: parseFloat(left) + m.e + row.offsetLeft, y: parseFloat(top) + m.f + row.offsetTop, w: row.offsetWidth, h: row.offsetHeight }
-}
 
 
 function fromFile(f: File): Release | string {
@@ -51,34 +43,37 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
   const [memory, setMemory] = useState(() => load().conversation ?? null)
   const [pending, setPending] = useState(false)
   const [asked, setAsked] = useState('')
+  // Why the last message got no reply: it stays in the open chat with this under it, and its text returns to the field.
+  // Kept apart from `error`, which reports other actions (a file, a reload) in the form's own error line.
+  const [replyError, setReplyError] = useState('')
   const launch = useRef<DOMRect | null>(null)
-  const opened = useRef<ReturnType<typeof rowBox>>(null)
-  // The chat opens only with the first reply: while it is pending the bare field waits with its stop button, so a failed request
-  // returns the text to the field without opening and closing the chat.
-  const talking = !!conversation
+  // The bare field's input row on screen when the chat opens from it.
+  const opened = useRef<RowPlace | null>(null)
+  // The chat opens as soon as a message is sent; a failed reply is shown in it.
+  const talking = !!conversation || pending || !!replyError
   useLayoutEffect(() => { if (!release) onTalking(talking) }, [release, talking, onTalking])
-  // The chat panel opens at its full size and its backdrop fades in; the input slides from the bare field's place to the panel bottom.
-  // The slide eases the panel's side and bottom padding from the field's edges to its own.
+  // The chat panel opens at its full size: its backdrop fades in and the input row slides from the bare field to the panel bottom.
+  // Only opacity and transform change per frame, plus the row's own sizes, so the panel and its log are not laid out again.
   useLayoutEffect(() => {
     const f = intake.current
-    const r = opened.current
+    const from = opened.current
     opened.current = null
-    if (!talking || !f || !r || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const s = getComputedStyle(f)
-    const [l, t, w, h] = [s.left, s.top, s.width, s.height].map(parseFloat)
-    // The row is width: 100% of the panel content plus its own padding and border.
-    const row = f.querySelector<HTMLElement>('.ask-row')
-    const extra = row ? row.offsetWidth - parseFloat(getComputedStyle(row).width) : 0
-    const a = f.animate(
-      [
-        { paddingLeft: `${r.x - l}px`, paddingRight: `${l + w - r.x - r.w + extra}px`, paddingBottom: `${t + h - r.y - r.h}px`, backgroundColor: 'transparent', boxShadow: 'none' },
-        { paddingLeft: s.paddingLeft, paddingRight: s.paddingRight, paddingBottom: s.paddingBottom, backgroundColor: s.backgroundColor, boxShadow: s.boxShadow },
-      ],
-      { duration: 280, easing: EASE_UI },
-    )
-    // A chat that closes again before it is open (a failed request) drops the slide: the bare field keeps its own padding.
-    return () => a.cancel()
+    const row = f?.querySelector<HTMLElement>('.ask-row')
+    if (!talking || !f || !row || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const anims = [f.animate([{ opacity: 0 }, { opacity: 1 }], { ...CHAT_MOVE, pseudoElement: '::before' }), ...morphRow(row, from, false, CHAT_MOVE)]
+    // A chat that closes again before it is open (a stopped request) drops the slide.
+    return () => anims.forEach((a) => a.cancel())
   }, [talking])
+  // The facts block appears once the account stores the conversation's first turn: it fades in rather than pushing in at once.
+  const facts = !!(talking && memory)
+  const hadFacts = useRef(facts)
+  useLayoutEffect(() => {
+    const appeared = facts && !hadFacts.current
+    hadFacts.current = facts
+    const block = intake.current?.querySelector('.intake-facts')
+    if (!appeared || !block || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    block.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE_UI })
+  }, [facts])
   const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -100,8 +95,9 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
   const intake = useRef<HTMLFormElement>(null)
   const box = useRef<HTMLElement>(null)
 
-  // chat: the open intake conversation, already in the brief chat block's place; the release block grows from it, not from the field.
-  const from = useRef<{ s: number; chat?: DOMRect; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; send?: DOMRect } | null>(null)
+  // open: the release replaces an open intake chat, which is already laid out as the release block with the same input.
+  // row: the bare field's input row, which the brief's row morphs from.
+  const from = useRef<{ s: number; open: boolean; card?: DOMRect; cover?: DOMRect; title?: DOMRect; artist?: DOMRect; input?: DOMRect; row?: RowPlace } | null>(null)
 
   const ghost = useRef<HTMLElement | null>(null)
   const take = (r: Release | string, history: Session['intake'] | null = conversation) => {
@@ -116,14 +112,13 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     if (f && input)
       from.current = {
         s: input.width / f.querySelector<HTMLElement>('.ask-row input[aria-label]')!.offsetWidth,
-        chat: open ? f.getBoundingClientRect() : undefined,
+        open,
         card: rect('.link-card'),
         cover: rect('.link-card .cover'),
         title: rect('.link-card h2'),
         artist: rect('.link-body > .muted'),
         input,
-        // Submit or, while the reply is pending, Stop: the same square in the same place.
-        send: rect('.ask-row .btn-primary'),
+        row: rowPlace(f.querySelector('.ask-row')!),
       }
     // The open conversation carries on in the brief: nothing of it fades out, so it needs no ghost copy.
     if (f && !open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -149,7 +144,13 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     const g = ghost.current
     from.current = ghost.current = null
     if (!el || !f) return g?.remove()
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    // Nothing moves: only the release header takes the place of its skeleton.
+    if (f.open) {
+      const a = reduced ? null : el.querySelector('.ask-head')!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE_UI })
+      return () => a?.cancel()
+    }
+    if (reduced) {
       const a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 })
       return () => a.cancel()
     }
@@ -169,8 +170,8 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     const byW = (S?: DOMRect) => (E: DOMRect): [number, number] => [S!.width / E.width, S!.width / E.width]
 
 
-    // The release block's backdrop fades in at its own size; after an open chat it is already there, in the same place.
-    const bg = f.chat ? [] : [q('.ask-bg')!.animate([{ opacity: 0 }, { opacity: 1 }], ui)]
+    // The release block's backdrop fades in at its own size.
+    const bg = [q('.ask-bg')!.animate([{ opacity: 0 }, { opacity: 1 }], ui)]
     const late = (node: Element | null, delay: number): Animation[] =>
       node ? [node.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 450, delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })] : []
     const label = q('.ask-title .label')
@@ -185,11 +186,10 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
       ...flip(q('.ask-title h1'), f.title, byH(f.title), retitle),
 
       ...(f.artist ? flip(label, f.artist, () => [1, 1], true) : late(label, D * 0.6)),
-      ...flip(q('.brief .ask-row input'), f.input, (e) => [f.input!.width / e.width, f.input!.height / e.height]),
-      ...flip(q('.brief .ask-row button'), f.send, () => [1, 1]),
+      ...(f.row && q('.brief .ask-row') ? morphRow(q('.brief .ask-row')!, f.row, false, ui) : []),
 
       ...late(q('.ask-url') ?? q('.player'), D * 0.85),
-      ...(f.chat ? [] : late(q('.chat-log'), D * 0.95)),
+      ...late(q('.chat-log'), D * 0.95),
     ]
 
     if (!f.cover) anims.push(...late(q('.ask-head .cover'), D * 0.5))
@@ -242,12 +242,15 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     request.current = controller
     const messages: IntakeMessage[] = [...(conversation?.messages ?? []), { role: 'user', content: message }]
     const sentAt = Date.now()
-    opened.current = intake.current ? rowBox(intake.current) : null
-    launch.current = talking ? (intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null) : null
+    const bareRow = talking ? null : intake.current?.querySelector('.ask-row')
+    opened.current = bareRow ? rowPlace(bareRow) : null
+    launch.current = intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null
     setAsked(message)
-    // The bare field keeps the text in view while the first reply is pending.
-    if (talking) setText('')
+    setText('')
     setPending(true)
+    setReplyError('')
+    // In the same render as the chat opening: its slide-in reads the chat block's final board geometry.
+    onTalking(true)
     setError('')
     let id = memory?.id
     try {
@@ -275,21 +278,17 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
       }
       // A recognized track continues straight into the brief, carrying this conversation along.
       const source = history.result?.source
-      const track = source?.kind === 'track' && !!source.title
-      // In the same render as the chat opening: its slide-in reads the chat block's final board geometry.
-      if (!track) onTalking(true)
-      setText('')
       if (source?.kind === 'track' && source.title)
         take({ title: source.title, url: source.url, file: null, audioUrl: null,
           cover: source.coverUrl, source: source.provider, artistHint: source.artist }, history)
     } catch (failure: unknown) {
       if (controller.signal.aborted) return
       setText(message)
-      setError(errorMessage(failure))
-      // Another tab stored a turn first: show it, so a retry continues from there.
+      // Another tab stored a turn first: show it in place of this message, so a retry continues from there.
       if (id && failure instanceof DomainError && failure.code === 'CONVERSATION_CHANGED') {
+        setError(errorMessage(failure))
         api.conversation(id).then(show, (reload: unknown) => setError(errorMessage(reload)))
-      }
+      } else setReplyError(errorMessage(failure))
     } finally {
       if (request.current === controller) {
         request.current = null
@@ -346,44 +345,65 @@ export function AskBox({ release, onCreate, onBriefDone, onTalking }: { release:
     )
   }
 
-  return (
-    <form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
-      {!talking && <h1 className="greet">Hi! What are we releasing?</h1>}
-
-      {talking && <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? asked : null} launch={launch} />}
-      {talking && memory && <ConversationFacts facts={memory.facts} disabled={pending} onSave={saveFacts} />}
-      {/* Only file drags are intercepted: dropping text into the input keeps the native behavior. */}
-      <div
-        className={`ask-row${dragging ? ' dragging' : ''}`}
-        onDragOver={(e) => {
-          if (pending || !e.dataTransfer.types.includes('Files')) return
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
-        onDrop={(e) => {
-          const f = e.dataTransfer.files[0]
-          if (!f) return
-          e.preventDefault()
-          setDragging(false)
-          take(fromFile(f))
-        }}
-      >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe your task or paste a track / TikTok profile link" aria-label="Release task" maxLength={2000} disabled={pending} aria-invalid={!!error} autoFocus />
-        <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden disabled={pending} onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />
-        <button type="button" className="btn-ghost square" disabled={pending} aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
+  // Only file drags are intercepted: dropping text into the input keeps the native behavior.
+  const row = (
+    <div
+      className={`ask-row${dragging ? ' dragging' : ''}`}
+      onDragOver={(e) => {
+        if (pending || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
+      onDrop={(e) => {
+        const f = e.dataTransfer.files[0]
+        if (!f) return
+        e.preventDefault()
+        setDragging(false)
+        take(fromFile(f))
+      }}
+    >
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={talking ? 'Tell me about the release…' : 'Describe your task or paste a track / TikTok profile link'} aria-label="Release task" maxLength={2000} aria-invalid={!!error} autoFocus />
+      <input ref={fileInput} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden disabled={pending} onChange={(e) => e.target.files?.[0] && take(fromFile(e.target.files[0]))} />
+      {!talking && (
+        <button type="button" className="btn-ghost square" aria-label="Attach a WAV/MP3 file up to 20 MiB" title="WAV/MP3 up to 20 MiB" onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} />
         </button>
-        {pending ? (
-          <button type="button" className="btn-primary square" aria-label="Stop analysis" onClick={stop}>
-            <Square size={14} fill="currentColor" />
-          </button>
-        ) : (
-          <button type="submit" className="btn-primary square" disabled={!text.trim()} aria-label="Analyze task">
-            <ArrowUp size={24} />
-          </button>
-        )}
-      </div>
+      )}
+      {pending ? (
+        <button type="button" className="btn-primary square" aria-label="Stop analysis" onClick={stop}>
+          <Square size={14} fill="currentColor" />
+        </button>
+      ) : (
+        <button type="submit" className="btn-primary square" disabled={!text.trim()} aria-label="Analyze task">
+          <ArrowUp size={24} />
+        </button>
+      )}
+    </div>
+  )
+
+  return (
+    <form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
+      {talking ? <>
+        {/* The chat is laid out as the release block, so a recognized track opens it without moving the messages or the input:
+            the release header's place is kept, with a skeleton while a reply is pending. */}
+        <div className={`ask-head skeleton${pending ? '' : ' idle'}`} aria-hidden>
+          <div className="cover" />
+          <div className="ask-title">
+            <h1><span /></h1>
+            <p className="label"><span /></p>
+            <p className="small ask-url"><span /></p>
+          </div>
+        </div>
+        <div className="brief">
+          <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending || replyError ? asked : null} failure={replyError} launch={launch} />
+          {memory && <ConversationFacts facts={memory.facts} disabled={pending} onSave={saveFacts} />}
+          {row}
+        </div>
+      </> : <>
+        <h1 className="greet">Hi! What are we releasing?</h1>
+        {row}
+      </>}
       <p className="err" role="alert" aria-live="polite">
         {error}
       </p>

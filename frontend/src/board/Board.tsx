@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { AskBox, type Release } from './AskBox'
+import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
 import { briefDone as savedDone, load, save, type Msg } from '../sessions/persist'
 import { EMPTY_BRIEF } from '../briefs/briefForm'
@@ -7,7 +8,7 @@ import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import type { Project } from '../api/types'
 import {
-  CARD_H, CARD_W, EASE_UI, animateReveal, askFlight, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
+  CARD_H, CARD_W, CHAT_MOVE, EASE_UI, animateReveal, askFlight, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
 } from './engine'
 
@@ -21,9 +22,7 @@ const SIDE_MS = 300
 // On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
 let lastAsk: DOMRect | null = null
 // Its input row (also of a bare start field): the input slides from it between a chat and a new release.
-let lastRow: DOMRect | null = null
-// And its square send button.
-let lastSend: DOMRect | null = null
+let lastRow: RowPlace | null = null
 
 const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
@@ -135,7 +134,7 @@ export default function Board() {
   const camFlight = useRef<Animation[]>([])
   /** Switch the board to a stage, moving the camera smoothly from where it is now; a camera already in place does not move.
    * A flight still running (a chat that closed again at once, e.g. on a failed request) is cancelled, so it cannot hold the old stage's camera. */
-  const enter = useCallback((next: Stage, duration: number) => {
+  const enter = useCallback((next: Stage, o: KeyframeAnimationOptions | null) => {
     camFlight.current.forEach((x) => x.cancel())
     camFlight.current = []
     const a = gRef.current.overview
@@ -143,8 +142,7 @@ export default function Board() {
     stage.current = next
     setG(G)
     const b = G.overview
-    if (!duration || reduced() || (a.x === b.x && a.y === b.y && a.s === b.s)) return
-    const o = { duration, easing: EASE_UI }
+    if (!o || reduced() || (a.x === b.x && a.y === b.y && a.s === b.s)) return
     camFlight.current = [
       board.current!.animate([{ transform: camTransform(G, a) }, { transform: camTransform(G, b) }], o),
       far.current!.animate([{ transform: farTransform(G, a) }, { transform: farTransform(G, b) }], o),
@@ -155,45 +153,17 @@ export default function Board() {
   // Between a chat and the bare start field (a new release), either way, only the input row moves: from the chat's bottom to the
   // centred field or back. The chat's messages just appear; the field has no chat block to slide from.
   // Taken once per mount: StrictMode's rehearsal cleanup records this block before the effect runs again.
-  const previous = useRef<{ ask: DOMRect | null; row: DOMRect | null; send: DOMRect | null } | null>(null)
+  const previous = useRef<{ ask: DOMRect | null; row: RowPlace | null } | null>(null)
   useLayoutEffect(() => {
     const b = board.current!
     const el = b.querySelector<HTMLElement>('.ask')!
-    previous.current ??= { ask: lastAsk, row: lastRow, send: lastSend }
-    const { ask: from, row: fromRow, send: fromSend } = previous.current
+    previous.current ??= { ask: lastAsk, row: lastRow }
+    const { ask: from, row: fromRow } = previous.current
     const anims: Animation[] = []
     const bare = el.matches('.intake:not(.talking)')
     const row = el.querySelector<HTMLElement>('.ask-row')
     if (fromRow && (bare || !from) && row && !reduced()) {
-      const o = { duration: 450, easing: EASE_UI }
-      // Screen px per layout px of the row (camera zoom × block scale); its width is content-box, so padding and border come off.
-      const k = row.getBoundingClientRect().width / row.offsetWidth
-      const width = getComputedStyle(row).width
-      const extra = row.offsetWidth - parseFloat(width)
-      anims.push(row.animate([{ width: `${fromRow.width / k - extra}px` }, { width }], o))
-      // The row's height follows its field: the field grows or shrinks so the row starts at the previous row's height.
-      // The button is never taller than that field, or it would stretch the row.
-      const field = row.querySelector<HTMLElement>('input:not([type=file])')
-      const fieldFrom = field ? fromRow.height / k - (row.offsetHeight - field.offsetHeight) : Infinity
-      if (field) anims.push(field.animate([{ height: `${fieldFrom}px` }, { height: getComputedStyle(field).height }], o))
-      const send = row.querySelector<HTMLElement>('.btn-primary')
-      if (send && fromSend) {
-        const { width: w, height: h } = getComputedStyle(send)
-        const side = Math.min(fromSend.height / k, fieldFrom)
-        anims.push(send.animate([{ width: `${side}px`, height: `${side}px` }, { width: w, height: h }], o))
-      }
-      // The start field's frame glow and paperclip exist only there: they fade in with it.
-      if (bare) {
-        anims.push(row.animate([{ boxShadow: 'none' }, { boxShadow: getComputedStyle(row).boxShadow }], o))
-        const clip = row.querySelector<HTMLElement>('.btn-ghost')
-        if (clip) {
-          const h = getComputedStyle(clip).height
-          anims.push(clip.animate([{ opacity: 0, height: `${Math.min(fieldFrom, parseFloat(h))}px` }, { opacity: 1, height: h }], o))
-        }
-      }
-      // Measured with those start sizes applied: a row anchored at its bottom or centred moves when its height changes.
-      const to = row.getBoundingClientRect()
-      anims.push(row.animate([{ transform: `translate(${(fromRow.left - to.left) / k}px,${(fromRow.top - to.top) / k}px)` }, { transform: 'none' }], o))
+      anims.push(...morphRow(row, fromRow, bare, CHAT_MOVE))
     } else if (from && boot.release && !reduced()) {
       const G = gRef.current
       const to = el.getBoundingClientRect()
@@ -209,7 +179,7 @@ export default function Board() {
             { width: `${wp}px`, height: `${hp}px`, left: `${dx - wp / 2}px`, top: `${dy - hp / 2}px` },
             { width: `${w}px`, height: `${h}px`, left: `${-w / 2}px`, top: `${-h / 2}px` },
           ],
-          { duration: 450, easing: EASE_UI },
+          CHAT_MOVE,
         ))
       }
     }
@@ -218,8 +188,8 @@ export default function Board() {
       const now = b.querySelector<HTMLElement>('.ask')
       const chat = now && !now.matches('.intake:not(.talking)')
       lastAsk = chat ? now.getBoundingClientRect() : null
-      lastRow = now?.querySelector('.ask-row')?.getBoundingClientRect() ?? null
-      lastSend = now?.querySelector('.ask-row .btn-primary')?.getBoundingClientRect() ?? null
+      const nowRow = now?.querySelector('.ask-row')
+      lastRow = nowRow ? rowPlace(nowRow) : null
       anims.forEach((a) => a.cancel())
     }
   }, [])
@@ -229,13 +199,13 @@ export default function Board() {
     save({ release: { title: r.title, url: r.url, cover: r.cover, source: r.source, artistHint: r.artistHint },
       brief: history.length ? { msgs: history, form: EMPTY_BRIEF, text: '' } : null })
     setRelease(r)
-    enter('brief', 900)
+    enter('brief', { duration: 900, easing: EASE_UI })
   }, [enter])
   // The intake conversation opens in the brief chat block (full height, right of the panel); the bare field keeps the intake layout.
-  // 280 ms: the same time the chat block takes to grow out of the field (AskBox.tsx); closing it snaps back like the field does.
+  // CHAT_MOVE: the same motion as the chat block opening out of the field (AskBox.tsx); closing it snaps back like the field does.
   const talk = useCallback((talking: boolean) => {
     const next: Stage = talking ? 'brief' : 'intake'
-    if (stage.current !== next) enter(next, talking ? 280 : 0)
+    if (stage.current !== next) enter(next, talking ? CHAT_MOVE : null)
   }, [enter])
   const briefDone = useCallback(() => {
     const confirmed = load().release
@@ -513,6 +483,7 @@ export default function Board() {
           {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} onOpen={openSection} setRef={setRef} />)}
         </div>
         <div className="vignette" />
+        {!ready && <button type="button" className="skip-brief" onClick={briefDone}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} index={open} landed={landed} onBack={back} project={project} />}
