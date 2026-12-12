@@ -1,16 +1,20 @@
-from django.urls import path
+from django.urls import include, path
 
+from backend.core.api.views import ApiGraphQLView
+from backend.core.health import health
 from backend.core.schema import schema
-from backend.core.views import BaseGraphQLView, health
 
 urlpatterns = [
+    path("api/session/", include("backend.core.sessions.urls")),
+    path("api/uploads/", include("backend.core.uploads.urls")),
+    path("api/projects/", include("backend.core.projects.urls")),
     path("api/health/", health, name="health"),
     path(
         "api/graphql/",
-        BaseGraphQLView.as_view(schema=schema, graphql_ide=None, allow_queries_via_get=False),
+        ApiGraphQLView.as_view(schema=schema, graphql_ide=None, allow_queries_via_get=False),
         name="graphql",
     ),
 ]
 
-handler404 = "backend.core.views.not_found"
-handler500 = "backend.core.views.server_error"
+handler404 = "backend.core.api.http.not_found"
+handler500 = "backend.core.api.http.server_error"

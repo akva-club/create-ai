@@ -1,0 +1,10 @@
+type DraftRevision {
+  id: ID!
+  creatorId: String!
+  body: String!
+  createdAt: String!
+}
+
+extend type Mutation {
+  saveOutreachDraft(projectId: ID!, creatorId: ID!, body: String!): DraftRevision!
+}

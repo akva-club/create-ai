@@ -1,0 +1,43 @@
+type PlanItem {
+  dayOffset: Int!
+  date: String!
+  creatorId: String
+  task: String!
+  scriptId: String
+  evidenceIds: [String!]!
+}
+
+type VideoScript {
+  id: String!
+  hook: String!
+  shots: [String!]!
+  caption: String!
+  evidenceIds: [String!]!
+}
+
+type CampaignResult {
+  briefRevisionId: String!
+  searchRunId: String!
+  strategy: String!
+  planItems: [PlanItem!]!
+  videoScripts: [VideoScript!]!
+  invitationBody: String!
+  invitationCreatorId: String
+  evidenceIds: [String!]!
+  assumptions: [String!]!
+  generationMode: String!
+  generationError: String!
+}
+
+type CampaignRun {
+  id: ID!
+  createdAt: String!
+  status: String!
+  model: String!
+  error: String!
+  result: CampaignResult
+}
+
+extend type Mutation {
+  generateCampaign(projectId: ID!, searchRunId: ID!): CampaignRun!
+}

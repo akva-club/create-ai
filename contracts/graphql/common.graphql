@@ -1,0 +1,17 @@
+scalar JSON
+
+type Provenance {
+  provider: String!
+  endpoint: String!
+  sourceUrl: String!
+  retrievedAt: String!
+  providerObservedAt: String
+  snapshotId: String!
+  isCached: Boolean!
+  isStale: Boolean!
+  missingFields: [String!]!
+}
+
+type Query {
+  health: String!
+}

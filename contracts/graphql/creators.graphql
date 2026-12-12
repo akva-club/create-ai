@@ -1,0 +1,77 @@
+type CreatorSnapshot {
+  providerId: String!
+  handle: String!
+  displayName: String!
+  bio: String!
+  profileUrl: String!
+  followerCount: String
+  provenance: Provenance!
+}
+
+type CreatorMatch {
+  creatorId: String!
+  profile: CreatorSnapshot!
+  videos: [VideoSnapshot!]!
+  videoProvenance: Provenance
+  contentFitScore: Float!
+  scoreVersion: String!
+  scoreBreakdown: JSON!
+  medianEr: Float
+  medianViews: String
+  sampleSize: Int!
+  sampleFrom: String
+  sampleTo: String
+  warnings: [String!]!
+  audienceVerification: String!
+  evidenceIds: [String!]!
+}
+
+type SearchRun {
+  id: ID!
+  query: String!
+  briefRevisionId: String!
+  briefVersion: Int!
+  status: String!
+  createdAt: String!
+  creditsCharged: Int!
+  matches: [CreatorMatch!]!
+  references: [VideoSnapshot!]!
+  partialErrors: [JSON!]!
+  provenance: Provenance
+}
+
+type CountryShare {
+  countryCode: String!
+  share: Float!
+}
+
+type AudienceSnapshot {
+  creatorId: String!
+  countries: [CountryShare!]!
+  measurementWindow: String
+  coverage: String!
+  completeness: String!
+  verification: String!
+  provenance: Provenance!
+}
+
+type ShortlistItem {
+  creatorId: String!
+  handle: String!
+  rateMinor: Int
+}
+
+type Budget {
+  currency: String!
+  budgetMinor: Int!
+  reserveMinor: Int!
+  knownCostsMinor: Int!
+  remainingMinor: Int!
+  unknownRates: Int!
+  withinKnownBudget: Boolean!
+}
+
+extend type Mutation {
+  setShortlist(projectId: ID!, creatorIds: [ID!]!): Project!
+  setCreatorRate(projectId: ID!, creatorId: ID!, rateMinor: Int): Project!
+}

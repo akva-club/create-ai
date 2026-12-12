@@ -1,0 +1,16 @@
+type IdeaResearchRun {
+  id: ID!
+  createdAt: String!
+  finishedAt: String
+  briefRevisionId: String!
+  briefVersion: Int!
+  queries: [String!]!
+  days: Int!
+  language: String!
+  status: String!
+  generationMode: String!
+  model: String!
+  error: String!
+  creditsCharged: Int!
+  data: JSON!
+}

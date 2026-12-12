@@ -1,0 +1,34 @@
+type VideoSnapshot {
+  providerVideoId: String!
+  creatorId: String
+  url: String!
+  caption: String!
+  publishedAt: String
+  views: String
+  likes: String
+  comments: String
+  shares: String
+  provenance: Provenance
+}
+
+type VideoTemplate {
+  id: ID!
+  createdAt: String!
+  briefRevisionId: String!
+  generationMode: String!
+  model: String!
+  error: String!
+  data: JSON!
+}
+
+type VideoRender {
+  id: ID!
+  templateId: String!
+  createdAt: String!
+  status: String!
+  config: JSON!
+  error: String!
+  filename: String!
+  uploadId: String!
+  audioDuration: Float
+}

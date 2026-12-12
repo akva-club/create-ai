@@ -1,14 +1,16 @@
 [project]
 name = "akva-club-backend"
 version = "0.1.0"
-description = "AKVA CLUB — STAGE=BASE backend scaffold"
+description = "AKVA CLUB modular Django API"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "django>=5.2,<5.3",
     "strawberry-graphql>=0.345,<0.346",
     "psycopg[binary]>=3.3,<4",
-    "python-dotenv>=1.2,<2",
     "dj-database-url>=3.1,<4",
+    "pydantic>=2.12,<3",
+    "mutagen>=1.47,<2",
+    "gunicorn>=27.0.1,<28",
 ]
 
 [dependency-groups]
@@ -22,4 +24,7 @@ target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = [
+    "E", "F", "I", "UP", "B", "ANN",
+    "D102", "D103", "D105", "D107",
+]

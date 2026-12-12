@@ -1,0 +1,9 @@
+// Public entry point; declarations live in domain modules.
+export type * from "./types/common";
+export type * from "./types/projects";
+export type * from "./types/briefs";
+export type * from "./types/creators";
+export type * from "./types/campaigns";
+export type * from "./types/outreach";
+export type * from "./types/research";
+export type * from "./types/videos";

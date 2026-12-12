@@ -1,0 +1,65 @@
+# Public interfaces
+
+The supported SDL is composed from `contracts/graphql/*.graphql`. TypeScript data
+contracts live in `contracts/types/`, exported through `contracts/types.ts`.
+Export SDL with `python -m backend.core.api.contract`.
+
+## Operations
+
+Queries: health, projects, project, projectHistory.
+Mutations: createProject, saveBrief, setShortlist, setCreatorRate, saveOutreachDraft,
+and generateCampaign. Unimplemented discovery, research, and video operations are
+not part of the executable or published API.
+
+`DomainError(code, message)` maps to GraphQL errors/extensions/code. All authored
+messages are English. HTTP writes retain CSRF protection. Domain edits verify the
+session and project ownership; foreign and unknown resources have identical errors.
+
+## Domain contracts
+
+`ProjectData`, `TrackData`, `BriefData`, and `BudgetData` define structured domain
+values. UUIDs are validated through `common.validation.identifier`.
+`projects.services.owned` checks authorization and optionally takes a project row lock.
+`creators.services.result_creator` requires membership in persisted project matches.
+
+Money changes lock the same project row. Reserve is
+(budgetMinor*reserveBps+9999)//10000. Unknown rates remain distinct from zero.
+Shortlist replacement retains surviving rates and order; removal and readdition
+create a new entry with an unknown rate. Brief revisions are sequential and preserve
+previous values.
+
+Outreach drafts are immutable revisions of nonblank user text, up to 4000 characters.
+The invitation editor uses only the recipient's latest draft or a campaign bound
+to the same project and recipient. Generated addressing uses an English greeting.
+Nothing is sent to creators.
+
+## Campaign lifecycle
+
+`CampaignService.generate` accepts the actor, project identifier, and saved search
+identifier. It owns a single persistent operation lock and returns a persisted
+`CampaignRun`. Its injected `CopyGenerator` returns a typed `GenerationResult` or
+raises a domain error. No transaction spans model I/O.
+
+A success has status OLLAMA and a validated result. A failure has status FAILED,
+no fabricated result, and a public error. The input brief and exact selected sources
+remain recorded even if a newer brief is saved during inference.
+
+## Storage and reads
+
+Models retain their existing core app label, tables, database constraints, UUIDs,
+and historical PROTECT relationships. Setup and migrations do not seed product data.
+Existing search, audience, research, template, and render records remain readable.
+
+Each domain serializes its records. Public fields are projected through the supported
+SDL and explicit JSON allowlists. Project history and exports use database data only;
+provider clients are never called during reads. Internal context, storage paths,
+cache keys, and unknown vendor fields are excluded.
+
+History is ordered by descending creation timestamp and identifier, briefs by version,
+and shortlist entries by ascending creation order. Audience reads use the latest
+snapshot per creator; exports retain older source snapshots. Age flags are calculated
+in copies from retrievedAt and CACHE_TTL_SECONDS. Invalid stored timestamps are
+reported explicitly.
+
+GET /api/projects/<UUID>/export?format=json|md returns the UTF-8 attachment
+akva-<UUID>.json|md containing project/history/sources. JSON is the default.

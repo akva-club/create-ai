@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+.local
+.venv
+data
+__pycache__
+*.py[cod]
+*.log
+.ruff_cache
+.pytest_cache
+.coverage
+node_modules
+dist
+build

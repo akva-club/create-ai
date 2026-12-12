@@ -1,0 +1,40 @@
+input CreateProjectInput {
+  title: String!
+  artist: String!
+  tags: [String!]!
+  sourceUrl: String = null
+  uploadId: ID = null
+}
+
+type Project {
+  id: ID!
+  title: String!
+  artist: String!
+  sourceUrl: String
+  uploadId: String
+  filename: String
+  duration: Float
+  tags: [String!]!
+  createdAt: String!
+  brief: BriefRevision
+  briefs: [BriefRevision!]!
+  shortlist: [ShortlistItem!]!
+  searches: [SearchRun!]!
+  audiences: [AudienceSnapshot!]!
+  campaigns: [CampaignRun!]!
+  drafts: [DraftRevision!]!
+  budget: Budget
+  videoTemplates: [VideoTemplate!]!
+  videoRenders: [VideoRender!]!
+  ideaResearchRuns: [IdeaResearchRun!]!
+}
+
+extend type Query {
+  projects: [Project!]!
+  project(id: ID!): Project!
+  projectHistory(projectId: ID!): JSON!
+}
+
+type Mutation {
+  createProject(input: CreateProjectInput!): Project!
+}

@@ -1,0 +1,30 @@
+input BriefInput {
+  freeText: String!
+  genre: String!
+  keywords: [String!]!
+  languages: [String!]!
+  targetCountries: [String!]!
+  targetRegion: String!
+  budgetMinor: Int!
+  reserveBps: Int!
+  startDate: String!
+}
+
+type BriefRevision {
+  id: ID!
+  version: Int!
+  createdAt: String!
+  freeText: String!
+  genre: String!
+  keywords: [String!]!
+  languages: [String!]!
+  targetCountries: [String!]!
+  targetRegion: String!
+  budgetMinor: Int!
+  reserveBps: Int!
+  startDate: String!
+}
+
+extend type Mutation {
+  saveBrief(projectId: ID!, input: BriefInput!): BriefRevision!
+}

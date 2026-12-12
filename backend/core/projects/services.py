@@ -1,0 +1,53 @@
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
+from django.db import transaction
+
+from backend.core.common.types import Actor, Identifier
+from backend.core.common.validation import clean_list, identifier, invalid
+from backend.core.projects.contracts import ProjectData
+from backend.core.projects.models import Project
+from backend.core.sessions.services import authenticated
+from backend.core.uploads.models import Upload
+
+SOURCE_URL_VALIDATOR = URLValidator(schemes=["http", "https"])
+
+
+def owned(user: Actor, project_id: Identifier, *, lock: bool = False) -> Project:
+    """Authorize access to a project, optionally locking its row in the caller transaction."""
+    authenticated(user)
+    projects = Project.objects.select_for_update() if lock else Project.objects
+    project = projects.filter(pk=identifier(project_id), owner=user).first()
+    if project is None:
+        invalid("The project is unavailable.")
+    return project
+
+
+@transaction.atomic
+def create_project(user: Actor, data: ProjectData) -> Project:
+    """Create a project with exactly one owned source; reject invalid or reused uploads."""
+    authenticated(user)
+    title, artist = data["title"].strip(), data["artist"].strip()
+    if not title or not artist or len(title) > 200 or len(artist) > 200:
+        invalid()
+    tags = clean_list(data["tags"], 15)
+    source = data.get("sourceUrl")
+    upload_id = data.get("uploadId")
+    if (source is None) == (upload_id is None):
+        invalid("Select exactly one source.")
+    upload = None
+    if source is not None:
+        try:
+            if len(source) > 2000:
+                invalid()
+            SOURCE_URL_VALIDATOR(source)
+        except ValidationError:
+            invalid("Invalid URL.")
+    else:
+        upload = (
+            Upload.objects.select_for_update().filter(pk=identifier(upload_id), owner=user).first()
+        )
+        if upload is None or Project.objects.filter(upload=upload).exists():
+            invalid("The audio file is unavailable.")
+    return Project.objects.create(
+        owner=user, title=title, artist=artist, tags=tags, source_url=source, upload=upload
+    )

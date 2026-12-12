@@ -1,38 +1,16 @@
-"""Local, PostgreSQL-only settings for STAGE=BASE."""
+"""Local, PostgreSQL-only settings."""
 
 import os
-import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
-from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env", override=False)
-
-
-def local_secret_key() -> str:
-    """Keep the development key stable across restarts without committing it."""
-    configured = os.environ.get("DJANGO_SECRET_KEY", "").strip()
-    if configured:
-        return configured
-    directory = BASE_DIR / ".local"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    path = directory / "django-secret-key"
-    try:
-        with open(path, "x", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
-            stream.write(secrets.token_urlsafe(64))
-    except FileExistsError:
-        pass
-    key = path.read_text().strip()
-    if not key:
-        raise ImproperlyConfigured("The local Django secret key file is empty.")
-    return key
-
-
-SECRET_KEY = local_secret_key()
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY is required; run ./setup.sh first.")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 CSRF_TRUSTED_ORIGINS = [
@@ -52,6 +30,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "backend.core.uploads.middleware.UploadRequestMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -82,12 +61,18 @@ CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = os.environ.get("DJANGO_COOKIE_SECURE", "0") == "1"
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
-CSRF_FAILURE_VIEW = "backend.core.views.csrf_failure"
+CSRF_FAILURE_VIEW = "backend.core.api.http.csrf_failure"
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-LANGUAGE_CODE = "uk"
+LANGUAGE_CODE = "en"
 TIME_ZONE = "UTC"
-USE_I18N = True
+USE_I18N = False
 USE_TZ = True
+
+CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "300"))
+MEDIA_ROOT = BASE_DIR / "data/uploads"
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "")
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:4b")
