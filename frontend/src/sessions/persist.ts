@@ -143,6 +143,9 @@ export function scopeToUser(userId: string | null): boolean {
   return true
 }
 
+/** Whether an account session is active; guests keep everything in this browser. */
+export const signedIn = (): boolean => account !== null
+
 /** Keep public browser drafts separate from every authenticated account's history. */
 function historyKey(): string {
   return account === null ? HKEY : `${HKEY}:${encodeURIComponent(account)}`

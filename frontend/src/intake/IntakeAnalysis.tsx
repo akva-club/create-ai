@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { IntakeMessage, IntakeResponse, SourceObservation } from '../api/types'
 import { parseMusicLink } from '../uploads/musicLink'
+import { EASE_UI } from '../board/engine'
 
 /** Show only observed fields, keeping missing provider data visibly unknown. */
 function SourceFacts({ source }: { source: SourceObservation }): ReactNode {
@@ -24,17 +25,33 @@ function SourceFacts({ source }: { source: SourceObservation }): ReactNode {
   </details>
 }
 
-/** Render the confirmed conversation and real source data without interpreting model text as HTML. */
-export function IntakeAnalysis({ messages, result, pendingText }: { messages: IntakeMessage[]; result: IntakeResponse | null; pendingText: string | null }): ReactNode {
-  return <ol className="intake-log" role="log" aria-label="Task analysis" aria-live="polite">
-    {messages.map((message, index) => <li key={index} className={`intake-message ${message.role}`}>
-      <span className="label">{message.role === 'user' ? 'You' : result?.model}</span>
-      <p>{message.content}</p>
-    </li>)}
-    {result?.source && <li><SourceFacts key={result.source.url} source={result.source} /></li>}
-    {pendingText !== null && <>
-      <li className="intake-message user"><span className="label">You</span><p>{pendingText}</p></li>
-      <li className="intake-message assistant" role="status">Reading sources and analyzing your task…</li>
-    </>}
-  </ol>
+/**
+ * Render the confirmed conversation and real source data without interpreting model text as HTML.
+ * `launch` holds the input rectangle captured at send time; the pending user bubble flies from it once.
+ */
+export function IntakeAnalysis({ messages, result, pendingText, launch }: { messages: IntakeMessage[]; result: IntakeResponse | null; pendingText: string | null; launch: RefObject<DOMRect | null> }): ReactNode {
+  const sent = useRef<HTMLLIElement>(null)
+  const log = useRef<HTMLOListElement>(null)
+  useLayoutEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' })
+  }, [messages.length, pendingText])
+  useLayoutEffect(() => {
+    const from = launch.current
+    const li = sent.current
+    launch.current = null
+    if (!from || !li || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = li.getBoundingClientRect()
+    li.animate([{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], { duration: 280, easing: EASE_UI })
+  }, [pendingText, launch])
+  // One keyed list keeps the sent bubble mounted when the confirmed reply replaces the pending state.
+  const rows = messages.map((message, index) => <li key={index} className={`intake-message ${message.role}`}>
+    <span className="label">{message.role === 'user' ? 'You' : result?.model}</span>
+    <p>{message.content}</p>
+  </li>)
+  if (result?.source) rows.push(<li key="source"><SourceFacts key={result.source.url} source={result.source} /></li>)
+  if (pendingText !== null) rows.push(
+    <li key={messages.length} ref={sent} className="intake-message user"><span className="label">You</span><p>{pendingText}</p></li>,
+    <li key="thinking" className="intake-message assistant" role="status">Reading sources and analyzing your task…</li>,
+  )
+  return <ol ref={log} className="intake-log" role="log" aria-label="Task analysis" aria-live="polite">{rows}</ol>
 }

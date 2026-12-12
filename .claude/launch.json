@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "akva-frontend", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5174"], "port": 5174 }
+    { "name": "akva-frontend", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5174"], "port": 5174 },
+    { "name": "akva-frontend-mock", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5176", "--bypass-lock"], "env": { "VITE_API": "mock" }, "port": 5176 }
   ]
 }

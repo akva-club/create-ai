@@ -1,4 +1,14 @@
 /* ---------- Primitives ---------- */
+/* Lists laid out as card grids or chip rows: no browser indent or markers (there is no Preflight). */
+.cr-grid,
+.pl-days,
+.bu-rows,
+.cr-countries,
+.dr-revs,
+.vd-renders {
+  padding: 0;
+  list-style: none;
+}
 .badge {
   display: inline-flex;
   align-items: center;

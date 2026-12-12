@@ -1,0 +1,62 @@
+import type { Project } from '../api/types'
+import { STATUS_LABEL, euro, shortDate } from '../common/format.ts'
+
+// Card figures derived from the saved project; kept free of React so `npm run check:summary` can run them in Node.
+
+type Tile = [string, string]
+
+/** What a section card shows: three key figures and a one-line status. */
+export interface Summary {
+  tiles: Tile[]
+  peek: [string, string]
+}
+
+const SHORTLIST_MAX = 3
+const PLAN_DAYS = 7
+const PLAN_SCRIPTS = 2
+
+/** Creators: search count, the latest search result and shortlist fill. */
+export function creators(p: Project | null): Summary {
+  const last = p?.searches[0]
+  const shortlist = p?.shortlist.length ?? 0
+  return {
+    tiles: [['Searches', String(p?.searches.length ?? 0)], ['Latest', last ? `${last.matches.length} found` : '—'], ['Shortlist', `${shortlist}/${SHORTLIST_MAX}`]],
+    peek: !p?.brief ? ['No searches yet', 'a brief comes first'] : !last ? ['No searches yet', 'run the first search'] : [`“${last.query}”`, `${STATUS_LABEL[last.status] ?? last.status} · ${shortDate(last.createdAt)}`],
+  }
+}
+
+/** Content plan: coverage of the latest generated campaign. */
+export function plan(p: Project | null): Summary {
+  const run = p?.campaigns[0]
+  const result = run?.result
+  const days = new Set(result?.planItems.map((i) => i.dayOffset)).size
+  return {
+    tiles: [['Days', `${days}/${PLAN_DAYS}`], ['Posts', String(result?.planItems.length ?? 0)], ['Scripts', `${result?.videoScripts.length ?? 0}/${PLAN_SCRIPTS}`]],
+    peek: !run ? ['No content plan yet', !p?.brief ? 'missing: brief' : p.searches.length ? 'ready to generate' : 'missing: creator search'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
+  }
+}
+
+/** Budget: the brief budget against known creator rates. */
+export function budget(p: Project | null): Summary {
+  const b = p?.budget
+  return {
+    tiles: [['Budget', euro(b?.budgetMinor ?? null)], ['Remaining', euro(b?.remainingMinor ?? null)], ['Unknown rates', String(b?.unknownRates ?? 0)]],
+    peek: !b ? ['Budget not set', 'it comes from the brief'] : b.withinKnownBudget ? ['Within budget', `reserve ${euro(b.reserveMinor)}`] : ['Over budget', `known costs ${euro(b.knownCostsMinor)}`],
+  }
+}
+
+/** Video: research runs, templates and renders. */
+export function video(p: Project | null): Summary {
+  const research = p?.ideaResearchRuns.length ?? 0
+  const templates = p?.videoTemplates.length ?? 0
+  const render = p?.videoRenders[0]
+  return {
+    tiles: [['Research', String(research)], ['Templates', String(templates)], ['Renders', String(p?.videoRenders.length ?? 0)]],
+    peek: render ? [`Render ${STATUS_LABEL[render.status] ?? render.status}`, shortDate(render.createdAt)] : templates ? [`${templates} template${templates === 1 ? '' : 's'}`, 'no render yet'] : ['No template yet', research ? 'pick an idea' : 'start with idea research'],
+  }
+}
+
+/** Marketing has no data in the API contract yet, so its card is a fixed empty state. */
+export function marketing(): Summary {
+  return { tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'] }
+}

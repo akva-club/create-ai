@@ -133,7 +133,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
               setAttempt((value) => value + 1)
             }}>Retry</button>}
           </> : <>
-            <p>Sign in or create an account to save your releases.</p>
+            <p>Releases are kept in this browser. Sign in to search creators, run research and save releases to your account.</p>
             {PROVIDERS.map(([provider, name]) => <form key={provider} action={`${session.authOrigin}/api/session/${provider}/`} method="POST" onSubmit={(event) => signIn(event, provider)}>
               <input type="hidden" name="csrfmiddlewaretoken" />
               <button className="btn-primary account-provider" disabled={!session.providers[provider] || pendingProvider !== null} aria-describedby={!session.providers[provider] ? `${provider}-unavailable` : undefined}>

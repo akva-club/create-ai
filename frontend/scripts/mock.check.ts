@@ -5,7 +5,7 @@ const mem = new Map<string, string>()
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) },
 })
-const { mockApi: api } = await import('../src/api/mock.ts')
+const { mockApi: api, guestProjects } = await import('../src/api/mock.ts')
 const studio = api.video!
 
 const rejects = (p: Promise<unknown>, code: string) => assert.rejects(p, (e: { code?: string }) => e.code === code)
@@ -93,4 +93,9 @@ assert.equal(fromRef.data.reference!.providerVideoId, opts.videos[0].providerVid
 // Outside a browser the duration is unknown, so the upload is rejected instead of inventing one.
 await rejects(api.uploadAudio(new File(['x'], 'a.mp3')), 'VALIDATION_ERROR')
 await rejects(studio.renderVideo(p.id, fromRef.id, 'missing-upload', ['a', 'b'], 0, 'mint'), 'VALIDATION_ERROR')
+
+// Guest drafts use their own browser database, separate from the mock.
+const guest = await guestProjects.createProject({ title: 'Guest', artist: 'A', tags: [], sourceUrl: 'https://example.com/g', uploadId: null })
+assert.equal((await guestProjects.project(guest.id)).title, 'Guest')
+await rejects(api.project(guest.id), 'VALIDATION_ERROR')
 console.log('mock: ok')

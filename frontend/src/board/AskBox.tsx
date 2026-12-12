@@ -36,6 +36,19 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   const [text, setText] = useState(() => load().text)
   const [conversation, setConversation] = useState(() => load().intake ?? null)
   const [pending, setPending] = useState(false)
+  const [asked, setAsked] = useState('')
+  const launch = useRef<DOMRect | null>(null)
+  const opened = useRef<number | null>(null)
+  const talking = !!conversation || pending
+  // The chat panel grows from the bare input height instead of snapping open on the first message.
+  useLayoutEffect(() => {
+    const f = intake.current
+    const h = opened.current
+    opened.current = null
+    if (!talking || !f || h === null || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = f.getBoundingClientRect().height
+    if (Math.abs(to - h) > 1) f.animate([{ height: `${h}px` }, { height: `${to}px` }], { duration: 280, easing: EASE_UI })
+  }, [talking])
   const request = useRef<AbortController | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -141,7 +154,6 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
       ...flip(q('.brief .ask-row button'), f.send, () => [1, 1]),
 
       ...late(q('.ask-url') ?? q('.player'), D * 0.85),
-      ...late(q('.chat-head'), D * 0.85),
       ...late(q('.chat-log'), D * 0.95),
     ]
 
@@ -169,15 +181,20 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
     const controller = new AbortController()
     request.current = controller
     const messages: IntakeMessage[] = [...(conversation?.messages ?? []), { role: 'user', content: message }]
+    opened.current = intake.current?.getBoundingClientRect().height ?? null
+    launch.current = intake.current?.querySelector('.ask-row input[aria-label]')?.getBoundingClientRect() ?? null
+    setAsked(message)
+    setText('')
     setPending(true)
     setError('')
     try {
       const result = await api.analyzeIntake(messages, controller.signal)
       if (controller.signal.aborted) return
       setConversation({ messages: [...messages, { role: 'assistant', content: result.reply }], result })
-      setText('')
     } catch (failure: unknown) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Task analysis failed.')
+      if (controller.signal.aborted) return
+      setText(message)
+      setError(failure instanceof Error ? failure.message : 'Task analysis failed.')
     } finally {
       if (request.current === controller) {
         request.current = null
@@ -236,11 +253,11 @@ export function AskBox({ release, onCreate, onBriefDone }: { release: Release | 
   }
 
   return (
-    <form className={`ask intake${conversation || pending ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
+    <form className={`ask intake${talking ? ' talking' : ''}`} onSubmit={submit} ref={intake}>
       <h1 className="greet">Hi! What are we releasing?</h1>
 
-      {(conversation || pending) && <>
-        <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? text : null} />
+      {talking && <>
+        <IntakeAnalysis messages={conversation?.messages ?? []} result={conversation?.result ?? null} pendingText={pending ? asked : null} launch={launch} />
         <div className="intake-tools">
           <button type="button" className="btn-ghost" disabled={pending} onClick={() => { setConversation(null); setError('') }}>New task</button>
           {conversation?.result.source?.kind === 'track' && <button type="button" className="btn-primary" disabled={pending} onClick={useTrack}>Use this track</button>}

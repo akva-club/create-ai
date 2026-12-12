@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { BRIEF_QUESTIONS, EMPTY_BRIEF, countryName, advanceBrief, parseBrief, splitList, type BriefForm } from './briefForm'
 import { load, save, type Msg } from '../sessions/persist'
 import { getProjectApi } from '../api/client'
 import type { BriefRevision } from '../api/types'
 import type { Release } from '../board/AskBox'
+import { EASE_UI } from '../board/engine'
 
 const eur = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' })
 const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' })
@@ -176,8 +177,19 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   const question = BRIEF_QUESTIONS[step]
   const picker = input || !question ? undefined : PICKERS[question[0]]
 
-  useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight })
+  const launch = useRef<DOMRect | null>(null)
+  // The sent answer flies from the input into its bubble, then the log scrolls to it smoothly.
+  useLayoutEffect(() => {
+    const el = log.current
+    const from = launch.current
+    launch.current = null
+    el?.scrollTo({ top: el.scrollHeight, behavior: from ? 'smooth' : 'auto' })
+    const mine = el?.querySelectorAll<HTMLElement>('.msg.me')
+    const li = mine?.[mine.length - 1]
+    if (!from || !li || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const to = li.getBoundingClientRect()
+    const dy = from.top - to.top + (el!.scrollHeight - el!.clientHeight - el!.scrollTop)
+    li.animate([{ transform: `translate(${from.left - to.left}px,${dy}px)`, opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: EASE_UI })
   }, [msgs])
   useEffect(() => save({ brief: { msgs, form, step, text, revisionId: revision?.id ?? null } }), [msgs, form, step, text, revision])
   useEffect(() => {
@@ -251,6 +263,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   }
   const answer = (a: string) => {
     if (!a || input) return
+    launch.current = document.querySelector('.brief .ask-row input')?.getBoundingClientRect() ?? null
 
     const r = advanceBrief(form, step, a)
     setMsgs([...msgs, { from: 'me', text: a }, { from: 'ai', text: r.reply }])
@@ -261,9 +274,6 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
 
   return (
     <section className="brief" aria-label="Campaign brief">
-      <div className="chat-head">
-        <span className="label">Campaign brief questionnaire</span>
-      </div>
       <ol className="chat-log" ref={log} aria-live="polite">
         {msgs.map((m, i) => (
           <li key={i} className={`msg ${m.from}`}>
@@ -311,12 +321,16 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
               <dt>Start</dt>
               <dd>{input.startDate}</dd>
             </dl>
+            <div className="brief-save">
             {revision ? <p className="label" role="status">Saved · revision {revision.version}</p> : <>
+              <div className="brief-fields">
               <label>Track title<input maxLength={200} required value={title} onChange={(event) => setTitle(event.target.value)} disabled={!!projectId || saving} /></label>
               <label>Artist<input maxLength={200} required value={artist} onChange={(event) => setArtist(event.target.value)} disabled={!!projectId || saving} /></label>
+              </div>
               <button type="button" className="btn-primary" disabled={saving || !title.trim() || !artist.trim()} onClick={persistBrief}>{saving ? 'Saving…' : 'Save brief'}</button>
             </>}
             <button type="button" className="btn-ghost" disabled={saving} onClick={editBrief}>Edit brief</button>
+            </div>
             {saveError && <p className="err" role="alert">{saveError}</p>}
           </li>
         )}

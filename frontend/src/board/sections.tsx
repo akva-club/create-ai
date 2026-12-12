@@ -4,6 +4,7 @@ import type { Project } from '../api/types'
 import { getProjectApi } from '../api/client'
 import type { ProjectState } from '../projects/useProject'
 import { MockTag } from '../common/ui'
+import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
 import Plan from '../campaigns/Plan'
 import Budget from '../creators/Budget'
@@ -14,23 +15,23 @@ export interface Section {
   id: string
   title: string
   desc: string
-  tiles: [string, string][]
-  peek: [string, string]
+  /** Derive the card figures from the saved project; null while it is not loaded. */
+  summary(project: Project | null): Summary
   Body: ComponentType<{ project: Project; reload(): Promise<void> }>
 }
 
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
-// shortcut: tiles/peek are static empty states; compute them from Project once data is connected.
 export const SECTIONS: Section[] = [
-  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'], Body: Creators },
-  { id: 'plan', title: 'Content plan', desc: 'A 7-day content calendar: what each creator posts, when, and with which script.', tiles: [['Days', '0/7'], ['Posts', '0'], ['Scripts', '0/2']], peek: ['No content plan yet', 'missing: brief'], Body: Plan },
-  { id: 'budget', title: 'Budget', desc: 'Creator rates, reserve and what is left, in EUR.', tiles: [['Budget', '—'], ['Remaining', '—'], ['Unknown rates', '0']], peek: ['Budget not set', 'it comes from the brief'], Body: Budget },
-  { id: 'video', title: 'Video', desc: 'Idea research, a three-scene template and a real MP4.', tiles: [['Research', '0'], ['Templates', '0'], ['Renders', '0']], peek: ['No template yet', 'start with idea research'], Body: Video },
-  { id: 'marketing', title: 'Marketing', desc: 'Release marketing: channels, timing and results.', tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'], Body: Marketing },
+  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', summary: creators, Body: Creators },
+  { id: 'plan', title: 'Content plan', desc: 'A 7-day content calendar: what each creator posts, when, and with which script.', summary: plan, Body: Plan },
+  { id: 'budget', title: 'Budget', desc: 'Creator rates, reserve and what is left, in EUR.', summary: budget, Body: Budget },
+  { id: 'video', title: 'Video', desc: 'Idea research, a three-scene template and a real MP4.', summary: video, Body: Video },
+  { id: 'marketing', title: 'Marketing', desc: 'Release marketing: channels, timing and results.', summary: marketing, Body: Marketing },
 ]
 
 /** The same page for the card (mini) and for the open section. */
-export function SectionPage({ sec, index, mini, landed, onBack, project }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState }) {
+export function SectionPage({ sec, index, mini, landed, onBack, project, data }: { sec: Section; index: number; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState; data?: Project | null }) {
+  const { tiles, peek } = sec.summary(data ?? project?.project ?? null)
   return (
     <div className="sec">
       <header className="hero">
@@ -50,7 +51,7 @@ export function SectionPage({ sec, index, mini, landed, onBack, project }: { sec
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>
           <dl className="tiles">
-            {sec.tiles.map(([k, v]) => (
+            {tiles.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>{v}</dd>
@@ -61,8 +62,8 @@ export function SectionPage({ sec, index, mini, landed, onBack, project }: { sec
         <div className="ext">
           {mini && (
             <div className="peek">
-              <strong>{sec.peek[0]}</strong>
-              <span>{sec.peek[1]}</span>
+              <strong>{peek[0]}</strong>
+              <span>{peek[1]}</span>
             </div>
           )}
         </div>

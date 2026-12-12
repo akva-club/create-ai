@@ -1,6 +1,6 @@
 /* ---------- Sidebar: new release and history ---------- */
 /* The panel sits over the board, the board fills the screen; --side is the margin the board fits with on both sides (Board.tsx).
-   An open section page (.page, z 40) covers it: the section fills the screen. */
+   An open section page (.page, z 40) fills the screen under it; section content starts right of the panel (--pad, board/styles/page.css). */
 :root {
   --side: 0px;
 }
@@ -14,17 +14,19 @@
 .side {
   transform: translateX(-100%);
   visibility: hidden;
-  transition: transform 0.25s var(--ease), visibility 0s 0.25s;
+  /* Same time and curve as the board re-fit (SIDE_MS, ease3 = EASE_UI in Board.tsx), so the chat widens in step with the panel. */
+  transition: transform 0.3s cubic-bezier(0.65, 0, 0.35, 1), visibility 0s 0.3s;
   position: fixed;
   inset: 0 auto 0 0;
-  z-index: 38;
+  z-index: 41; /* above the section page (.page, z 40): the panel stays while a section is open */
   width: 220px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 10px 8px;
+  padding: 10px 8px 60px;
   background: var(--well);
+  border-right: 1px solid var(--surface);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-2) transparent;
@@ -32,7 +34,7 @@
 .side-on .side {
   transform: none;
   visibility: visible;
-  transition: transform 0.25s var(--ease);
+  transition: transform 0.3s cubic-bezier(0.65, 0, 0.35, 1);
 }
 .side-brand {
   display: flex;
@@ -243,7 +245,7 @@
   position: fixed;
   top: 6px;
   left: 8px;
-  z-index: 39;
+  z-index: 42;
   display: grid;
   place-items: center;
   width: 34px;

@@ -4,7 +4,8 @@ import type {
   AudienceSnapshot, BriefInput, BriefRevision, CampaignRun, CreateProjectInput, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeResponse, Project,
   SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
-import { mockApi } from './mock'
+import { guestProjects, mockApi } from './mock'
+import { signedIn } from '../sessions/persist'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 
 export { DomainError } from './errors'
@@ -64,7 +65,7 @@ export interface VideoStudioApi {
 
 /** Project operations the release sections use; the live client and the in-browser mock both implement it. */
 export interface ProjectApi {
-  readonly mode: 'live' | 'mock'
+  readonly mode: 'live' | 'guest' | 'mock'
   /** Null while the backend does not offer video templates and renders. */
   readonly video: VideoStudioApi | null
   project(id: string): Promise<Project>
@@ -109,7 +110,15 @@ export class ApiClient implements ProjectApi {
       body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     })
-    const payload: unknown = await response.json()
+    const text = await response.text()
+    let payload: unknown
+    try {
+      payload = JSON.parse(text)
+    } catch (error) {
+      throw new DomainError(response.ok ? 'INVALID_RESPONSE' : 'API_UNAVAILABLE',
+        response.ok ? 'The API returned a response that is not JSON.' : `The API is unavailable (HTTP ${response.status}).`,
+        { cause: error })
+    }
     if (!object(payload)) throw new DomainError('INVALID_RESPONSE', 'The API returned an invalid response.')
     if (!response.ok) {
       if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
@@ -236,7 +245,32 @@ export function getApiClient(): ApiClient {
   return client ??= new ApiClient('/api')
 }
 
-/** Project operations for the sections: the live client, or the in-browser mock with VITE_API=mock. */
+/** Reject a server-only operation for a guest and open the sign-in menu. */
+function signInRequired(): Promise<never> {
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  return Promise.reject(new DomainError('AUTH_REQUIRED', 'Sign in to run this.'))
+}
+
+/** Guest drafts: project and brief stay in this browser; provider, upload and model operations need an account. */
+const guestApi: ProjectApi = {
+  mode: 'guest',
+  video: null,
+  ...guestProjects,
+  uploadAudio: signInRequired,
+  searchCreators: signInRequired,
+  refreshCreatorMetrics: signInRequired,
+  verifyAudience: signInRequired,
+  setShortlist: signInRequired,
+  setCreatorRate: signInRequired,
+  generateCampaign: signInRequired,
+  saveOutreachDraft: signInRequired,
+  ideaResearchPlan: signInRequired,
+  runIdeaResearch: signInRequired,
+  regroupIdeaResearch: signInRequired,
+}
+
+/** Project operations for the sections: the in-browser mock with VITE_API=mock, else the live client or guest drafts. */
 export function getProjectApi(): ProjectApi {
-  return import.meta.env.VITE_API === 'mock' ? mockApi : getApiClient()
+  if (import.meta.env.VITE_API === 'mock') return mockApi
+  return signedIn() ? getApiClient() : guestApi
 }

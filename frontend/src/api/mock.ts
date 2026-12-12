@@ -20,9 +20,9 @@ interface Db {
   uploads: Record<string, { filename: string; duration: number | null }>
 }
 
-function read(): Db {
+function read(key: string): Db {
   try {
-    const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    const d = JSON.parse(localStorage.getItem(key) ?? 'null')
     if (d && Array.isArray(d.projects)) return { creators: {}, charged: 0, uploads: {}, ...d }
   } catch {
     // Broken JSON starts an empty mock database.
@@ -34,15 +34,18 @@ const bad = (message: string) => new DomainError('VALIDATION_ERROR', message)
 const now = () => new Date().toISOString()
 const uuid = () => crypto.randomUUID()
 
-/** One mock operation: network delay, read, change, write only on success, return a copy. */
-function tx<T>(f: (db: Db) => T): Promise<T> {
-  return new Promise((r) => setTimeout(r, 350 + Math.random() * 450)).then(() => {
-    const db = read()
+type Tx = <T>(f: (db: Db) => T) => Promise<T>
+
+/** Operations on one localStorage database: read, change, write only on success, return a copy; the mock adds network delay. */
+function localTx(key: string, delay: boolean): Tx {
+  return (f) => new Promise((r) => setTimeout(r, delay ? 350 + Math.random() * 450 : 0)).then(() => {
+    const db = read(key)
     const out = f(db)
-    localStorage.setItem(KEY, JSON.stringify(db))
+    localStorage.setItem(key, JSON.stringify(db))
     return structuredClone(out)
   })
 }
+const tx = localTx(KEY, true)
 
 function owned(db: Db, id: string): Project {
   const p = db.projects.find((x) => x.id === id)
@@ -496,10 +499,52 @@ const mockVideo: VideoStudioApi = {
     }),
 }
 
+/** Project, brief and source records kept in one browser database; shared by the mock and guest drafts. */
+export function localProjects(tx: Tx): Pick<ProjectApi, 'project' | 'createProject' | 'saveBrief'> {
+  return {
+    project: (id) => tx((db) => owned(db, id)),
+
+    createProject: (input: CreateProjectInput) =>
+      tx((db) => {
+        const title = input.title.trim()
+        const artist = input.artist.trim()
+        if (!title || !artist || title.length > 200 || artist.length > 200) throw bad('Title and artist must be 1–200 characters.')
+        if (input.tags.length > 15) throw bad('Max 15 tags.')
+        if (!!input.sourceUrl === !!input.uploadId) throw bad('Give exactly one: a track link or an uploaded file.')
+        if (input.sourceUrl && (!/^https?:\/\//i.test(input.sourceUrl) || input.sourceUrl.length > 2000)) throw bad('The link must be HTTP/HTTPS, up to 2000 characters.')
+        if (input.uploadId && (!db.uploads[input.uploadId] || db.projects.some((x) => x.uploadId === input.uploadId))) throw bad('Unknown or already used upload.')
+        const p: Project = {
+          id: uuid(), title, artist, sourceUrl: input.sourceUrl, uploadId: input.uploadId, filename: input.uploadId ? db.uploads[input.uploadId].filename : null, duration: input.uploadId ? db.uploads[input.uploadId].duration : null,
+          tags: input.tags, createdAt: now(), brief: null, briefs: [], shortlist: [], searches: [], audiences: [], campaigns: [], drafts: [], budget: null,
+          videoTemplates: [], videoRenders: [], ideaResearchRuns: [],
+        }
+        db.projects.unshift(p)
+        return p
+      }),
+
+    saveBrief: (projectId, input: BriefInput) =>
+      tx((db) => {
+        const p = owned(db, projectId)
+        if (!input.genre.trim() || !input.keywords.length || !input.languages.length || !input.targetCountries.length) throw bad('Genre, a keyword, a language and a country are required.')
+        if (input.budgetMinor < 0 || input.budgetMinor > MAX_MINOR || input.reserveBps < 0 || input.reserveBps > 10_000) throw bad('Budget or reserve out of range.')
+        const rev: BriefRevision = { ...input, id: uuid(), version: (p.brief?.version ?? 0) + 1, createdAt: now() }
+        const next = { ...p, brief: rev }
+        if (!budget(next)!.withinKnownBudget) throw bad('Current creator rates exceed this budget after reserve.')
+        p.briefs.unshift(rev)
+        p.brief = rev
+        p.budget = budget(p)
+        return rev
+      }),
+  }
+}
+
+/** Guest projects without an account: this browser only, no network and no delay. */
+export const guestProjects = localProjects(localTx('akva:guest:v1', false))
+
 export const mockApi: ProjectApi = {
   mode: 'mock',
   video: mockVideo,
-  project: (id) => tx((db) => owned(db, id)),
+  ...localProjects(tx),
 
   uploadAudio: async (file) => {
     const duration = await probe(file)
@@ -512,38 +557,6 @@ export const mockApi: ProjectApi = {
       return { uploadId, filename: file.name, duration, tags: {} }
     })
   },
-
-  createProject: (input: CreateProjectInput) =>
-    tx((db) => {
-      const title = input.title.trim()
-      const artist = input.artist.trim()
-      if (!title || !artist || title.length > 200 || artist.length > 200) throw bad('Title and artist must be 1–200 characters.')
-      if (input.tags.length > 15) throw bad('Max 15 tags.')
-      if (!!input.sourceUrl === !!input.uploadId) throw bad('Give exactly one: a track link or an uploaded file.')
-      if (input.sourceUrl && (!/^https?:\/\//i.test(input.sourceUrl) || input.sourceUrl.length > 2000)) throw bad('The link must be HTTP/HTTPS, up to 2000 characters.')
-      if (input.uploadId && (!db.uploads[input.uploadId] || db.projects.some((x) => x.uploadId === input.uploadId))) throw bad('Unknown or already used upload.')
-      const p: Project = {
-        id: uuid(), title, artist, sourceUrl: input.sourceUrl, uploadId: input.uploadId, filename: input.uploadId ? db.uploads[input.uploadId].filename : null, duration: input.uploadId ? db.uploads[input.uploadId].duration : null,
-        tags: input.tags, createdAt: now(), brief: null, briefs: [], shortlist: [], searches: [], audiences: [], campaigns: [], drafts: [], budget: null,
-        videoTemplates: [], videoRenders: [], ideaResearchRuns: [],
-      }
-      db.projects.unshift(p)
-      return p
-    }),
-
-  saveBrief: (projectId, input: BriefInput) =>
-    tx((db) => {
-      const p = owned(db, projectId)
-      if (!input.genre.trim() || !input.keywords.length || !input.languages.length || !input.targetCountries.length) throw bad('Genre, a keyword, a language and a country are required.')
-      if (input.budgetMinor < 0 || input.budgetMinor > MAX_MINOR || input.reserveBps < 0 || input.reserveBps > 10_000) throw bad('Budget or reserve out of range.')
-      const rev: BriefRevision = { ...input, id: uuid(), version: (p.brief?.version ?? 0) + 1, createdAt: now() }
-      const next = { ...p, brief: rev }
-      if (!budget(next)!.withinKnownBudget) throw bad('Current creator rates exceed this budget after reserve.')
-      p.briefs.unshift(rev)
-      p.brief = rev
-      p.budget = budget(p)
-      return rev
-    }),
 
   searchCreators: (projectId, rawQuery) =>
     tx((db) => {

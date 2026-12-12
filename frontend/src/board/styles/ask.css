@@ -13,6 +13,8 @@
   justify-content: center;
   gap: 16px;
   isolation: isolate;
+  /* Board scale (geometry askQ): keeps the chat at the brief's on-screen size after the camera zooms out. */
+  transform: scale(var(--askQ, 1));
 }
 /* Block backdrop as a separate layer: during the morph from the start screen only it scales, not the text. */
 .ask-bg {
@@ -182,14 +184,15 @@
 .ask-head {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 .ask-head .label {
   margin-top: 6px;
 }
 /* Compact release header: the block height is fixed, so the space goes to the chat. */
 .ask-head h1 {
-  font-size: 34px;
+  font-size: 22px;
+  line-height: 1.1;
 }
 /* Vinyl cover: a small static element, not animated. */
 .cover {
@@ -241,8 +244,8 @@
   height: 64px;
 }
 .ask-head .cover {
-  width: 60px;
-  height: 60px;
+  width: 40px;
+  height: 40px;
 }
 .ask-head .cover img {
   display: block;
@@ -251,10 +254,10 @@
   object-fit: cover;
 }
 .ask-head .disc {
-  left: 22px;
-  top: 6px;
-  width: 48px;
-  height: 48px;
+  left: 14px;
+  top: 4px;
+  width: 32px;
+  height: 32px;
 }
 .err {
   /* Exactly one line: 1em is less than line-height, so text appearing would shift the centered field. */

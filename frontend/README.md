@@ -57,7 +57,7 @@ still go to the backend.
 | `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
 | `src/briefs/briefForm.ts` | Guided field validation and minor-unit conversion |
 | `src/sessions/persist.ts` | Account-scoped browser draft state |
-| `src/board/` | Release intake, source previews, and board navigation |
+| `src/board/` | Release intake, source previews, board navigation, and card figures (`summary.ts`) |
 | `src/intake/` | Model replies and provider-observed source fields |
 | `src/briefs/Brief.tsx` | Guided input and server-acknowledged brief persistence |
 | `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
@@ -81,6 +81,7 @@ npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
 npm --prefix frontend run check:persist
 npm --prefix frontend run check:mock
+npm --prefix frontend run check:summary
 ```
 
 Real Google and Apple authorization still requires configured credentials and user

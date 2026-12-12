@@ -15,7 +15,7 @@
   color: var(--muted);
 }
 .bu-sum dd {
-  margin-top: 4px;
+  margin: 4px 0 0;
   font: 600 18px var(--f-mono);
 }
 .bu-neg {

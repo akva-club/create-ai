@@ -4,7 +4,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
 }
 .ask-head .ask-title .label {
   margin-top: 0;
@@ -24,11 +24,6 @@
   gap: 12px;
   padding-top: 16px;
 }
-.chat-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 /* The block height is fixed (cards are placed from it), so the conversation scrolls inside. */
 .chat-log {
   flex: 1;
@@ -38,8 +33,6 @@
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -50,9 +43,15 @@
   border-radius: 12px;
   font-size: 15px;
   line-height: 1.45;
+  animation: msg-in 260ms cubic-bezier(.2, .8, .2, 1) backwards;
 }
+/* Bubbles grow from their tail corner; the reply waits for the sent answer to land. */
+@keyframes msg-in { from { opacity: 0; transform: scale(.85); } }
+.msg.me { transform-origin: 100% 100%; }
+.msg.me ~ .msg.ai { animation-delay: 150ms; }
 .msg.ai {
   align-self: flex-start;
+  transform-origin: 0 100%;
   background: var(--surface);
   border-bottom-left-radius: 4px;
 }
@@ -64,8 +63,9 @@
 .brief-sum {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 18px;
-  margin: 0 0 10px;
+  gap: 0 14px;
+  margin: 0 0 8px;
+  line-height: 1.4;
 }
 .brief-sum dt {
   align-self: center;
@@ -76,6 +76,16 @@
 }
 .brief-sum dd {
   margin: 0;
+}
+/* Inline 3:2 flag sized to the surrounding text, in the summary and in the chips. */
+.flag {
+  display: inline-block;
+  flex: none;
+  width: 1.2em;
+  height: 0.8em;
+  margin-right: 0.35em;
+  vertical-align: -0.05em;
+  border-radius: 2px;
 }
 .brief .ask-row input {
   height: 52px;
@@ -189,4 +199,115 @@
 .brief :disabled {
   opacity: 0.45;
   cursor: default;
+}
+/* Save form under the summary: two labelled fields, then the actions in one row. */
+.brief-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+}
+.brief-fields {
+  flex: 1 1 320px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.brief-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: 500 10px var(--f-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.brief-fields input {
+  height: 32px;
+  padding: 0 10px;
+  font: 400 14px var(--f-text);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text);
+  min-width: 0;
+}
+.brief-save .err {
+  flex-basis: 100%;
+}
+.brief-save button {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.brief-save .btn-primary {
+  border: 0;
+}
+.brief-save .btn-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+.brief-save .btn-ghost:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.brief-save button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  box-shadow: none;
+  transform: none;
+}
+/* The input floats over the bottom of the chat: messages scroll under it and fade out. */
+.brief {
+  position: relative;
+  margin-bottom: -24px;
+  padding-top: 0;
+}
+.chat-log {
+  padding-top: 28px;
+  padding-bottom: 96px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.15) 0, #000 60px, #000 calc(100% - 150px), rgba(0, 0, 0, 0.15) calc(100% - 30px));
+}
+.brief form.ask-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  z-index: 1;
+}
+/* Chat scrollbar: a thin pill without arrows. Chrome ignores ::-webkit-scrollbar when scrollbar-color is set, so the standard properties are only for Firefox. */
+.chat-log::-webkit-scrollbar {
+  width: 6px;
+}
+.chat-log::-webkit-scrollbar-button {
+  display: none;
+}
+.chat-log::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 40px 0 90px;
+}
+.chat-log::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+.chat-log::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-hi);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .chat-log {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  }
+}
+/* The input row floats over the chat, so it dims by color, not opacity, or messages show through. */
+.brief form.ask-row :disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.brief form.ask-row button:disabled {
+  background: color-mix(in srgb, var(--accent) 45%, var(--well));
 }

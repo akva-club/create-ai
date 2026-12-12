@@ -7,7 +7,13 @@
   box-shadow: var(--lift-shadow);
 }
 .intake-log { min-height: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 0 4px; margin: 0; list-style: none; }
-.intake-message { padding: 12px 14px; border-radius: 10px; background: var(--surface); }
+.intake-message { padding: 12px 14px; border-radius: 10px; background: var(--surface); animation: intake-in 260ms cubic-bezier(.2,.8,.2,1) backwards; }
+.intake-message.user { transform-origin: 100% 100%; }
+.intake-message.assistant { transform-origin: 0 100%; }
+/* Scale from the bottom corner only: a downward offset would overflow the log and flash its scrollbar. */
+@keyframes intake-in { from { opacity: 0; transform: scale(.85); } }
+.intake-log > :first-child { margin-top: auto; }
+.intake-tools { animation: intake-in 260ms cubic-bezier(.2,.8,.2,1) 80ms backwards; }
 .intake-message.user { margin-left: 32px; }
 .intake-message.assistant { margin-right: 20px; }
 .intake-message p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

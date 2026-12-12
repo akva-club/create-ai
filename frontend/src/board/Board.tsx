@@ -4,6 +4,7 @@ import { Feed } from './Feed'
 import { briefDone as savedDone, load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
+import type { Project } from '../api/types'
 import {
   CARD_H, CARD_W, EASE_UI, animateReveal, askFlight, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
   linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
@@ -12,10 +13,12 @@ import {
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 // Sidebar width (--side in app/sidebar.css): the board fits with this margin on both sides.
 const side = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side')) || 0
+// Width the panel covers now: the board chat takes the side margin while the panel is collapsed (.side-on, Sidebar.tsx).
+const panel = () => (document.documentElement.classList.contains('side-on') ? side() : 0)
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
 
-const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i: number; g: Geo; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
+const Card = memo(function Card({ sec, i, g, data, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
   const tilt = (e: PointerEvent<HTMLDivElement>) => {
     if (document.body.classList.contains('flying')) return
@@ -41,7 +44,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
       style={{ left: cx - CARD_W / 2, top: cy - CARD_H / 2 }}
       role="button"
       tabIndex={0}
-      aria-label={`${sec.title}: ${sec.tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
+      aria-label={`${sec.title}: ${sec.summary(data).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
       onPointerMove={tilt}
@@ -52,7 +55,7 @@ const Card = memo(function Card({ sec, i, g, onOpen, setRef }: { sec: Section; i
         <div className="bshadow" />
         <div className="clip">
           <div className="pg" inert>
-            <SectionPage sec={sec} index={i} mini />
+            <SectionPage sec={sec} index={i} mini data={data} />
           </div>
         </div>
         <div className="bedge" />
@@ -70,7 +73,7 @@ export default function Board() {
     return { release, ready, stage: (ready ? 'board' : release ? 'brief' : 'intake') as Stage }
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
-  const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side()))
+  const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side(), panel()))
   // Cards appear only after the brief; before that the board has only the central block.
   const [ready, setReady] = useState(boot.ready)
   const [open, setOpen] = useState<number | null>(null)
@@ -139,14 +142,14 @@ export default function Board() {
     save({ release: { title: r.title, url: r.url, cover: r.cover, source: r.source, artistHint: r.artistHint }, brief: null })
     stage.current = 'brief'
     setRelease(r)
-    setG(geometry(innerWidth, innerHeight, 'brief', side()))
+    setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
   }, [])
   const briefDone = useCallback(() => {
     const confirmed = load().release
     if (confirmed) setRelease((current) => current && { ...current, ...confirmed })
     stage.current = 'board'
     setReady(true)
-    setG(geometry(innerWidth, innerHeight, 'board', side()))
+    setG(geometry(innerWidth, innerHeight, 'board', side(), panel()))
   }, [])
 
   // Enter after the brief: the camera moves smoothly from the release block to the overview, the lines draw, the cards float in
@@ -342,14 +345,21 @@ export default function Board() {
       cancelAnimationFrame(raf)
       const G = gRef.current
       const [from, to] = [G.side, side()]
-      if (from === to || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to))
+      const [p0, p1] = [G.panel, panel()]
+      if ((from === to && p0 === p1) || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to, p1))
       const t0 = performance.now()
+      const el = document.querySelector('.side')
+      // The chat follows the panel's real edge, read each frame: a parallel timer lags the CSS transition by a frame.
+      // The loop ends when the panel reaches its place, not by time: a slow first frame would otherwise snap the chat ahead of it.
+      const covered = () => (el ? Math.min(Math.max(el.getBoundingClientRect().right, Math.min(p0, p1)), Math.max(p0, p1)) : p1)
       const step = (now: number) => {
         const t = Math.min(1, (now - t0) / SIDE_MS)
-        setG(geometry(innerWidth, innerHeight, stage.current, from + (to - from) * ease3(t)))
-        if (t < 1) raf = requestAnimationFrame(step)
+        const p = covered()
+        const done = (t >= 1 && Math.abs(p - p1) < 0.5) || now - t0 > 4 * SIDE_MS
+        setG(geometry(innerWidth, innerHeight, stage.current, from + (to - from) * ease3(t), done ? p1 : p))
+        if (!done) raf = requestAnimationFrame(step)
       }
-      raf = requestAnimationFrame(step)
+      step(t0)
     }
     addEventListener('popstate', onPop)
     addEventListener('keydown', onKey)
@@ -401,7 +411,7 @@ export default function Board() {
             onCreate={create}
             onBriefDone={briefDone}
           />
-          {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} onOpen={openSection} setRef={setRef} />)}
+          {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} onOpen={openSection} setRef={setRef} />)}
         </div>
         <div className="vignette" />
       </div>

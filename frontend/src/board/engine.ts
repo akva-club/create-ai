@@ -28,6 +28,8 @@ export interface Geo {
   askQ: number
   /** Sidebar width: the board fills the screen but fits with this margin on both sides, so the center stays at the window center. */
   side: number
+  /** Width the open panel covers now (side, or 0 while collapsed); the board chat grows left into the rest. */
+  panel: number
 }
 
 // Central release block (.ask in board/styles/ask.css), centered at (0,0). Fixed width; height is almost the full screen during the brief
@@ -73,17 +75,21 @@ const BOARD_GAP = 24
 // Side margin of the wide board: the chat's top-left corner clears the sidebar toggle (.side-toggle, 42 px).
 const BOARD_EDGE = 48
 
-/** Wide board stage fitted into the area right of the open panel (side px); sb is the brief's zoom, kept by the chat. */
-function wideBoard(askH: number, sb: number, vw: number, vh: number, side: number): Pick<Geo, 'centers' | 'overview' | 'ask' | 'askQ'> {
-  const chatW = BOARD_CHAT_W * sb
+/**
+ * Wide board stage fitted into the area right of the open panel (side px); sb is the brief's zoom, kept by the chat.
+ * Cards keep the zoom they have beside the open panel; while it is collapsed (panel < side) the chat widens left by the difference.
+ */
+function wideBoard(askH: number, sb: number, vw: number, vh: number, side: number, panel: number): Pick<Geo, 'centers' | 'overview' | 'ask' | 'askQ'> {
+  const extra = side - panel
+  const chatW = BOARD_CHAT_W * sb + extra
   const [cardsW, cardsH] = [3 * CARD_W + 2 * PYRAMID_GAP, 2 * CARD_H + PYRAMID_GAP]
-  const s = Math.min(1, (vw - side - 2 * BOARD_EDGE - chatW - BOARD_GAP) / cardsW, (vh - 2 * EDGE_Y) / cardsH)
+  const s = Math.min(1, (vw - side - 2 * BOARD_EDGE - BOARD_CHAT_W * sb - BOARD_GAP) / cardsW, (vh - 2 * EDGE_Y) / cardsH)
   const half = chatW / s / 2
   const x0 = half + BOARD_GAP / s
   return {
     centers: pyramid(x0),
-    overview: { x: (x0 + cardsW - half) / 2 - side / 2 / s, y: 0, s },
-    ask: [BOARD_CHAT_W, askH],
+    overview: { x: (x0 + cardsW - half) / 2 - panel / 2 / s, y: 0, s },
+    ask: [BOARD_CHAT_W + extra / sb, askH],
     askQ: sb / s,
   }
 }
@@ -101,14 +107,14 @@ export function askFlight(a: Geo, b: Geo, cams: Cam[]): Keyframe[] {
 /** Board stage: track field only → release and brief chat → cards after the brief. */
 export type Stage = 'intake' | 'brief' | 'board'
 
-export function geometry(vw: number, vh: number, stage: Stage, side = 0): Geo {
+export function geometry(vw: number, vh: number, stage: Stage, side = 0, panel = side): Geo {
   const wide = vw >= 760
   const k = Math.max(CARD_W / vw, CARD_H / vh)
   const fw = vw - 2 * side
   const ask = askSize(fw, vh, wide)
   const brief = { x: 0, y: 0, s: Math.min(1, (fw - 2 * EDGE) / ask[0], (vh - 2 * EDGE_Y) / ask[1]) }
-  const base = { vw, vh, k, miniW: vw * k, miniH: vh * k, side }
-  if (stage === 'board' && wide) return { ...base, ...wideBoard(ask[1], brief.s, vw, vh, side) }
+  const base = { vw, vh, k, miniW: vw * k, miniH: vh * k, side, panel }
+  if (stage === 'board' && wide) return { ...base, ...wideBoard(ask[1], brief.s, vw, vh, side, panel) }
   const centers = wide ? pyramid(ask[0] / 2 + PYRAMID_GAP) : column(ask[1])
   // Before the track only the .ask.intake field (640 px) is visible, until the brief ends only the release block; scale is computed from what is visible.
   const overview =
