@@ -7,6 +7,9 @@ from pathlib import Path
 from django.conf import settings
 
 from backend.core.campaigns.services import CampaignService
+from backend.core.creators.discovery import CreatorDiscovery
+from backend.core.creators.matches import MatchAssembler
+from backend.core.creators.scoring import ContentScorer
 from backend.core.integrations.ollama import OllamaClient
 from backend.core.integrations.scrapecreators.account import CreditAccount
 from backend.core.integrations.scrapecreators.calls import AccountedCaller
@@ -64,6 +67,12 @@ def provider_gateway() -> ProviderGateway:
         SnapshotStore(),
         cache_ttl=timedelta(seconds=settings.CACHE_TTL_SECONDS),
     )
+
+
+@lru_cache(maxsize=1)
+def creator_discovery() -> CreatorDiscovery:
+    """Build creator discovery over the provider gateway and the credit ledger."""
+    return CreatorDiscovery(provider_gateway(), credit_ledger(), MatchAssembler(ContentScorer()))
 
 
 @lru_cache(maxsize=8)

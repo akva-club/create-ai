@@ -83,6 +83,17 @@ class ContentScorer:
             window.excluded_outside_window,
         )
 
+    def page_covers_window(
+        self, videos: Sequence[Mapping[str, JsonValue]], returned_count: int, now: datetime
+    ) -> bool:
+        """Return True when one page holds every video the score could use."""
+        selection = self.sample(videos, now)
+        return (
+            returned_count == 0
+            or selection.excluded_outside_window > 0
+            or len(selection.videos) >= self.MAX_VIDEOS
+        )
+
     def score(
         self,
         *,

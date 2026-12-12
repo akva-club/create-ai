@@ -3,9 +3,9 @@
 ScrapeCreators supplies TikTok creator, video and audience data. The modules below
 normalize vendor responses, account for credits, cache snapshots per project, score
 creators and videos, and prepare idea research for the shared `CopyGenerator`.
-Discovery and research operations that compose them are not part of the published
-API yet. `application.py` composes one key pool, ledger and caller per process and
-exposes `provider_gateway()` and `credit_account()`.
+Creator discovery is published through GraphQL; research operations are not yet.
+`application.py` composes one key pool, ledger and caller per process and exposes
+`provider_gateway()`, `credit_account()` and `creator_discovery()`.
 
 | Module | Responsibility |
 | --- | --- |
@@ -21,6 +21,8 @@ exposes `provider_gateway()` and `credit_account()`.
 | `integrations/scrapecreators/parsing.py` | Creator, video and audience normalization |
 | `integrations/scrapecreators/provenance.py` | Stored provenance and read-time `isCached`/`isStale` flags |
 | `integrations/scrapecreators/quota.py` | Spendable credits from ledger rows, per key |
+| `creators/discovery.py` | `CreatorDiscovery`: search, audience verification, metric refresh |
+| `creators/matches.py` | `CreatorMatch` assembly, search result and status |
 | `common/text.py` | Text normalization and whole-word keyword matching |
 | `common/copy.py` | English-copy, claim and placeholder rules shared with campaigns |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
@@ -125,6 +127,40 @@ docker compose exec -T web python manage.py provider_balance --ledger-only  # no
 The command prints remaining credits per `key_id` and the spendable amount. Run it
 before the first paid call: without a known balance nothing may be spent.
 
+## Creator discovery
+
+| Mutation | Credits | Result |
+| --- | --- | --- |
+| `searchCreators(projectId, query)` | up to 12 | new `SearchRun` |
+| `verifyAudience(projectId, creatorId, refresh)` | 0 or 26 | `AudienceSnapshot` |
+| `refreshCreatorMetrics(projectId, searchRunId, creatorId)` | up to 2 | new `SearchRun` |
+
+Each mutation takes the project's operation lock and records its provider calls
+under the run's operation ID; `creditsCharged` is their known charge.
+
+**Search.** The query comes from the user (1-200 characters) and scoring uses the
+latest brief's keywords. The upper bound of 12 credits must be spendable before
+the run starts. One users search, then for each of the first five creators a
+profile and one page of newest videos, then one references page. Fresh snapshots
+of the project are reused. After 75 s no new enrichment call starts; skipped steps
+are recorded as `DEADLINE_EXCEEDED`. A failed profile drops the creator, a failed
+video page keeps it with `VIDEO_PAGE_INCOMPLETE`; both add a partial error.
+
+| Status | Meaning |
+| --- | --- |
+| `LIVE` / `CACHED` / `MIXED` | all sources fetched / all reused / both |
+| `PARTIAL` | at least one step produced no data |
+| `EMPTY` | the provider found no creators |
+| `FAILED` | the users search failed; the error is raised and saved |
+
+**Audience.** Only creators from the project's saved results qualify. The latest
+estimate is reused; one is bought when none is saved or `refresh` is true. A creator
+with a saved estimate is marked `PROVIDER_ESTIMATE` in later searches.
+
+**Refresh.** Copies a completed run with the same brief and query, refetches the
+creator's profile and videos past the cache, re-scores that creator and saves the
+copy as `MIXED`. Other matches, references and the search source are kept.
+
 ## Scores
 
 - `content-v1 = round(100 * (0.7 * keywordCoverage + 0.3 * min(medianEr / 0.10, 1)), 1)`.
@@ -153,7 +189,7 @@ not confirmed by the brief are dropped; if none remain the run fails with
 - Whether `https://www.tiktok.com/@/video/<id>` resolves when the author is unknown.
 
 ```bash
-docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_scoring backend.core.tests.test_research --noinput
+docker compose exec -T web python manage.py test backend.core.tests.test_scrapecreators backend.core.tests.test_provider_gateway backend.core.tests.test_discovery backend.core.tests.test_scoring backend.core.tests.test_research --noinput
 ```
 
 Tests use synthetic fixtures and in-memory HTTP responses. They never contact the

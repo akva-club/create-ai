@@ -33,8 +33,20 @@ def snapshot_provenance(snapshot: DataSnapshot) -> JsonValue:
     return project_shape({**snapshot.provenance, "snapshotId": str(snapshot.id)}, PROVENANCE)
 
 
+def audience_payload(snapshot: DataSnapshot) -> JsonObject:
+    """Project one audience snapshot through the public contract."""
+    return public(
+        "AudienceSnapshot",
+        {
+            **snapshot.data,
+            "creatorId": str(snapshot.creator_id),
+            "provenance": snapshot_provenance(snapshot),
+        },
+    )
+
+
 def audiences(project: Project) -> list[JsonObject]:
-    """Audiences."""
+    """Return the latest audience snapshot of each creator in the project."""
     result, seen = [], set()
     for snapshot in project.snapshots.filter(
         kind=DataSnapshot.Kind.AUDIENCE, creator__isnull=False
@@ -42,14 +54,5 @@ def audiences(project: Project) -> list[JsonObject]:
         if snapshot.creator_id in seen:
             continue
         seen.add(snapshot.creator_id)
-        result.append(
-            public(
-                "AudienceSnapshot",
-                {
-                    **snapshot.data,
-                    "creatorId": str(snapshot.creator_id),
-                    "provenance": snapshot_provenance(snapshot),
-                },
-            )
-        )
+        result.append(audience_payload(snapshot))
     return result

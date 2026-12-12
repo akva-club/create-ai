@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from urllib.request import Request
 
 from django.contrib.auth import get_user_model
@@ -80,8 +80,12 @@ class Vendor:
     def __call__(self, request: Request) -> FakeResponse:
         """Record and answer one request."""
         key = str(request.get_header("X-api-key"))
-        path = urlsplit(request.full_url).path
-        self.log.append((key, path))
+        url = urlsplit(request.full_url)
+        self.log.append((key, url.path))
+        return self.answer(key, url.path, dict(parse_qsl(url.query)))
+
+    def answer(self, key: str, path: str, params: dict[str, str]) -> FakeResponse:
+        """Return the configured response for this key and path."""
         return reply(*self.routes[key][path])
 
 

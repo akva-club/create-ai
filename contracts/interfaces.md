@@ -7,9 +7,10 @@ Export SDL with `python -m backend.core.api.contract`.
 ## Operations
 
 Queries: health, projects, project, projectHistory.
-Mutations: createProject, saveBrief, setShortlist, setCreatorRate, saveOutreachDraft,
-and generateCampaign. Unimplemented discovery, research, and video operations are
-not part of the executable or published API.
+Mutations: createProject, saveBrief, setShortlist, setCreatorRate, searchCreators,
+verifyAudience, refreshCreatorMetrics, saveOutreachDraft, and generateCampaign.
+Unimplemented research and video operations are not part of the executable or
+published API.
 
 `DomainError(code, message)` maps to GraphQL errors/extensions/code. All authored
 messages are English. HTTP writes retain CSRF protection. Domain edits verify the
