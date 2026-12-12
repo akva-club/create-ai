@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict'
 import { BRIEF_QUESTIONS, EMPTY_BRIEF } from '../src/lib/brief.ts'
-import { EMPTY, briefDone, parse, parseStore } from '../src/lib/persist.ts'
+import { EMPTY, briefDone, parse, parseStore, load, save, scopeToUser } from '../src/lib/persist.ts'
 
 const release = { title: 'Night drive', url: 'https://open.spotify.com/track/x', cover: 'https://i.scdn.co/a.jpg', source: 'Spotify', artistHint: null }
 const brief = { msgs: [{ from: 'ai', text: 'Q' }, { from: 'me', text: 'A' }], form: { ...EMPTY_BRIEF, freeText: 'A' }, step: 1, text: 'dra' }
@@ -46,3 +46,26 @@ assert.deepEqual(m.chats[0].session, ok)
 assert.equal(m.cur, m.chats[0].id)
 assert.deepEqual(parseStore(null, null).chats[0].session, EMPTY)
 console.log('persist: ok')
+
+// Regression fixtures verify isolation; they do not represent server authentication.
+const storage = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', { value: {
+  getItem(key: string): string | null { return storage.get(key) ?? null },
+  setItem(key: string, value: string): void { storage.set(key, value) },
+} })
+save({ text: 'Guest draft' })
+assert.equal(scopeToUser('account-a'), true)
+assert.equal(load().text, '')
+save({ text: 'Private draft A' })
+assert.equal(scopeToUser('account-a'), false)
+assert.equal(load().text, 'Private draft A')
+scopeToUser('account-b')
+assert.equal(load().text, '')
+save({ text: 'Private draft B' })
+scopeToUser(null)
+assert.equal(load().text, 'Guest draft')
+scopeToUser('account-a')
+assert.equal(load().text, 'Private draft A')
+scopeToUser('account-b')
+assert.equal(load().text, 'Private draft B')
+console.log('guest/account draft isolation: ok')

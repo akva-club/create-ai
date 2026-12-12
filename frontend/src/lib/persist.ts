@@ -125,16 +125,17 @@ let store: Store | null = null
 const listeners = new Set<() => void>()
 let version = 0
 
-/** Reset in-memory drafts whenever the authenticated account changes. */
-export function scopeToUser(userId: string | null): void {
-  if (account === userId) return
+/** Select guest or account drafts and report whether the active identity changed. */
+export function scopeToUser(userId: string | null): boolean {
+  if (account === userId) return false
   account = userId
   store = null
+  return true
 }
 
+/** Keep public browser drafts separate from every authenticated account's history. */
 function historyKey(): string {
-  if (!account) throw new Error('Authenticate before accessing release drafts.')
-  return `${HKEY}:${encodeURIComponent(account)}`
+  return account === null ? HKEY : `${HKEY}:${encodeURIComponent(account)}`
 }
 
 function db(): Store {

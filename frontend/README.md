@@ -12,16 +12,18 @@ Vite serves `http://127.0.0.1:5173` and proxies `/api` to the actual Django serv
 `http://127.0.0.1:8000`. Start the Docker API first and configure Google or Apple
 using [the provider setup guide](../docs/social-auth-setup.md).
 
-The account screen uses Google and Apple server-side OAuth for both signup and
-login. It submits a real form to the canonical `authOrigin` returned by the session
+The public board opens immediately. Its account menu offers Google and Apple
+server-side OAuth for both signup and login, without a separate authentication page. It submits a real form to the canonical `authOrigin` returned by the session
 API and reads the confirmed session after the callback. Unconfigured providers are
 explicitly unavailable. No password form, browser provider SDK, or token-login
 endpoint is used. Credentials and provider tokens are never stored in localStorage.
 The API client validates session responses, reads current CSRF cookies, and reports
-transport or domain failures. An expired session hides protected account content
-until the server confirms the current identity.
+transport or domain failures. Session loading and connection errors stay in the
+account menu and never replace the board. An expired session switches to guest drafts
+until the server confirms the current identity; protected server actions still
+require authentication.
 
-The release board keeps account-scoped input drafts in the browser. The guided brief
+The release board keeps guest drafts separate from account-scoped browser drafts. The guided brief
 questionnaire is a deterministic form. Confirmed artist/title, audio upload, project
 creation, and brief saving use actual API requests. A revision is marked saved and
 board navigation is unlocked only after the backend acknowledges persistence.
@@ -29,7 +31,7 @@ Uploaded audio identifiers and project identifiers are retained across retries.
 
 | Module | Responsibility |
 | --- | --- |
-| `src/sessions/SessionGate.tsx` | Google/Apple redirects, server session, and logout |
+| `src/sessions/AccountSession.tsx` | Public board, account menu, and server session lifecycle |
 | `src/sessions/contracts.ts` | Session response validation and safe callback messages |
 | `src/api/client.ts` | Actual HTTP/GraphQL requests and cookie/CSRF handling |
 | `src/api/types.ts` | Re-exports of the published contracts |

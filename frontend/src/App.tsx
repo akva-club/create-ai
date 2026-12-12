@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, FolderInput, FolderPlus, PanelLeftClose, PanelLeftOpen, Pencil, SquarePen, Trash2 } from 'lucide-react'
 import Board from './board/Board'
-import { SessionGate } from './sessions/SessionGate'
+import { AccountSession } from './sessions/AccountSession'
 import {
   addSection,
   chats,
@@ -244,10 +244,10 @@ export default function App() {
   }
   return (
     <>
-      <SessionGate>
+      <AccountSession>
         <Sidebar onGo={go} />
         <Board key={run} />
-      </SessionGate>
+      </AccountSession>
     </>
   )
 }
