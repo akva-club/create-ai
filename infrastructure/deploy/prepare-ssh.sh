@@ -44,3 +44,5 @@ case "$architecture" in
   *) printf 'Unsupported server architecture.\n' >&2; exit 1 ;;
 esac
 printf 'platform=%s\n' "$platform" >> "$GITHUB_OUTPUT"
+ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy \
+  "docker ps --filter publish=8080 --format 'Published frontend port: {{.Names}} | {{.Ports}} | project={{.Label \"com.docker.compose.project\"}} | service={{.Label \"com.docker.compose.service\"}} | directory={{.Label \"com.docker.compose.project.working_dir\"}}'"
