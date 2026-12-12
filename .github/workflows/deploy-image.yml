@@ -6,6 +6,9 @@ on:
       component:
         required: true
         type: string
+      restore_database_configuration:
+        type: boolean
+        default: false
     secrets:
       SERVER_HOST:
         required: true
@@ -43,6 +46,10 @@ jobs:
           SERVER_KNOWN_HOSTS: ${{ vars.SERVER_KNOWN_HOSTS }}
           FRONTEND_PORT: ${{ vars.SERVER_FRONTEND_PORT || '18080' }}
         run: bash infrastructure/deploy/prepare-ssh.sh
+
+      - name: Restore explicitly requested database configuration
+        if: inputs.component == 'backend' && inputs.restore_database_configuration
+        run: bash infrastructure/deploy/restore-database.sh
 
       - name: Define image names
         id: images

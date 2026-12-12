@@ -136,6 +136,16 @@ ready. Failed delivery is reported as failed; it does not silently launch an old
 image. No deployment command deletes volumes, prunes images, or resets persistent
 data. Database rollback requires a compatible schema and explicit operator action.
 
+If an operator replaces `.env` with credentials that differ from the initialized
+database, normal delivery fails. To restore the previous credentials explicitly,
+run **Deploy backend** manually with `restore_database_configuration` enabled.
+This operation reads the last web container's private environment on the server,
+restores only database fields in `.env`, and preserves a private
+`.env.before-database-restore` backup. It never prints credentials, changes the
+database password, or deletes database records. It requires the previous web
+container and rejects ambiguous configuration or an existing backup. Push-triggered
+deployments never invoke this maintenance operation.
+
 For maintenance, include the image-selection files explicitly:
 
 ```bash

@@ -19,6 +19,11 @@ on:
       - '.github/workflows/deploy-backend.yml'
       - '.github/workflows/deploy-image.yml'
   workflow_dispatch:
+    inputs:
+      restore_database_configuration:
+        description: Restore database credentials from the last web container before deployment
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,4 +34,5 @@ jobs:
     uses: ./.github/workflows/deploy-image.yml
     with:
       component: backend
+      restore_database_configuration: ${{ inputs.restore_database_configuration || false }}
     secrets: inherit
