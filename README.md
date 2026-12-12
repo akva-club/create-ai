@@ -153,6 +153,9 @@ See [social authentication verification](docs/social-auth-setup.md#real-verifica
 Public checks report missing provider configuration and do not claim a successful
 provider login. Neither startup nor these checks create accounts or run inference.
 
+The full flow, from static checks to the paid end-to-end smoke and credit
+reconciliation, is in [testing](docs/testing.md).
+
 For host lint tools, install locked dependencies with `uv sync --frozen`, then run:
 
 ```bash

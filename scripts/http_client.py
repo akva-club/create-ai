@@ -12,6 +12,15 @@ from pydantic import JsonValue
 
 
 @dataclass(frozen=True)
+class HttpDownload:
+    """The actual HTTP status, raw response bytes, and response headers."""
+
+    status: int
+    content: bytes
+    headers: Message
+
+
+@dataclass(frozen=True)
 class HttpResult:
     """The actual HTTP status, parsed JSON object, and response headers."""
 
@@ -60,6 +69,21 @@ class HttpClient:
             method=method,
             headers=request_headers,
         )
+        download = self._open(request, path)
+        try:
+            body = json.loads(download.content)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path} returned HTTP {download.status} without JSON.") from error
+        if not isinstance(body, dict):
+            raise ValueError("The API returned a non-object JSON response.")
+        return HttpResult(download.status, body, download.headers)
+
+    def download(self, path: str) -> HttpDownload:
+        """Send a bounded GET request and return the raw response, such as an export file."""
+        return self._open(Request(self.base_url + path, method="GET"), path)
+
+    def _open(self, request: Request, path: str) -> HttpDownload:
+        """Send one request; keep error statuses as responses and bound the body size."""
         try:
             response = self.opener.open(request, timeout=self.timeout_seconds)
         except HTTPError as error:
@@ -68,10 +92,4 @@ class HttpClient:
             content = response.read(self.MAX_RESPONSE_BYTES + 1)
             if len(content) > self.MAX_RESPONSE_BYTES:
                 raise ValueError(f"{path} exceeded the HTTP response limit.")
-            try:
-                body = json.loads(content)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"{path} returned HTTP {response.status} without JSON.") from error
-            if not isinstance(body, dict):
-                raise ValueError("The API returned a non-object JSON response.")
-            return HttpResult(response.status, body, response.headers)
+            return HttpDownload(response.status, content, response.headers)
