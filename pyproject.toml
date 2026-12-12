@@ -15,6 +15,7 @@ dependencies = [
     "uvicorn[standard]>=0.38,<1",
     "celery[redis]>=5.6,<6",
     "playwright>=1.56,<2",
+    "anthropic>=2.20,<3",
 ]
 
 [dependency-groups]

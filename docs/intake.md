@@ -146,7 +146,9 @@ input to search and campaigns. Conversations do not train or change the model.
 
 ## Model and browser behavior
 
-Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
+`LLM_PROVIDER` selects `ollama` (default) or `claude`. Claude uses `ANTHROPIC_API_KEY`
+and `ANTHROPIC_MODEL` (`claude-haiku-5-5`) with structured output, thinking disabled and
+the same timeouts. Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
 `qwen3:4b`. The transport is shared with campaign generation. It uses structured
 output and at most 900 generated tokens. Short requests use a 4096-token window.
 Larger requests retain the 12288-token window. Each brief step, release chat

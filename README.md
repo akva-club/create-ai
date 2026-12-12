@@ -87,6 +87,8 @@ Campaign generation requires an available Ollama model configured through
 `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. For Ollama running on the host, use
 `http://host.docker.internal:11434`. Model installation is an explicit operator action;
 startup and health checks never download a model or run inference.
+Set `LLM_PROVIDER=claude` with `ANTHROPIC_API_KEY` to generate with Claude instead;
+`ANTHROPIC_MODEL` defaults to `claude-haiku-5-5`. `LLM_PROVIDER=ollama` switches back.
 
 The generator makes one structured `/api/chat` request. Invalid output, timeouts,
 and unavailable dependencies fail explicitly and leave a `FAILED` run without a
