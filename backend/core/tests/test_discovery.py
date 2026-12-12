@@ -62,6 +62,7 @@ def video(handle: str, number: int, days_ago: int) -> JsonObject:
         "desc": f"Indie music session {number} #indie",
         "create_time": int(published.timestamp()),
         "author": {"uid": provider_id(handle), "unique_id": handle},
+        "video": {"cover": {"url_list": ["https://cdn.invalid/post.jpg"]}},
         "statistics": {"play_count": 1000, "digg_count": 80, "comment_count": 10, "share_count": 5},
     }
 
@@ -102,8 +103,9 @@ class SyntheticVendor(Vendor):
                     "uniqueId": handle,
                     "nickname": handle.title(),
                     "signature": "Indie covers and live sessions",
+                    "verified": True,
                 },
-                "stats": {"followerCount": 5000},
+                "stats": {"followerCount": 5000, "followingCount": 42, "heartCount": 8100},
             }
         if path == VIDEOS and params["handle"] in self.private:
             return reply(200, fixture("profile_videos_private"))
@@ -495,12 +497,18 @@ class GraphQLTests(DiscoveryTestCase):
         """Expose search, audience and refresh through the published contract."""
         search = self.execute(
             "mutation($p: ID!, $q: String!) { searchCreators(projectId: $p, query: $q) {"
-            " id status creditsCharged matches { creatorId profile { handle } } } }",
+            " id status creditsCharged matches { creatorId videos { coverUrl }"
+            " profile { handle followingCount likeCount verified } } } }",
             {"p": str(self.project.pk), "q": "indie pop"},
         )
         self.assertNotIn("errors", search)
         run = search["data"]["searchCreators"]
         self.assertEqual((run["status"], run["creditsCharged"]), ("LIVE", 12))
+        first = run["matches"][0]
+        self.assertEqual(first["profile"]["followingCount"], "42")
+        self.assertEqual(first["profile"]["likeCount"], "8100")
+        self.assertIs(first["profile"]["verified"], True)
+        self.assertEqual(first["videos"][0]["coverUrl"], "https://cdn.invalid/post.jpg")
         creator_id = run["matches"][0]["creatorId"]
         audience = self.execute(
             "mutation($p: ID!, $c: ID!) { verifyAudience(projectId: $p, creatorId: $c,"
@@ -517,6 +525,34 @@ class GraphQLTests(DiscoveryTestCase):
         self.assertEqual(
             refreshed["data"]["refreshCreatorMetrics"], {"status": "MIXED", "creditsCharged": 2}
         )
+
+    def test_history_without_profile_media_does_not_refetch(self) -> None:
+        """Older search results expose nullable profile fields and keep their original data."""
+        run = self.search()
+        for match in run.result["matches"]:
+            for key in ("followingCount", "likeCount", "verified", "avatarUrl"):
+                del match["profile"][key]
+            for post in match["videos"]:
+                del post["coverUrl"]
+        for post in run.result["references"]:
+            del post["coverUrl"]
+        run.save(update_fields=["result"])
+        calls = len(self.vendor.log)
+        response = self.execute(
+            "query($p: ID!) { project(id: $p) { searches { references { coverUrl }"
+            " matches { profile { followingCount likeCount verified avatarUrl }"
+            " videos { coverUrl } } } } }",
+            {"p": str(self.project.pk)},
+        )
+        self.assertNotIn("errors", response)
+        stored = response["data"]["project"]["searches"][0]
+        match = stored["matches"][0]
+        self.assertTrue(all(value is None for value in match["profile"].values()))
+        self.assertIsNone(match["videos"][0]["coverUrl"])
+        self.assertIsNone(stored["references"][0]["coverUrl"])
+        self.assertEqual(len(self.vendor.log), calls)
+        run.refresh_from_db()
+        self.assertNotIn("likeCount", run.result["matches"][0]["profile"])
 
     def test_progress_and_quota_queries(self) -> None:
         """Expose idle search progress as null and the ledger quota without provider calls."""

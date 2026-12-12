@@ -41,6 +41,11 @@ class ShortlistItem(Record):
     project = models.ForeignKey("core.Project", related_name="shortlist", on_delete=models.CASCADE)
     creator = models.ForeignKey("core.Creator", on_delete=models.PROTECT)
     rate_minor = models.IntegerField(null=True)
+    included = models.BooleanField(default=True)
+    quote_minor = models.PositiveIntegerField(null=True)
+    posts = models.PositiveSmallIntegerField(default=1)
+    deadline = models.DateField(null=True)
+    payment_status = models.CharField(max_length=12, default="Planned")
 
     class Meta:
         ordering = ["created_at", "id"]
@@ -53,4 +58,25 @@ class ShortlistItem(Record):
                 | models.Q(rate_minor__gte=0, rate_minor__lte=100_000_000),
                 name="shortlist_rate_range",
             ),
+            models.CheckConstraint(
+                condition=models.Q(posts__range=(1, 100), quote_minor__lte=100_000_000),
+                name="shortlist_package_limits",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(payment_status__in=["Planned", "Quoted"])
+                | models.Q(
+                    payment_status__in=["Committed", "Paid"],
+                    included=True,
+                    rate_minor__isnull=False,
+                ),
+                name="shortlist_obligation",
+            ),
         ]
+
+
+class BudgetRevision(Record):
+    """Immutable campaign allocation and expense snapshot at the time of application."""
+
+    brief = models.ForeignKey("core.BriefRevision", on_delete=models.CASCADE)
+    plan = models.JSONField()
+    packages = models.JSONField()

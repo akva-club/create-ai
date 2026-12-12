@@ -38,6 +38,11 @@ export function shortDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
+/** Format a search or snapshot time in the viewer's time zone. */
+export function shortDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
 export const STATUS_LABEL: Record<string, string> = {
   RUNNING: 'Loading',
   LIVE: 'Fresh data',

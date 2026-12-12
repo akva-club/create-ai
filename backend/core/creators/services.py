@@ -4,7 +4,7 @@ from django.db import transaction
 
 from backend.core.common.types import Actor, Identifier
 from backend.core.common.validation import identifier, integer, invalid
-from backend.core.creators.budget import enforce_budget
+from backend.core.creators.budget import allocation, enforce_budget, latest_budget
 from backend.core.creators.models import Creator, ShortlistItem
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
@@ -35,8 +35,15 @@ def set_shortlist(
         invalid("The shortlist supports up to three unique creators.")
     creators = [result_creator(project, value) for value in ids]
     old = {item.creator_id: item for item in project.shortlist.all()}
-    rates = [old[value].rate_minor if value in old else None for value in ids]
-    enforce_budget(project.briefs.first(), rates)
+    if any(
+        item.payment_status in {"Committed", "Paid"} and key not in ids for key, item in old.items()
+    ):
+        invalid("Update the creator's payment status in Budget before removing them.")
+    enforce_budget(
+        project.briefs.first(),
+        [old[key] for key in ids if key in old],
+        allocation(latest_budget(project)),
+    )
     project.shortlist.exclude(creator_id__in=ids).delete()
     for creator in creators:
         if creator.id not in old:
@@ -57,7 +64,9 @@ def set_creator_rate(
     item = next((item for item in items if item.creator_id == creator_id), None)
     if item is None:
         invalid("The creator must be in the shortlist.")
+    if rate_minor is None and item.payment_status in {"Committed", "Paid"}:
+        invalid("An agreed rate is required for this payment status.")
     item.rate_minor = rate_minor
-    enforce_budget(project.briefs.first(), [item.rate_minor for item in items])
+    enforce_budget(project.briefs.first(), items, allocation(latest_budget(project)))
     item.save(update_fields=["rate_minor"])
     return project

@@ -1,10 +1,6 @@
-@media (max-width: 759px) {
+@container section (max-width: 759px) {
   .hero-body {
     padding: 12px 18px 18px;
-  }
-  /* clear the fixed panel toggle (top-left 8..42 px) */
-  .hero-top {
-    padding-left: 32px;
   }
   .tiles {
     grid-template-columns: repeat(3, 1fr);
@@ -15,6 +11,11 @@
   .page-content {
     padding: 24px 18px;
   }
+}
+
+@container section (max-width: 979px) {
+  .tiles > div { padding: 0 8px; min-width: 0; }
+  .tiles dd { white-space: normal; overflow-wrap: anywhere; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -28,6 +29,7 @@
 
 .compact-card { display: none; }
 @media (max-width: 979px) {
+  .has-brief .deck { display: contents; }
   .has-brief .board {
     inset: 0;
     transform: none !important;
@@ -64,6 +66,6 @@
   .has-brief .ask-head h1 { font-size: 19px; }
   .has-brief .ask .label { font-size: 11px; }
   .has-brief .release-log { max-height: 15dvh; }
-  .page .tiles > div { padding: 0 8px; min-width: 0; }
-  .page .tiles dd { white-space: normal; overflow-wrap: anywhere; }
+  /* Clear the fixed sidebar toggle on full-width pages. */
+  .hero-top { padding-left: 32px; }
 }

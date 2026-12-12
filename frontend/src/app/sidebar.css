@@ -1,16 +1,7 @@
 /* ---------- Sidebar: new release and history ---------- */
-/* The panel sits over the board, the board fills the screen; --side is the margin the board fits with on both sides (Board.tsx).
-   An open section page (.page, z 40) fills the screen under it; section content starts right of the panel (--pad, board/styles/page.css). */
 :root {
-  --side: 0px;
   /* Panel width; the user drags its right edge within 180–360 px (Sidebar.tsx sets it inline on <html>). */
   --sideW: 220px;
-}
-@media (min-width: 1100px) {
-
-  :root {
-    --side: var(--sideW);
-  }
 }
 /* The collapsed panel (or one without releases) slides out to the left; visibility keeps its buttons out of Tab order. */
 .side {
@@ -251,7 +242,7 @@
   width: 30px;
   height: 30px;
 }
-/* Narrow window: the panel is a drawer over the board, the board has no margin (--side 0). */
+/* On narrow screens the panel is a drawer over the board. */
 @media (max-width: 1099px) {
   .side {
     box-shadow: var(--lift-shadow);

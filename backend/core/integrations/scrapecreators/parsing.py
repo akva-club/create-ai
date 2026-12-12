@@ -182,6 +182,15 @@ class ResponseParser:
         }
         data["missingFields"] = [name for name, value in data.items() if value is None]
         data["caption"] = data["caption"] or ""
+        video = _object(row.get("video"))
+        images = _object(row.get("image_post_info")).get("images")
+        slide = _object(images[0]) if isinstance(images, list) and images else {}
+        data["coverUrl"] = FieldParser.image_url(
+            video.get("cover"),
+            video.get("origin_cover"),
+            slide.get("thumbnail"),
+            video.get("dynamic_cover"),
+        )
         return data
 
     def users(self, payload: Mapping[str, JsonValue]) -> list[JsonObject]:
@@ -235,6 +244,10 @@ class ResponseParser:
         )
         if creator is None:
             raise self.schema_changed("profile without id/uniqueId")
+        creator["followingCount"] = FieldParser.counter(stats.get("followingCount"))
+        creator["likeCount"] = FieldParser.counter(stats.get("heartCount", stats.get("heart")))
+        verified = user.get("verified")
+        creator["verified"] = verified if isinstance(verified, bool) else None
         return creator
 
     def profile_videos(

@@ -9,7 +9,7 @@
 .bcard:focus-visible {
   outline-offset: 6px;
 }
-/* Cards slide out from under the central block (enter); an expanded card in flight is above it (z-index 2 inline, Board.tsx). */
+/* Keep the chat above the moving deck. */
 .ask {
   z-index: 1;
 }
@@ -122,7 +122,7 @@ body.flying .bedge::after {
   background: var(--page);
 }
 .pg {
-  width: var(--vw);
+  width: calc(100vw - var(--pageLeft));
   height: var(--vh);
   transform-origin: 0 0;
 }

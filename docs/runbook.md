@@ -35,7 +35,10 @@ Ollama must be reachable at `OLLAMA_BASE_URL`, with `OLLAMA_MODEL` already insta
 A missing runtime or model returns `LLM_UNAVAILABLE`; neither requests nor startup
 install models, retry generation, switch providers, or invent results.
 
-A generation failure persists a `FAILED` campaign with no result and a public error.
+An opening generation failure persists a `FAILED` campaign with no result and a public error.
+A continuation failure leaves the last saved `DRAFT`. Use **Continue plan** to resume.
+A failed rewrite or metric refresh preserves the existing post. Inspect credit
+accounting before repeating a provider lookup.
 Unexpected implementation errors propagate to the server error boundary and persist
 an internal failure code. Inspect server logs for the original diagnostic cause.
 Successful campaigns contain the exact saved evidence and input brief revision.

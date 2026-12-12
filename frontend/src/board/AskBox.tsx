@@ -191,7 +191,7 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
       </div>
     </div>
     <div className="intake-result">
-      {brief ? <Brief brief={brief} source={result?.source} /> : !project.error && (
+      {brief ? <Brief brief={brief} source={result?.source} budget={project.project?.budget} /> : !project.error && (
         project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
       )}
       {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}

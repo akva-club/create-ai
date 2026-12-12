@@ -211,6 +211,8 @@ class ShortlistBudgetTests(DomainFixture, TestCase):
         self.shortlist()
         creators.set_creator_rate(self.user, self.project.id, self.creators[0].id, 0)
         budget = read_project(self.user, self.project.id)["budget"]
+        self.assertRegex(budget.pop("version"), r"^[0-9a-f]{64}$")
+        self.assertIsNone(budget.pop("plan"))
         self.assertEqual(
             budget,
             {
@@ -666,6 +668,15 @@ class ConcurrentEditsTests(DomainFixture, TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=len(functions)) as pool:
             return list(pool.map(worker, functions))
+
+    def test_concurrent_budget_edits_cannot_replace_each_other(self) -> None:
+        """A second writer must start from the newly applied allocation."""
+        from backend.core.creators.planning import apply_budget
+        from backend.core.tests.helpers import budget_proposal
+
+        edit = budget_proposal(read_project(self.user, self.project.id)["budget"]["version"])
+        outcomes = self.parallel([lambda: apply_budget(self.user, self.project.id, edit)] * 2)
+        self.assertCountEqual(outcomes, ["OK", "STALE_BUDGET"])
 
     def test_concurrent_rates_cannot_overrun_budget(self) -> None:
         """Verify concurrent rates cannot overrun budget."""

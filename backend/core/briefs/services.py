@@ -9,8 +9,10 @@ from backend.core.briefs.models import BriefRevision
 from backend.core.briefs.proposals import ReleaseBrief
 from backend.core.common.types import Actor, Identifier, JsonObject
 from backend.core.common.validation import clean_list, integer, invalid
-from backend.core.creators.budget import enforce_budget
+from backend.core.creators.budget import allocation, enforce_budget, latest_budget
+from backend.core.creators.contracts import Allocation
 from backend.core.errors import DomainError
+from backend.core.projects.models import Project
 from backend.core.projects.services import owned
 
 
@@ -44,6 +46,13 @@ def save_brief(
 ) -> BriefRevision:
     """Lock the project and append a validated brief revision within the current budget."""
     project = owned(user, project_id, lock=True)
+    return append_brief(project, data, allocation(latest_budget(project)), previous_id=previous_id)
+
+
+def append_brief(
+    project: Project, data: BriefData, plan: Allocation | None, *, previous_id: str | None = None
+) -> BriefRevision:
+    """Append within the caller's project lock, enforcing the proposed campaign allocation."""
     data = validate_brief(data)
     latest = project.briefs.first()
     if previous_id is not None and (latest is None or str(latest.pk) != previous_id):
@@ -57,6 +66,6 @@ def save_brief(
         except ValidationError as error:
             raise DomainError("VALIDATION_ERROR", "Invalid release brief.") from error
     brief = BriefRevision(project=project, version=latest.version + 1 if latest else 1, data=data)
-    enforce_budget(brief, list(project.shortlist.values_list("rate_minor", flat=True)))
+    enforce_budget(brief, list(project.shortlist.all()), plan)
     brief.save(force_insert=True)
     return brief

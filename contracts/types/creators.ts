@@ -8,6 +8,9 @@ export interface CreatorSnapshot {
   bio: string;
   profileUrl: string;
   followerCount: string | null;
+  followingCount: string | null;
+  likeCount: string | null;
+  verified: boolean | null;
   avatarUrl: string | null;
   provenance: Provenance;
 }
@@ -74,13 +77,58 @@ export interface AudienceSnapshot {
   provenance: Provenance;
 }
 
-export interface ShortlistItem {
+export type PaymentStatus = "Planned" | "Quoted" | "Committed" | "Paid";
+
+export interface CreatorPackageInput {
   creatorId: string;
-  handle: string;
   rateMinor: number | null;
+  quoteMinor: number | null;
+  included: boolean;
+  posts: number;
+  deadline: string | null;
+  paymentStatus: PaymentStatus;
+}
+
+export interface ShortlistItem extends CreatorPackageInput {
+  handle: string;
+}
+
+export interface BudgetExpense {
+  title: string;
+  category: "ads" | "production" | "promo";
+  day: number;
+  amountMinor: number;
+  status: PaymentStatus;
+}
+
+export interface BudgetPlan {
+  creators: number;
+  ads: number;
+  production: number;
+  promo: number;
+  adCpmMinor: number | null;
+  soundBps: number | null;
+  streamBps: number | null;
+  expenses: BudgetExpense[];
+}
+
+export interface BudgetEditInput {
+  version: string;
+  budgetMinor: number;
+  reserveBps: number;
+  plan: BudgetPlan;
+  packages: CreatorPackageInput[];
+}
+
+export interface BudgetAdvice {
+  strategy: "Organic first" | "Balanced" | "Paid push";
+  reason: string;
+  nextStep: string;
 }
 
 export interface Budget {
+  version: string;
+  plan: BudgetPlan | null;
   currency: string;
   budgetMinor: number;
   reserveMinor: number;

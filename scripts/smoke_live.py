@@ -529,7 +529,7 @@ class LiveSmoke:
         require(run["status"] == "OLLAMA", f"generateCampaign: {run['status']} {run['error']}")
         result = record(run["result"], "result")
         scripts = result["videoScripts"]
-        require(isinstance(scripts, list) and len(scripts) == 2, "generateCampaign: two scripts.")
+        require(isinstance(scripts, list) and len(scripts) == 3, "generateCampaign: three scripts.")
         return 0, f"{run['model']}, strategy of {len(str(result['strategy']))} characters"
 
     def draft(self) -> tuple[int, str]:

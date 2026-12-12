@@ -1,13 +1,24 @@
+from dataclasses import asdict
+
 import strawberry
+from pydantic import ValidationError
 from strawberry.types import Info
 
 from backend.core.api.graphql import domain_resolver, to_api
 from backend.core.api.serialization import presentation
-from backend.core.application import creator_discovery, credit_ledger
-from backend.core.creators import services
+from backend.core.application import copy_generator, creator_discovery, credit_ledger
+from backend.core.creators import advisor, planning, services
+from backend.core.creators.contracts import BudgetEdit
 from backend.core.creators.progress import search_progress
 from backend.core.creators.serialization import audience_payload, search_payload
-from backend.core.creators.types import AudienceSnapshot, SearchProgress, SearchRun
+from backend.core.creators.types import (
+    AudienceSnapshot,
+    BudgetAdvice,
+    BudgetEditInput,
+    SearchProgress,
+    SearchRun,
+)
+from backend.core.errors import DomainError
 from backend.core.projects.serialization import read_project
 from backend.core.projects.types import Project
 
@@ -26,6 +37,29 @@ class CreatorsQuery:
 
 @strawberry.type
 class CreatorsMutation:
+    @strawberry.mutation
+    @domain_resolver
+    def apply_budget(
+        self, info: Info, project_id: strawberry.ID, input: BudgetEditInput
+    ) -> Project:
+        """Save the complete validated draft and return the current project."""
+        user = info.context.request.user
+        try:
+            edit = BudgetEdit.model_validate(asdict(input))
+        except ValidationError as error:
+            raise DomainError(
+                "VALIDATION_ERROR", "Check the budget split, costs and dates."
+            ) from error
+        planning.apply_budget(user, project_id, edit)
+        return to_api(Project, read_project(user, project_id))
+
+    @strawberry.mutation
+    @domain_resolver
+    def recommend_budget(self, info: Info, project_id: strawberry.ID, version: str) -> BudgetAdvice:
+        """Request one strategy suggestion without saving or initiating a search."""
+        advice = advisor.recommend(info.context.request.user, project_id, version, copy_generator)
+        return BudgetAdvice(**advice.model_dump())
+
     @strawberry.mutation
     @domain_resolver
     def set_shortlist(

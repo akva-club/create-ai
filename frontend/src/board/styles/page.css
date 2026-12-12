@@ -1,19 +1,11 @@
 /* ---------- Section page ---------- */
-/* --pad: the open side panel stays over the section, so section content starts right of it (wide window only). */
-:root {
-  --pad: 0px;
-}
-@media (min-width: 1100px) {
-  .side-on {
-    --pad: var(--side);
-  }
-}
 .page {
   position: fixed;
-  inset: 0;
+  inset: 0 0 0 var(--pageLeft);
   z-index: 40;
   display: none;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   background: var(--page);
   transform-origin: 0 0;
@@ -23,6 +15,7 @@
   display: none;
 }
 .sec {
+  container: section / inline-size;
   position: relative;
   min-height: 100%;
   background: var(--page);
@@ -34,7 +27,7 @@
 .hero-body {
   position: relative;
   box-sizing: border-box;
-  padding: 14px 48px 20px calc(48px + var(--pad));
+  padding: 14px 48px 20px;
   display: flex;
   flex-direction: column;
 }
@@ -67,7 +60,7 @@
   z-index: 2;
   width: fit-content;
   margin: 14px 0 6px;
-  font: 600 clamp(36px, 4.5vw, 64px) / 0.9 var(--f-head);
+  font: 600 clamp(36px, 6cqw, 64px) / 0.9 var(--f-head);
   text-transform: uppercase;
   letter-spacing: -0.005em;
   transform-origin: 0 0;
@@ -153,7 +146,7 @@
   transform-origin: 0 0;
 }
 .page-content {
-  padding: 24px 48px 32px calc(48px + var(--pad));
+  padding: 24px 48px 32px;
   animation: fade-up 0.35s var(--ease) both;
 }
 @keyframes fade-up {

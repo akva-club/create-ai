@@ -31,6 +31,13 @@ const MIN_WIDTH = 180
 const MAX_WIDTH = 360
 const fitWidth = (w: number): number => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(w)))
 
+/** Read the reserved and visible widths even before the stylesheets load. A drawer overlays the board. */
+export function sidebarWidths(): [reserved: number, visible: number] {
+  const root = document.documentElement
+  const width = matchMedia(WIDE).matches ? parseFloat(root.style.getPropertyValue('--sideW')) : 0
+  return [width, root.classList.contains('side-on') ? width : 0]
+}
+
 /** Sidebar: new release and release history. A separate component, so list updates do not re-render the board. */
 export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   useSyncExternalStore(subscribe, getVersion)
@@ -52,7 +59,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   const [menu, setMenu] = useState<MenuAt | null>(null)
   // While there are no releases (archived ones included), there is no panel at all.
   const on = all.length > 0 && open
-  // The class is set during render: the board (rendered after the panel) fits with the --side margin from the first frame.
+  // The board reads both the visibility and width on its first render.
   document.documentElement.classList.toggle('side-on', on)
   const [width, setWidth] = useState(() => {
     const saved = Number(localStorage.getItem(WIDTH_KEY))

@@ -8,6 +8,11 @@ from backend.core.creators.models import DataSnapshot, SearchRun
 from backend.core.projects.models import Project
 
 
+def _search_videos(videos: list[JsonObject]) -> list[JsonObject]:
+    """Expose unknown covers as null for stored search videos that predate thumbnails."""
+    return [{"coverUrl": None, **video} for video in videos]
+
+
 def search_payload(run: SearchRun) -> JsonObject:
     """Order saved matches deterministically and project normalized search metadata."""
     payload = {
@@ -23,13 +28,20 @@ def search_payload(run: SearchRun) -> JsonObject:
         "status": run.status,
         "creditsCharged": run.credits,
     }
-    # Inactive creators go last whatever their score; then best fit first. Runs saved
-    # before avatars were read have no avatarUrl; it is null for them, not an error.
+    # Older snapshots lack some profile fields. Reading history never refreshes them.
+    payload["references"] = _search_videos(payload["references"])
     payload["matches"] = sorted(
         (
             {
                 **match,
-                "profile": {"avatarUrl": None, **match["profile"]},
+                "profile": {
+                    "avatarUrl": None,
+                    "followingCount": None,
+                    "likeCount": None,
+                    "verified": None,
+                    **match["profile"],
+                },
+                "videos": _search_videos(match["videos"]),
                 "inactive": is_inactive(match),
             }
             for match in payload["matches"]

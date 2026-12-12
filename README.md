@@ -76,18 +76,25 @@ Submit one supported track URL for a Qwen campaign proposal, estimated budget an
 five cards. A guest receives a signed preview. A signed-in user receives a saved
 project, brief and linked conversation. See [intake and parsing limits](docs/intake.md).
 
+Read [release marketing](docs/marketing.md) for channel discovery, the saved strategy,
+listening pages and performance reports.
+
+See [campaign budget](docs/budget.md) for allocation, package comparisons,
+simulations and expense tracking.
+
 ## Supported API
 
 Queries: `health`, `projects`, `project`, `projectHistory`, and `ideaResearchPlan`.
 Mutations: `createProject`, `saveBrief`, `setShortlist`, `setCreatorRate`,
-`saveOutreachDraft`, `generateCampaign`, `searchCreators`, `verifyAudience`,
+`applyBudget`, `recommendBudget`,
+`saveOutreachDraft`, `generateCampaign`, `continueCampaign`, `saveCampaignPost`,
+`regenerateCampaignPost`, `refreshCampaignPost`, `searchCreators`, `verifyAudience`,
 `refreshCreatorMetrics`, `runIdeaResearch`, and `regroupIdeaResearch`.
 
-Each card works from the saved brief. `generateCampaign(projectId: ID!, searchRunId: ID)`
-builds the content plan without a creator search or shortlist. A selected search
-adds its references and any matching shortlisted creators from the current brief.
-Without a recipient, the plan leaves assignments and invitation fields empty.
-See [campaign integration](docs/campaign-integration.md) for the evidence rules.
+Content plans use the current brief and optionally saved creator and video research.
+Choose a goal, start date, production constraints and cadence over 7, 14 or 30 days.
+Each scheduled post has an individual script. Collaborations are optional. See
+[campaign integration](docs/campaign-integration.md) for editing and measurement.
 
 Ollama campaign generation requires an available model configured through
 `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. For Ollama running on the host, use
@@ -96,10 +103,9 @@ startup and health checks never download a model or run inference.
 Set `LLM_PROVIDER=claude` with `ANTHROPIC_API_KEY` to generate with Claude instead;
 `ANTHROPIC_MODEL` defaults to `claude-haiku-5-5`. `LLM_PROVIDER=ollama` switches back.
 
-The generator makes one structured request per plan. Invalid output, timeouts,
-and unavailable dependencies fail explicitly and leave a `FAILED` run without a
-fabricated result. Successful results retain the selected brief and evidence even
-when a new brief is saved during inference.
+Campaign generation writes up to three posts per model request. The first failure
+leaves a `FAILED` run. A failed continuation preserves the saved `DRAFT` for an
+explicit retry. Every run retains its input brief and selected evidence.
 
 Creator discovery, audience refresh, and research use the configured ScrapeCreators
 integration with persisted credit accounting. Video generation is not implemented.

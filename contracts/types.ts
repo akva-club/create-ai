@@ -12,3 +12,4 @@ export type * from "./types/sessions";
 export type * from "./types/system";
 export type * from "./types/intake";
 export type * from "./types/browser";
+export type * from "./types/marketing";

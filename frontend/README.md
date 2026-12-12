@@ -33,18 +33,21 @@ before signing in. Signed-in users receive a project ID,
 brief revision ID and conversation ID from that one submission. Signing in moves
 guest conversations to the account using the signed source and latest proposal.
 The board chat keeps the conversation history and supports optional questions and
-edits. Opening a card never sends a message. See [intake](../docs/intake.md).
+edits. At viewport widths of 980px and above, cards open beside the chat. Each
+pane scrolls independently and the chat stays available during navigation.
+On narrower screens, cards open full width. Opening a card never sends a message.
+See [intake](../docs/intake.md).
 
 Each account card opens directly from a saved brief. Opening a card never starts
 generation, paid discovery or a Chromium job. Paid actions show their credit cost.
 
 | Card | Starting point and optional data |
 | --- | --- |
-| Creators | The creator recommendation and keyword query lead to scored matches, audience checks, a shortlist and invitation drafts. |
-| Content plan | Generate a seven-day calendar and two scripts from the brief. Select a saved search to include its references and matching shortlisted creators. |
-| Budget | The proposed allocation, reserve and available funds use integer EUR cents. Known creator rates refine the remaining balance. |
+| Creators | Browse TikTok profiles, recent videos and saved audience reports. Shortlist creators and draft invitations. |
+| Content plan | Choose a goal, resources and cadence for 7, 14 or 30 days. Edit, lock, reschedule or rewrite individual posts. Link published videos and request metrics explicitly. |
+| Budget | [Plan a budget](../docs/budget.md), compare packages, simulate outcomes and track payments in integer EUR cents. |
 | Video | Explore the proposed concept and research video descriptions. Templates and rendering are unavailable. |
-| Marketing | Edit a query based on the track, genre, keywords and target markets. The browser remembers the last Chromium job per account and project in this tab. |
+| Marketing | [Find opportunities](../docs/marketing.md), build one saved strategy and promotion kit, track pitches, publish smart links and compare channel results. |
 
 | Module | Responsibility |
 | --- | --- |
@@ -59,10 +62,10 @@ generation, paid discovery or a Chromium job. Paid actions show their credit cos
 | `src/browser/` | Live Chromium frames, controls, source captures, and response validation |
 | `src/intake/` | Validates proposals and syncs conversations and optional edits |
 | `src/briefs/Brief.tsx` | Displays observations, proposed actions, markets and budget |
-| `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
-| `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and creator rates |
+| `src/creators/Creators.tsx`, `src/creators/CreatorProfile.tsx`, `src/outreach/Draft.tsx` | Creator search, TikTok profiles, audience, shortlist, and invitation draft |
+| `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and interactive release budget |
 | `src/research/Research.tsx`, `src/videos/Video.tsx` | Video concept and idea research |
-| `src/research/Marketing.tsx` | Channel tests and public source research |
+| `src/marketing/` | On-demand strategy, source review, promotion kit, listening links and daily reports |
 | `src/uploads/musicLink.ts` | Music link parsing |
 | `src/integrations/costs.ts` | Provider credit cost estimates |
 | `src/common/` | UI primitives (`ui.tsx`), formatting (`format.ts`), base styles |
@@ -79,9 +82,11 @@ npm --prefix frontend run build
 npm --prefix frontend run check:session
 npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
+npm --prefix frontend run check:board
 npm --prefix frontend run check:persist
 npm --prefix frontend run check:intake
 npm --prefix frontend run check:summary
+npm --prefix frontend run check:budget
 ```
 
 Real Google authorization still requires configured credentials and user

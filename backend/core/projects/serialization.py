@@ -5,7 +5,13 @@ from backend.core.api.shapes import SOURCE_SHAPES
 from backend.core.briefs.serialization import brief_payload
 from backend.core.campaigns.serialization import campaign_payload
 from backend.core.common.types import Actor, Identifier, JsonObject
-from backend.core.creators.budget import budget_for
+from backend.core.creators.budget import (
+    allocation,
+    budget_for,
+    budget_version,
+    latest_budget,
+    package_cost,
+)
 from backend.core.creators.serialization import audiences, search_payload, snapshot_provenance
 from backend.core.outreach.serialization import draft_payload
 from backend.core.projects.models import Project
@@ -33,13 +39,23 @@ def history_payload(project: Project) -> JsonObject:
 def project_payload(project: Project) -> JsonObject:
     """Assemble the public project record, history, shortlist, and current budget."""
     history = history_payload(project)
+    items = list(project.shortlist.select_related("creator"))
+    brief = project.briefs.first()
+    revision = latest_budget(project)
+    plan = allocation(revision)
+    summary = budget_for(brief, [package_cost(item) for item in items if item.included], plan)
     shortlist = [
         {
             "creatorId": str(item.creator_id),
             "handle": item.creator.handle,
             "rateMinor": item.rate_minor,
+            "quoteMinor": item.quote_minor,
+            "included": item.included,
+            "posts": item.posts,
+            "deadline": item.deadline.isoformat() if item.deadline else None,
+            "paymentStatus": item.payment_status,
         }
-        for item in project.shortlist.select_related("creator")
+        for item in items
     ]
     return {
         **stamp(project),
@@ -51,7 +67,13 @@ def project_payload(project: Project) -> JsonObject:
         "duration": project.upload.duration if project.upload_id else None,
         "tags": project.tags,
         "brief": history["briefs"][0] if history["briefs"] else None,
-        "budget": budget_for(project.briefs.first(), [item["rateMinor"] for item in shortlist]),
+        "budget": {
+            **summary,
+            "version": budget_version(brief, revision, items),
+            "plan": plan.model_dump(mode="json", by_alias=True) if plan else None,
+        }
+        if summary and brief
+        else None,
         "shortlist": shortlist,
         **history,
     }

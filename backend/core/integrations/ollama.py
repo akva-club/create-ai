@@ -28,7 +28,13 @@ class CopyGenerator(Protocol):
     """Generate one validated structured result, or raise a domain error."""
 
     def generate[T: BaseModel](
-        self, context: JsonObject, output_model: type[T], *, task: str, timeout_seconds: float
+        self,
+        context: JsonObject,
+        output_model: type[T],
+        *,
+        task: str,
+        timeout_seconds: float,
+        max_tokens: int | None = None,
     ) -> GenerationResult[T]:
         """Produce English copy within ``timeout_seconds``, without retries or substitutions."""
         ...
@@ -64,7 +70,13 @@ class OllamaClient:
         self.opener = build_opener()
 
     def generate[T: BaseModel](
-        self, context: JsonObject, output_model: type[T], *, task: str, timeout_seconds: float
+        self,
+        context: JsonObject,
+        output_model: type[T],
+        *,
+        task: str,
+        timeout_seconds: float,
+        max_tokens: int | None = None,
     ) -> GenerationResult[T]:
         """Request structured English output; reject transport and schema failures.
 
@@ -73,6 +85,9 @@ class OllamaClient:
         """
         if timeout_seconds <= 0 or not math.isfinite(timeout_seconds):
             raise DomainError("CONFIGURATION_ERROR", "Invalid generation timeout.")
+        limit = self.OUTPUT_TOKENS if max_tokens is None else max_tokens
+        if not 0 < limit <= self.OUTPUT_TOKENS:
+            raise DomainError("CONFIGURATION_ERROR", "Invalid generation token limit.")
         prompt = json.dumps(context, ensure_ascii=False)
         if len(prompt) > self.MAX_PROMPT_CHARS:
             raise DomainError("LLM_UNAVAILABLE", "Generation context exceeds the prompt limit.")
@@ -82,7 +97,7 @@ class OllamaClient:
             "Follow the constraints in the request context."
         )
         # Budget a token per input byte plus chat framing and all requested output.
-        required = len((instruction + prompt).encode()) + self.CHAT_OVERHEAD + self.OUTPUT_TOKENS
+        required = len((instruction + prompt).encode()) + self.CHAT_OVERHEAD + limit
         window = self.COMPACT_TOKENS if required <= self.COMPACT_TOKENS else self.CONTEXT_TOKENS
         payload = {
             "model": self.model,
@@ -97,7 +112,7 @@ class OllamaClient:
             "options": {
                 "temperature": 0,
                 "num_ctx": window,
-                "num_predict": self.OUTPUT_TOKENS,
+                "num_predict": limit,
             },
         }
         request = Request(

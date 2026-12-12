@@ -2,6 +2,7 @@ type VideoSnapshot {
   providerVideoId: String!
   creatorId: String
   url: String!
+  coverUrl: String
   caption: String!
   publishedAt: String
   views: String

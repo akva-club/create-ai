@@ -7,11 +7,15 @@
   background: var(--bg);
 }
 .far,
-.board {
+.board,
+.deck {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
+}
+.deck {
+  z-index: 0;
 }
 .far::before {
   content: '';

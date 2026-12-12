@@ -5,6 +5,9 @@ type CreatorSnapshot {
   bio: String!
   profileUrl: String!
   followerCount: String
+  followingCount: String
+  likeCount: String
+  verified: Boolean
   avatarUrl: String
   provenance: Provenance!
 }
@@ -58,13 +61,9 @@ type AudienceSnapshot {
   provenance: Provenance!
 }
 
-type ShortlistItem {
-  creatorId: String!
-  handle: String!
-  rateMinor: Int
-}
-
 type Budget {
+  version: String!
+  plan: BudgetPlan
   currency: String!
   budgetMinor: Int!
   reserveMinor: Int!
@@ -74,7 +73,82 @@ type Budget {
   withinKnownBudget: Boolean!
 }
 
+type BudgetAdvice {
+  strategy: String!
+  reason: String!
+  nextStep: String!
+}
+
+input BudgetEditInput {
+  version: String!
+  budgetMinor: Int!
+  reserveBps: Int!
+  plan: BudgetPlanInput!
+  packages: [CreatorPackageInput!]!
+}
+
+type BudgetExpense {
+  title: String!
+  category: String!
+  day: Int!
+  amountMinor: Int!
+  status: String!
+}
+
+input BudgetExpenseInput {
+  title: String!
+  category: String!
+  day: Int!
+  amountMinor: Int!
+  status: String!
+}
+
+type BudgetPlan {
+  creators: Int!
+  ads: Int!
+  production: Int!
+  promo: Int!
+  adCpmMinor: Int
+  soundBps: Int
+  streamBps: Int
+  expenses: [BudgetExpense!]!
+}
+
+input BudgetPlanInput {
+  creators: Int!
+  ads: Int!
+  production: Int!
+  promo: Int!
+  adCpmMinor: Int
+  soundBps: Int
+  streamBps: Int
+  expenses: [BudgetExpenseInput!]!
+}
+
+input CreatorPackageInput {
+  creatorId: String!
+  rateMinor: Int
+  included: Boolean!
+  quoteMinor: Int
+  posts: Int!
+  deadline: String
+  paymentStatus: String!
+}
+
+type ShortlistItem {
+  creatorId: String!
+  rateMinor: Int
+  included: Boolean!
+  quoteMinor: Int
+  posts: Int!
+  deadline: String
+  paymentStatus: String!
+  handle: String!
+}
+
 extend type Mutation {
+  applyBudget(projectId: ID!, input: BudgetEditInput!): Project!
+  recommendBudget(projectId: ID!, version: String!): BudgetAdvice!
   setShortlist(projectId: ID!, creatorIds: [ID!]!): Project!
   setCreatorRate(projectId: ID!, creatorId: ID!, rateMinor: Int): Project!
   searchCreators(projectId: ID!, query: String!): SearchRun!

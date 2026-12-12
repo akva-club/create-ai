@@ -186,7 +186,7 @@
     transition: none;
   }
 }
-@media (max-width: 760px) {
+@container section (max-width: 760px) {
   .vd-editor {
     grid-template-columns: 1fr;
   }

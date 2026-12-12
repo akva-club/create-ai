@@ -15,6 +15,7 @@ from pydantic import JsonValue
 
 from backend.core.browser.contracts import navigation_url
 from backend.core.browser.frames import FrameStore
+from backend.core.browser.results import destinations
 from backend.core.browser.state import SessionState
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
@@ -136,7 +137,7 @@ class BrowserSession:
         finally:
             temporary.unlink(missing_ok=True)
 
-    async def navigate(self, page: Page, target: str) -> None:
+    async def navigate(self, page: Page, target: str) -> list[str] | None:
         """Open a validated target, emit actual actions, and capture available evidence."""
         url = navigation_url(target)
         await database_sync_to_async(self.state.status)(Job.Status.RUNNING)
@@ -150,6 +151,7 @@ class BrowserSession:
         await database_sync_to_async(self.state.emit)("pointer", self.cursor)
         await page.mouse.wheel(0, 420)
         await database_sync_to_async(self.state.emit)("scroll", {"deltaY": 420})
+        results = None
         if url.startswith("https://www.bing.com/search?"):
             links: JsonValue = await page.locator("#b_results h2 a").evaluate_all(
                 "nodes => nodes.slice(0, 5).map(a => "
@@ -160,7 +162,32 @@ class BrowserSession:
                 raise DomainError(
                     "SEARCH_BLOCKED", "The search engine returned no extractable results."
                 )
-        await database_sync_to_async(self.state.status)(Job.Status.WAITING)
+            results = destinations(links)
+        return results
+
+    async def inspect_results(self, page: Page, urls: list[str]) -> None:
+        """Visit original sources inside the existing sandbox, reporting partial failures."""
+        completed = 0
+        for url in urls:
+            if not await self.wait_for_action():
+                return
+            try:
+                await self.navigate(page, url)
+                completed += 1
+            except DomainError as error:
+                if error.code not in {"UNSAFE_URL", "SOURCE_UNAVAILABLE", "PAGE_TOO_LARGE"}:
+                    raise
+                await database_sync_to_async(self.state.emit)(
+                    "source_error", {"url": url, "code": error.code}
+                )
+            except Error:
+                if self.requested_stop:
+                    return
+                await database_sync_to_async(self.state.emit)(
+                    "source_error", {"url": url, "code": "BROWSER_UNAVAILABLE"}
+                )
+        if not completed:
+            raise DomainError("SOURCE_UNAVAILABLE", "No original result could be inspected.")
 
     async def wait_for_action(self) -> bool:
         """Honor pause before every action and let the lifecycle watcher apply terminal controls."""
@@ -177,13 +204,21 @@ class BrowserSession:
         """Apply guidance at action boundaries; SessionState owns the durable navigation budget."""
         if not await self.wait_for_action():
             return
-        await self.navigate(page, target)
+        results = await self.navigate(page, target)
+        if self.current and self.current.input and self.current.input.get("automatic"):
+            if results is not None:
+                await self.inspect_results(page, results)
+            if not self.requested_stop:
+                self.outcome = Job.Status.SUCCEEDED
+            return
+        await database_sync_to_async(self.state.status)(Job.Status.WAITING)
         while await self.wait_for_action():
             guidance = await database_sync_to_async(self.state.next_guidance)()
             if guidance is not None:
                 key, next_target = guidance
                 await database_sync_to_async(self.state.applied)(key)
                 await self.navigate(page, next_target)
+                await database_sync_to_async(self.state.status)(Job.Status.WAITING)
                 await database_sync_to_async(self.state.completed)(key)
             else:
                 await database_sync_to_async(self.state.status)(Job.Status.WAITING)

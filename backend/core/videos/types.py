@@ -9,6 +9,7 @@ class VideoSnapshot:
     provider_video_id: str
     creator_id: str | None
     url: str
+    cover_url: str | None
     caption: str
     published_at: str | None
     views: str | None

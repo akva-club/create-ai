@@ -4,6 +4,7 @@ export interface VideoSnapshot {
   providerVideoId: string;
   creatorId: string | null;
   url: string;
+  coverUrl: string | null;
   caption: string;
   publishedAt: string | null;
   views: string | null;

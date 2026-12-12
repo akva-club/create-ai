@@ -1,21 +1,25 @@
 import type { ReactNode } from 'react'
-import type { BriefRevision, ReleaseBrief, SourceObservation } from '../api/types'
+import { strategy } from '../creators/budget/planner'
+import type { Budget, BriefRevision, ReleaseBrief, SourceObservation } from '../api/types'
 import { euro, shortDate } from '../common/format'
 
 /** Present the suggested campaign and distinguish observed track facts from planning choices. */
-export default function Brief({ brief, source }: {
+export default function Brief({ brief, source, budget }: {
   brief: ReleaseBrief | BriefRevision
   source?: SourceObservation | null
+  budget?: Budget | null
 }): ReactNode {
   const actions = brief.actions
   return <section className="brief" aria-label="Campaign brief">
     <h2 className="label">{actions ? 'Proposed campaign' : 'Campaign brief'}</h2>
     <p className="brief-angle">{brief.freeText}</p>
     <div className="brief-budget">
-      <span className="label">{actions ? 'Estimated budget' : 'Budget'}</span>
+      <span className="label">{budget?.plan ? 'Campaign budget' : actions ? 'Estimated budget' : 'Budget'}</span>
       <strong>{euro(brief.budgetMinor)}</strong>
       <span className="muted small">{brief.reserveBps / 100}% reserve</span>
-      {actions && <p>{actions.budget}</p>}
+      {budget?.plan
+        ? <p>{budget.budgetMinor === budget.reserveMinor ? 'Organic launch' : strategy(budget.plan)} · {euro(budget.remainingMinor)} remaining{budget.unknownRates ? ' before missing quotes' : ''}</p>
+        : actions && <p>{actions.budget}</p>}
     </div>
     {actions && <dl className="brief-sum">
       <div><dt>Creators</dt><dd>{actions.creators}</dd></div>

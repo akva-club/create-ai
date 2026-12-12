@@ -1,14 +1,16 @@
-import type { ComponentType, ReactNode } from 'react'
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
 import type { ProjectState } from '../projects/useProject'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
 import Plan from '../campaigns/Plan'
-import Budget from '../creators/Budget'
-import Marketing from '../research/Marketing'
+import Budget, { Planner } from '../creators/Budget'
+import { CampaignBudget } from '../creators/budget/CampaignBudget'
 import Video from '../videos/Video'
 import { Loading } from '../common/ui'
+
+const Marketing = lazy(() => import('../marketing/Marketing'))
 
 export interface Section {
   id: BriefSection
@@ -16,16 +18,17 @@ export interface Section {
   desc: string
   /** Derive the card figures from the saved project; null while it is not loaded. */
   summary(project: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary
-  Body: ComponentType<{ project: Project; reload(): Promise<void> }>
+  Body: ComponentType<{ project: Project; reload(): Promise<void>; accept(project: Project): void }>
 }
 
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
 export const SECTIONS: Section[] = [
   { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', summary: creators, Body: Creators },
-  { id: 'plan', title: 'Content plan', desc: 'A seven-day posting calendar and scripts from the brief, with optional creator evidence.', summary: plan, Body: Plan },
-  { id: 'budget', title: 'Budget', desc: 'Creator rates, reserve and what is left, in EUR.', summary: budget, Body: Budget },
+  { id: 'plan', title: 'Content plan', desc: 'Plan your next TikTok videos, write each script and track published results.', summary: plan, Body: Plan },
+  { id: 'budget', title: 'Budget', desc: 'Plan your release, compare creator packages and track spending in EUR.', summary: budget, Body: Budget },
   { id: 'video', title: 'Video', desc: 'Explore a concept and research video ideas for the track.', summary: video, Body: Video },
-  { id: 'marketing', title: 'Marketing', desc: 'Research positioning, publication channels and market tests for this brief.', summary: marketing, Body: Marketing },
+  { id: 'marketing', title: 'Marketing', desc: 'Plan your release, find places to pitch and track what works.', summary: marketing,
+    Body: ({ project }) => <Suspense fallback={<Loading label="Loading marketing tools" />}><Marketing project={project} /></Suspense> },
 ]
 
 /** The same page for the card (mini) and for the open section. */
@@ -64,13 +67,18 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, projectI
         {landed && project && (
           <div className="page-content">
             {project.project && project.project.id === projectId ? (
-              <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} />
+              <>
+                <CampaignBudget project={project.project} section={sec.id} />
+                <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} accept={project.accept} />
+              </>
             ) : project.error ? (
               <p className="err" role="alert">
                 {project.error}
               </p>
             ) : projectId ? (
               <Loading label="Loading the project" />
+            ) : brief?.actions && sec.id === 'budget' ? (
+              <Planner key={`${brief.budgetMinor}-${brief.reserveBps}`} brief={brief} />
             ) : brief?.actions ? (
               <section className="cr" aria-label="Brief recommendation">
                 <p>{brief.actions[sec.id]}</p>

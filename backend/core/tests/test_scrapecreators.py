@@ -422,6 +422,9 @@ class ResponseParserTests(SimpleTestCase):
         creator = self.parser.profile(fixture("profile"))
         self.assertEqual(creator["providerId"], "6659752019493208069")
         self.assertEqual(creator["followerCount"], "4100000")
+        self.assertEqual(creator["followingCount"], "10")
+        self.assertEqual(creator["likeCount"], "5")
+        self.assertIs(creator["verified"], False)
         self.assertEqual(creator["missingFields"], [])
         self.assertEqual(creator["avatarUrl"], "https://cdn.invalid/medium.jpeg")
         no_stats: JsonObject = {
@@ -429,6 +432,46 @@ class ResponseParserTests(SimpleTestCase):
         }
         self.assertEqual(self.parser.profile(no_stats)["missingFields"], ["followerCount"])
         self.assert_schema_changed(self.parser.profile, {"userInfo": {}})
+
+    def test_profile_display_fields_distinguish_zero_from_unknown(self) -> None:
+        """Only explicit booleans verify an account and counters retain integer precision."""
+        creator = self.parser.profile(
+            {
+                "user": {"id": 1, "uniqueId": "studio", "verified": "true"},
+                "stats": {"followingCount": 0, "heart": 9007199254740993},
+            }
+        )
+        self.assertIsNone(creator["verified"])
+        self.assertEqual(creator["followingCount"], "0")
+        self.assertEqual(creator["likeCount"], "9007199254740993")
+        unknown = self.parser.profile({"user": {"id": 1, "uniqueId": "studio"}})
+        self.assertIsNone(unknown["followingCount"])
+        self.assertIsNone(unknown["likeCount"])
+
+    def test_cover_urls_are_optional_and_prefer_static_https_images(self) -> None:
+        """Keep one cover per post, including slideshows, without exposing playback URLs."""
+        still = {"url_list": ["https://cdn.invalid/still.jpg"]}
+        dynamic = {"url_list": ["https://cdn.invalid/preview.webp"]}
+        unsafe = {"url_list": ["http://cdn.invalid/image.jpg"]}
+        page = self.parser.profile_videos(
+            {
+                "aweme_list": [
+                    {"aweme_id": 1, "video": {"cover": still, "dynamic_cover": dynamic}},
+                    {"aweme_id": 2, "video": {"cover": unsafe, "dynamic_cover": dynamic}},
+                    {"aweme_id": 3, "image_post_info": {"images": [{"thumbnail": still}]}},
+                    {"aweme_id": 4, "video": {"cover": unsafe, "play_addr": still}},
+                ]
+            }
+        )
+        self.assertEqual(
+            [video["coverUrl"] for video in page.videos],
+            [
+                "https://cdn.invalid/still.jpg",
+                "https://cdn.invalid/preview.webp",
+                "https://cdn.invalid/still.jpg",
+                None,
+            ],
+        )
 
     def test_profile_videos(self) -> None:
         """Normalize, deduplicate and count a profile video page."""

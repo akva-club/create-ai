@@ -4,10 +4,24 @@ from backend.core.briefs.models import BriefRevision
 from backend.core.browser.models import PageCapture
 from backend.core.campaigns.models import CampaignRun
 from backend.core.common.models import OperationLock, Record
-from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
+from backend.core.creators.models import (
+    BudgetRevision,
+    Creator,
+    DataSnapshot,
+    SearchRun,
+    ShortlistItem,
+)
 from backend.core.intake.models import Conversation, ConversationMessage
 from backend.core.integrations.models import ApiCall
 from backend.core.jobs.models import Job, JobCommand, JobEvent, Outbox
+from backend.core.marketing.models import (
+    ListeningDestination,
+    ListeningPage,
+    MarketingPlan,
+    MarketingResult,
+    MarketingSearch,
+    Placement,
+)
 from backend.core.outreach.models import DraftRevision
 from backend.core.projects.models import Project
 from backend.core.research.models import IdeaResearchRun
@@ -17,6 +31,7 @@ from backend.core.videos.models import VideoRender, VideoTemplate
 __all__ = [
     "ApiCall",
     "BriefRevision",
+    "BudgetRevision",
     "CampaignRun",
     "Conversation",
     "ConversationMessage",
@@ -27,6 +42,12 @@ __all__ = [
     "Job",
     "JobCommand",
     "JobEvent",
+    "ListeningDestination",
+    "ListeningPage",
+    "MarketingPlan",
+    "MarketingResult",
+    "MarketingSearch",
+    "Placement",
     "OperationLock",
     "Outbox",
     "PageCapture",

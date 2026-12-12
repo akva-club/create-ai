@@ -2,21 +2,19 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type C
 import { AskBox, type Release } from './AskBox'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
+import { sidebarWidths } from '../app/Sidebar'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
-  CARD_W, CHAT_MOVE, EASE_UI, animateReveal, askFrame, camPath, camTransform, cardEls, ease3, farTransform, finished, fitCam, flight, geometry,
-  linkPath, linkPoint, measure, reveal, setOpenInline, type Cam, type Geo, type Poses, type Stage,
+  CARD_W, CHAT_MOVE, EASE_UI, SPLIT_WIDTH, animateReveal, askFrame, camPath, camTransform, cardEls, deckTransform, ease3, farTransform, finished, fitCam, flight, geometry,
+  linkPath, linkPoint, measure, reveal, setOpenInline, type Geo, type Poses, type Stage,
 } from './engine'
 
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce), (max-width: 979px)').matches
-// Sidebar width (--side in app/sidebar.css): the board fits with this margin on both sides.
-const side = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side')) || 0
-// Width the panel covers now: the board chat takes the side margin while the panel is collapsed (.side-on, Sidebar.tsx).
-const panel = () => (document.documentElement.classList.contains('side-on') ? side() : 0)
+/** Compact cards have no camera flight, even when motion is enabled. */
+const reduced = (): boolean => innerWidth < SPLIT_WIDTH || matchMedia('(prefers-reduced-motion: reduce)').matches
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
 // On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
@@ -80,7 +78,7 @@ export default function Board() {
     return { release, stage: (release?.projectId ? 'brief' : 'intake') as Stage }
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
-  const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side(), panel()))
+  const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, ...sidebarWidths()))
   // Cards appear only after the brief; before that the board has only the central block.
   const project = useProject(release?.projectId ?? null)
   const [ready, setReady] = useState(false)
@@ -88,7 +86,7 @@ export default function Board() {
   const result = chat.conversation?.result
   const proposed = result?.source?.url === release?.url && result?.projectId === release?.projectId ? result?.brief : null
   const saved = project.project?.id === release?.projectId ? project.project?.brief : null
-  const brief = proposed ?? saved ?? null
+  const brief = saved ?? proposed ?? null
   const hasBrief = !!brief
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
@@ -96,6 +94,7 @@ export default function Board() {
   const far = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
+  const deck = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
   const cards = useRef<(HTMLDivElement | null)[]>([])
   const poses = useRef<Poses[]>([])
@@ -105,11 +104,6 @@ export default function Board() {
   gRef.current = g
 
   const setRef = useCallback((i: number, el: HTMLDivElement | null) => void (cards.current[i] = el), [])
-
-  const place = (c: Cam) => {
-    board.current!.style.transform = camTransform(gRef.current, c)
-    far.current!.style.transform = farTransform(gRef.current, c)
-  }
 
   // Poses of page parts in the card: after every layout and after web fonts load.
   useLayoutEffect(() => {
@@ -133,9 +127,10 @@ export default function Board() {
     document.fonts.ready.then(run)
   }, [g, ready])
 
-  // Camera: overview, or (if a section is open) a snapshot of the open state; the board "parks" in the overview.
-  useLayoutEffect(() => {
-    place(g.overview)
+  // The board stays at the overview while the deck moves independently.
+  useLayoutEffect((): void => {
+    board.current!.style.transform = camTransform(g, g.overview)
+    far.current!.style.transform = farTransform(g, g.overview)
     const i = openRef.current
     const c = i != null && cards.current[i]
     if (c) setOpenInline(cardEls(c), g)
@@ -211,19 +206,19 @@ export default function Board() {
     save({ release: r })
     stage.current = 'brief'
     setRelease(r)
-    setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
+    setG(geometry(innerWidth, innerHeight, 'brief', ...sidebarWidths()))
   }, [])
   // The chat with the brief's progress fills the same block as the release that follows it; closing it returns to the bare field.
   const talk = useCallback((open: boolean) => {
     if (stage.current === 'board') return
     stage.current = open ? 'brief' : 'intake'
-    setG(geometry(innerWidth, innerHeight, stage.current, side(), panel()))
+    setG(geometry(innerWidth, innerHeight, stage.current, ...sidebarWidths()))
   }, [])
   // Brief ready, or skipped for this page load (Skip brief): the section cards appear.
   const showBoard = useCallback(() => {
     stage.current = 'board'
     setReady(true)
-    setG(geometry(innerWidth, innerHeight, 'board', side(), panel()))
+    setG(geometry(innerWidth, innerHeight, 'board', ...sidebarWidths()))
   }, [])
   useLayoutEffect(() => {
     if (hasBrief) showBoard()
@@ -294,10 +289,11 @@ export default function Board() {
     }
   }, [ready])
 
-  const showPage = () => {
+  /** Keep focus in the chat if the user started typing during the flight. */
+  const showPage = (): void => {
     const pg = page.current!
     pg.style.display = 'block'
-    pg.focus({ preventScroll: true })
+    if (!board.current!.querySelector('.ask:focus-within')) pg.focus({ preventScroll: true })
     setLanded(true)
   }
 
@@ -310,8 +306,6 @@ export default function Board() {
     setOpen(i)
     const G = gRef.current
     const c = cardEls(el)
-    const p = poses.current[i]
-    page.current!.style.setProperty('--heroExt', `${p.ext}px`)
     document.body.classList.add('flying')
     el.classList.add('open') // above neighbours and rounded via border-radius (board/styles/card.css)
 
@@ -326,20 +320,19 @@ export default function Board() {
 
     const { cams, D } = flight(G, G.overview, fitCam(G, i))
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
-    board.current!.style.willChange = far.current!.style.willChange = 'transform'
+    deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
-      board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), lin),
+      deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
       tint.current!.animate([{ opacity: 0 }, { opacity: 0.18 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
       ...c.shadow.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 0.6 * D, easing: EASE_UI, fill: 'forwards' })),
-      ...animateReveal(c, G, p, 0, 1, D),
+      ...animateReveal(c, G, poses.current[i], 0, 1, D),
     ]
     await finished(anims)
-    setOpenInline(c, G)
+    if (!deck.current) return
+    setOpenInline(c, gRef.current)
     tint.current!.style.opacity = '.18'
-    // Parking: while the page covers the board, its transform is the overview one, not ×1/k (otherwise Chrome rasterizes at ×5).
-    place(G.overview)
-    board.current!.style.willChange = far.current!.style.willChange = ''
+    deck.current.style.willChange = far.current!.style.willChange = ''
     anims.forEach((a) => a.cancel())
     showPage()
     flying.current = false
@@ -365,7 +358,6 @@ export default function Board() {
       setOpenInline(c, null)
       pg.style.display = ''
       tint.current!.style.opacity = '0'
-      place(G.overview)
       document.body.classList.remove('flying')
       el.classList.remove('open')
       openRef.current = null
@@ -383,13 +375,13 @@ export default function Board() {
     const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     for (const el of c.shadow) el.style.opacity = ''
-    board.current!.style.willChange = far.current!.style.willChange = 'transform'
+    deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
-      board.current!.animate(cams.map((cm) => ({ transform: camTransform(G, cm) })), lin),
+      deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
       // The live page rides over its thumbnail and fades out by 55% of the flight.
       pg.animate(
-        cams.map((cm) => ({ transform: `translate(${G.vw / 2 + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k})` })),
+        cams.map((cm) => ({ transform: `translate(${G.vw / 2 - G.pageLeft + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k})` })),
         lin,
       ),
       pg.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0, offset: 0.55 }, { opacity: 0, offset: 1 }], lin),
@@ -397,8 +389,9 @@ export default function Board() {
       ...animateReveal(c, G, poses.current[i], 1, 0, 0.75 * D, 0.25 * D),
     ]
     await finished(anims)
+    if (!deck.current) return
     done()
-    board.current!.style.willChange = far.current!.style.willChange = ''
+    deck.current.style.willChange = far.current!.style.willChange = ''
     anims.forEach((x) => x.cancel())
   }, [])
 
@@ -450,8 +443,8 @@ export default function Board() {
     const onResize = () => {
       cancelAnimationFrame(raf)
       const G = gRef.current
-      const [from, to] = [G.side, side()]
-      const [p0, p1] = [G.panel, panel()]
+      const { side: from, panel: p0 } = G
+      const [to, p1] = sidebarWidths()
       // Dragging the panel edge (.side-resizing, Sidebar.tsx): the board follows the pointer at once, without easing.
       const dragging = document.documentElement.classList.contains('side-resizing')
       if ((from === to && p0 === p1) || dragging || G.vw !== innerWidth || G.vh !== innerHeight || reduced()) return setG(geometry(innerWidth, innerHeight, stage.current, to, p1))
@@ -484,7 +477,7 @@ export default function Board() {
   const vars = {
     '--cardW': `${CARD_W}px`,
     '--cardH': `${g.cardH}px`,
-    '--vw': `${g.vw}px`,
+    '--pageLeft': `${g.pageLeft}px`,
     '--vh': `${g.vh}px`,
     '--miniW': `${g.miniW}px`,
     '--miniH': `${g.miniH}px`,
@@ -504,19 +497,11 @@ export default function Board() {
 
   return (
     <div className={ready ? 'app has-brief' : 'app'} style={vars}>
-      <div className="viewport" inert={open !== null}>
+      <div className="viewport" inert={open !== null && g.pageLeft === 0}>
         <Feed />
         <div className="far" ref={far} />
         <div className="tint" ref={tint} />
         <div className="board" ref={board}>
-          <div className="grid" />
-          {ready && (
-            <svg className="links" width="1" height="1" aria-hidden>
-              {g.centers.map(([cx, cy], i) => (
-                <path key={i} d={linkPath(cx, cy)} pathLength={1} />
-              ))}
-            </svg>
-          )}
           <AskBox
             release={release}
             project={project}
@@ -525,7 +510,17 @@ export default function Board() {
             onCreate={create}
             onTalk={talk}
           />
-          {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
+          <div className="deck" ref={deck} inert={open !== null}>
+            <div className="grid" />
+            {ready && (
+              <svg className="links" width="1" height="1" aria-hidden>
+                {g.centers.map(([cx, cy], i) => (
+                  <path key={i} d={linkPath(cx, cy)} pathLength={1} />
+                ))}
+              </svg>
+            )}
+            {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
+          </div>
         </div>
         <div className="vignette" />
         {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}

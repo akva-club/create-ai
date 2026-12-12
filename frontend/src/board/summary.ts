@@ -1,3 +1,4 @@
+import { strategy } from '../creators/budget/planner.ts'
 import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
 import { STATUS_LABEL, euro, shortDate } from '../common/format.ts'
 
@@ -12,8 +13,6 @@ export interface Summary {
 }
 
 const SHORTLIST_MAX = 3
-const PLAN_DAYS = 7
-const PLAN_SCRIPTS = 2
 
 /** Creators: search count, the latest search result and shortlist fill. */
 export function creators(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
@@ -33,16 +32,23 @@ export function creators(p: Project | null, brief?: ReleaseBrief | BriefRevision
 export function plan(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const run = p?.campaigns[0]
   const result = run?.result
-  const days = new Set(result?.planItems.map((i) => i.dayOffset)).size
+  const days = result?.options?.days ?? new Set(result?.planItems.map((i) => i.dayOffset)).size
+  const count = result?.planItems.length ?? 0
   return {
-    tiles: [['Days', `${days}/${PLAN_DAYS}`], ['Posts', String(result?.planItems.length ?? 0)], ['Scripts', `${result?.videoScripts.length ?? 0}/${PLAN_SCRIPTS}`]],
-    peek: !run && brief?.actions ? ['Proposed sequence', brief.actions.plan] : !run ? ['No content plan yet', !p?.brief && !brief ? 'missing: brief' : 'ready to generate from the brief'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
+    tiles: [['Days', String(days)], ['Posts', run?.status === 'DRAFT' ? `${count}/${result?.targetPosts}` : String(count)], ['Scripts', String(result?.videoScripts.length ?? 0)]],
+    peek: !run && brief?.actions ? ['Proposed sequence', brief.actions.plan] : !run ? ['No content plan yet', !p?.brief && !brief ? 'missing: brief' : 'ready to generate from the brief'] : [run.status === 'DRAFT' ? 'Continue plan' : result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
   }
 }
 
 /** Budget: the brief budget against known creator rates. */
 export function budget(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const b = p?.budget
+  if (b?.plan) return {
+    tiles: [['Saved budget', euro(b.budgetMinor)], ['Remaining', euro(b.remainingMinor)], ['Unknown rates', String(b.unknownRates)]],
+    peek: [b.budgetMinor === b.reserveMinor ? 'Organic launch' : strategy(b.plan), b.unknownRates
+      ? `${b.unknownRates} unpriced · ${euro(b.remainingMinor)} before quotes`
+      : `${euro(b.remainingMinor)} remaining · ${euro(b.reserveMinor)} reserve`],
+  }
   if (brief?.actions && (!b || !p?.shortlist.length || b.budgetMinor !== brief.budgetMinor)) return {
     tiles: [['Estimate', euro(brief.budgetMinor)], ['Reserve', `${brief.reserveBps / 100}%`], ['Currency', 'EUR']],
     peek: [euro(brief.budgetMinor), brief.actions.budget],
@@ -76,7 +82,7 @@ export function video(p: Project | null, brief?: ReleaseBrief | BriefRevision | 
 /** Show the proposed channel test and distinguish it from executed activity. */
 export function marketing(_project?: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   if (brief?.actions) return {
-    tiles: [['Test markets', brief.targetCountries.join(', ')], ['Start', shortDate(brief.startDate)], ['Results', '—']],
+    tiles: [['Test markets', brief.targetCountries.join(', ')], ['Start', shortDate(brief.startDate)], ['Languages', brief.languages.join(', ')]],
     peek: ['Channel test', brief.actions.marketing],
   }
   return { tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'] }

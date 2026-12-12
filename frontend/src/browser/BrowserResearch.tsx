@@ -7,7 +7,7 @@ import { notice } from '../common/notices'
 import { STATUS_LABEL } from '../common/format'
 
 /** Observe actual Chromium work and submit durable guidance without treating frames as HTML. */
-export function BrowserResearch({ target, projectId }: { target: string; projectId: string }): ReactNode {
+export function BrowserResearch({ jobId, automatic }: { jobId: string; automatic: boolean }): ReactNode {
   const [api] = useState(getApiClient)
   const [job, setJob] = useState<BrowserJob | null>(null)
   const [open, setOpen] = useState(false)
@@ -17,31 +17,13 @@ export function BrowserResearch({ target, projectId }: { target: string; project
   const [error, setError] = useState('')
   const [connected, setConnected] = useState(false)
   const [pending, setPending] = useState(false)
-  const [restoring, setRestoring] = useState(true)
+  const [restoring, setRestoring] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [activity, setActivity] = useState('')
   const [results, setResults] = useState<{ title: string; url: string }[]>([])
   const frameUrl = useRef('')
-  const storageKey = useRef('')
-  const retryKey = useRef<{ target: string; key: string } | null>(null)
   const commandRetry = useRef<{ id: string; payload: BrowserControl } | null>(null)
   const active = job !== null && !TERMINAL_BROWSER_STATES.has(job.status)
-
-  useEffect(() => {
-    let live = true
-    api.session().then(async (session) => {
-      if (!live || !session.user) return
-      storageKey.current = `browser-session:${session.user.id}:${projectId}`
-      const saved = sessionStorage.getItem(storageKey.current)
-      if (saved) {
-        const restored = await api.browserJob(saved)
-        if (live) setJob(restored)
-      }
-    }).catch((failure: unknown) => {
-      if (live) setError(failure instanceof Error ? failure.message : 'Browser state could not be restored.')
-    }).finally(() => { if (live) setRestoring(false) })
-    return () => { live = false }
-  }, [api, projectId])
 
   useEffect(() => {
     if (!open || !job || TERMINAL_BROWSER_STATES.has(job.status)) return
@@ -93,23 +75,16 @@ export function BrowserResearch({ target, projectId }: { target: string; project
 
   useEffect(() => () => { if (frameUrl.current) URL.revokeObjectURL(frameUrl.current) }, [])
 
-  /** Reuse the submission key after an uncertain HTTP outcome instead of creating another job. */
-  async function start(): Promise<void> {
-    if (!target.trim() || pending) return
-    if (retryKey.current?.target !== target.trim()) retryKey.current = { target: target.trim(), key: crypto.randomUUID() }
-    setPending(true)
+  /** Fetch the saved job only on demand, including captures from completed sessions. */
+  async function inspect(): Promise<void> {
+    setRestoring(true)
     setError('')
     try {
-      const state = await api.startBrowser(retryKey.current.target, retryKey.current.key)
-      if (storageKey.current) sessionStorage.setItem(storageKey.current, state.id)
-      setJob(state)
-      setImage('')
-      setCursor(null)
-      setResults([])
-      setActivity('Queued for Chromium.')
+      setJob(await api.browserJob(jobId))
+      setOpen(true)
     } catch (failure: unknown) {
-      setError(failure instanceof Error ? failure.message : 'Browser research could not start.')
-    } finally { setPending(false) }
+      setError(failure instanceof Error ? failure.message : 'Browser state could not be restored.')
+    } finally { setRestoring(false) }
   }
 
   /** Send a single explicit command; stale-session failures require refreshed state before retry. */
@@ -133,18 +108,16 @@ export function BrowserResearch({ target, projectId }: { target: string; project
 
   if (!open) return <>
     {error && <p className="err" role="alert">{error}</p>}
-    <button type="button" className="btn-primary cr-btn browser-launcher" disabled={restoring || pending || !job && !target.trim()}
-      onClick={() => { setOpen(true); if (!job) void start() }}>
-      {job ? 'View Chromium research' : 'Research sources in Chromium'}
+    <button type="button" className="btn-ghost cr-btn" disabled={restoring || pending} onClick={inspect}>
+      {restoring ? 'Opening…' : 'View Chromium research'}
     </button>
   </>
   return createPortal(<section className="browser-research" aria-label="Source research">
     <button type="button" className="btn-ghost browser-hide" aria-label="Hide browser panel" onClick={() => setOpen(false)}>Hide</button>
     <div className="browser-toolbar">
-      <button type="button" className="btn-ghost" disabled={pending || active || !target.trim()} onClick={start}>Research sources in Chromium</button>
       {job && <span role="status">{STATUS_LABEL[job.status] ?? job.status.replaceAll('_', ' ')} · {connected ? 'Live' : 'Disconnected'}</span>}
     </div>
-    <p className="muted small">Use the marketing query to start research. Guide an active session with a revised search or a public HTTPS reference.</p>
+    <p className="muted small">{automatic ? 'Chromium checks up to three public sources.' : 'Guide an active session with a revised search or a public HTTPS reference.'}</p>
     {job && <>
       <p className="small">{activity}</p>
       {image && <div className="browser-viewport">
@@ -161,13 +134,13 @@ export function BrowserResearch({ target, projectId }: { target: string; project
             catch (failure: unknown) { setError(failure instanceof Error ? failure.message : 'Reconnect failed.') }
           }}>Reconnect</button>}
         </div>
-        <div className="browser-toolbar">
+        {!automatic && <div className="browser-toolbar">
           <input aria-label="Browser guidance" value={guidance} maxLength={2000} onChange={(event) => setGuidance(event.target.value)} placeholder="Refine the search or paste the next HTTPS reference" />
           <button type="button" className="btn-ghost" disabled={pending || !guidance.trim()} onClick={() => command('guide', guidance.trim())}>Guide agent</button>
-        </div>
+        </div>}
       </>}
       {results.length > 0 && <ul aria-label="Search results">{results.map((result) => <li key={result.url}>
-        <a href={result.url} target="_blank" rel="noreferrer">{result.title}</a>{active && <button type="button" className="btn-ghost" disabled={pending} onClick={() => command('guide', result.url)}>Inspect</button>}
+        <a href={result.url} target="_blank" rel="noreferrer">{result.title}</a>{active && !automatic && <button type="button" className="btn-ghost" disabled={pending} onClick={() => command('guide', result.url)}>Inspect</button>}
       </li>)}</ul>}
       {job.captures.map((capture) => <details key={capture.id}>
         <summary>{capture.title || capture.url} · {new Date(capture.observedAt).toLocaleString('en')}</summary>
@@ -175,7 +148,6 @@ export function BrowserResearch({ target, projectId }: { target: string; project
         <p className="browser-extracted">{capture.text}</p>
       </details>)}
       {job.message && <p role="alert">{notice(job.code).title}: {job.message}</p>}
-      {!active && <button type="button" className="btn-ghost" onClick={() => { retryKey.current = null; setJob(null); if (storageKey.current) sessionStorage.removeItem(storageKey.current) }}>New research</button>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}
   </section>, document.body)

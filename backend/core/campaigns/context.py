@@ -1,18 +1,30 @@
 import re
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import date, timedelta
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from backend.core.briefs.models import BriefRevision
-from backend.core.campaigns.contracts import ContextBundle, EvidenceSnapshot, SelectedCreator
+from backend.core.campaigns.contracts import (
+    ContextBundle,
+    EvidenceSnapshot,
+    SelectedCreator,
+)
+from backend.core.campaigns.performance import project_learning
+from backend.core.campaigns.planning import PlanOptions
 from backend.core.common.types import Identifier
 from backend.core.common.validation import identifier, invalid
+from backend.core.creators.budget import allocation, funded_categories, latest_budget
 from backend.core.creators.matches import SearchStatus
 from backend.core.creators.models import DataSnapshot, SearchRun
 from backend.core.errors import DomainError
+from backend.core.marketing.contracts import Strategy
+from backend.core.marketing.models import MarketingPlan
 from backend.core.projects.models import Project
+from backend.core.research.contracts import MAX_IDEAS, MAX_VIDEOS_PER_IDEA
+from backend.core.research.inspiration import Inspiration
+from backend.core.research.models import IdeaResearchRun
+from backend.core.research.runs import GenerationMode
 
 
 def _snapshot_id(provenance: JsonValue) -> str:
@@ -32,8 +44,11 @@ class CampaignEvidence:
     snapshots: list[EvidenceSnapshot]
 
 
-def retrieve_context(project: Project, search_id: Identifier | None = None) -> ContextBundle:
+def retrieve_context(
+    project: Project, search_id: Identifier | None = None, options: PlanOptions | None = None
+) -> ContextBundle:
     """Freeze the current brief and, when selected, strictly validated saved search evidence."""
+    options = options or PlanOptions()
     brief = project.briefs.order_by("-version").first()
     if brief is None:
         invalid("A saved brief from this project is required.")
@@ -63,10 +78,17 @@ def retrieve_context(project: Project, search_id: Identifier | None = None) -> C
         else CampaignEvidence(None, [], [], [])
     )
     search = selected.search
+    plan = allocation(latest_budget(project))
     try:
-        start = date.fromisoformat(brief.data["startDate"])
-        start + timedelta(days=6)
+        start = options.start(data["startDate"])
+        options = options.model_copy(update={"startDate": start.isoformat()})
+        ideas, research_captions = research_ideas(project, brief, options.researchRunId)
         return ContextBundle(
+            options=options,
+            ideas=ideas,
+            research_captions=research_captions,
+            marketing=marketing_context(brief),
+            learning=project_learning(project, options.goal),
             project_id=str(project.pk),
             brief_revision_id=str(brief.pk),
             brief_version=brief.version,
@@ -77,7 +99,8 @@ def retrieve_context(project: Project, search_id: Identifier | None = None) -> C
                 "tags": deepcopy(project.tags),
             },
             brief=deepcopy(brief.data),
-            creators=selected.creators,
+            spending_focus=funded_categories(plan, data),
+            creators=selected.creators if options.collaborations else [],
             references=selected.references,
             snapshots=selected.snapshots,
         )
@@ -129,7 +152,9 @@ def search_evidence(
         matches[creator_id] = match
     selected = [
         item
-        for item in project.shortlist.select_related("creator").order_by(
+        for item in project.shortlist.filter(included=True)
+        .select_related("creator")
+        .order_by(
             "created_at",
             "id",
         )
@@ -236,3 +261,81 @@ def search_evidence(
             )
         )
     return CampaignEvidence(search, creators, deepcopy(references), evidence)
+
+
+def marketing_context(brief: BriefRevision) -> dict[str, str] | None:
+    """Use only the current saved positioning and organic tests, never outreach or contacts."""
+    plan = MarketingPlan.objects.filter(brief=brief).first()
+    if plan is None:
+        return None
+    try:
+        strategy = Strategy.model_validate(plan.content)
+    except ValidationError as error:
+        raise DomainError("INVALID_STORED_DATA", "Invalid saved marketing plan.") from error
+    return {
+        "positioning": strategy.positioning,
+        "participation": strategy.participation,
+        "organic": strategy.organic,
+        "conversion": strategy.conversion,
+    }
+
+
+def research_ideas(
+    project: Project, brief: BriefRevision, run_id: str | None
+) -> tuple[list[Inspiration], list[str]]:
+    """Bind the selected validated ideas to this brief's sample and project-owned snapshots."""
+    if run_id is None:
+        return [], []
+    run = IdeaResearchRun.objects.filter(
+        project=project,
+        brief=brief,
+        pk=identifier(run_id),
+        generation_mode=GenerationMode.OLLAMA,
+        status__in=["LIVE", "CACHED", "MIXED", "PARTIAL", "SAVED_DATA"],
+    ).first()
+    if (
+        run is None
+        or not isinstance(run.result, dict)
+        or run.result.get("llmOutputValidated") is not True
+    ):
+        invalid("Select completed video research for the current brief.")
+    ideas = run.result.get("ideas")
+    videos = run.result.get("videos")
+    if (
+        not isinstance(ideas, list)
+        or not 1 <= len(ideas) <= MAX_IDEAS
+        or not isinstance(videos, list)
+    ):
+        invalid("Saved research has no usable ideas.")
+    selected: list[Inspiration] = []
+    captions: list[str] = []
+    for idea in ideas:
+        if not isinstance(idea, dict):
+            invalid("Invalid saved research idea.")
+        pinned = Inspiration.from_saved(run, idea)
+        refs = idea.get("referenceVideos")
+        if not isinstance(refs, list) or not 1 <= len(refs) <= MAX_VIDEOS_PER_IDEA:
+            invalid("Missing research references.")
+        sources: list[str] = []
+        for video in refs:
+            if (
+                not isinstance(video, dict)
+                or video not in videos
+                or not isinstance(video.get("caption"), str)
+            ):
+                invalid("Research reference is outside the saved sample.")
+            ids = video.get("evidenceIds")
+            if not isinstance(ids, list) or not ids:
+                invalid("Missing video research evidence.")
+            sources.extend(str(identifier(i)) for i in ids)
+            captions.append(video["caption"])
+        ids = list(dict.fromkeys(sources))
+        if ids != idea.get("evidenceIds"):
+            invalid("Research idea evidence differs from its references.")
+        selected.append(pinned)
+    expected = {key for idea in selected for key in idea.evidence_ids}
+    if DataSnapshot.objects.filter(
+        project=project, kind="RESEARCH", pk__in=expected
+    ).count() != len(expected):
+        invalid("Video research sources are unavailable for this project.")
+    return selected, captions

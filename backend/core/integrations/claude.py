@@ -26,7 +26,13 @@ class ClaudeClient:
         self.client = anthropic.Anthropic(api_key=api_key, max_retries=0)
 
     def generate[T: BaseModel](
-        self, context: JsonObject, output_model: type[T], *, task: str, timeout_seconds: float
+        self,
+        context: JsonObject,
+        output_model: type[T],
+        *,
+        task: str,
+        timeout_seconds: float,
+        max_tokens: int | None = None,
     ) -> GenerationResult[T]:
         """Request structured English output; reject transport, refusal and schema failures.
 
@@ -35,6 +41,9 @@ class ClaudeClient:
         """
         if timeout_seconds <= 0 or not math.isfinite(timeout_seconds):
             raise DomainError("CONFIGURATION_ERROR", "Invalid generation timeout.")
+        limit = self.OUTPUT_TOKENS if max_tokens is None else max_tokens
+        if not 0 < limit <= self.OUTPUT_TOKENS:
+            raise DomainError("CONFIGURATION_ERROR", "Invalid generation token limit.")
         prompt = json.dumps(context, ensure_ascii=False)
         if len(prompt) > self.MAX_PROMPT_CHARS:
             raise DomainError("LLM_UNAVAILABLE", "Generation context exceeds the prompt limit.")
@@ -47,7 +56,7 @@ class ClaudeClient:
         try:
             response = self.client.messages.parse(
                 model=self.model,
-                max_tokens=self.OUTPUT_TOKENS,
+                max_tokens=limit,
                 system=instruction,
                 messages=[{"role": "user", "content": prompt}],
                 thinking={"type": "disabled"},

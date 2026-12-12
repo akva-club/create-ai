@@ -20,14 +20,15 @@ PROVENANCE = fields(
 )
 
 
-VIDEO = fields("providerVideoId creatorId url caption publishedAt views likes comments shares") | {
-    "provenance": PROVENANCE
-}
+VIDEO = fields(
+    "providerVideoId creatorId url coverUrl caption publishedAt views likes comments shares"
+) | {"provenance": PROVENANCE}
 
 
-PROFILE = fields("providerId handle displayName bio profileUrl followerCount avatarUrl") | {
-    "provenance": PROVENANCE
-}
+PROFILE = fields(
+    "providerId handle displayName bio profileUrl followerCount followingCount likeCount "
+    "verified avatarUrl"
+) | {"provenance": PROVENANCE}
 
 
 PARTIAL_ERROR = fields("code message handle query")

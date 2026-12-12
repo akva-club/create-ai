@@ -47,11 +47,15 @@ def owned(actor: Actor, job_id: UUID, *, lock: bool = False) -> Job:
     return job
 
 
-def submit(actor: Actor, request: BrowserRequest) -> Job:
+def submit(
+    actor: Actor, request: BrowserRequest, *, scope: str = "", automatic: bool = False
+) -> Job:
     """Reserve capacity and create a replay-safe job and outbox atomically without network I/O."""
     if actor is None or not actor.is_authenticated:
         raise DomainError("AUTH_REQUIRED", "Sign in with Google to research sources.")
     payload: JsonObject = {"target": request.target}
+    if scope:
+        payload.update(scope=scope, automatic=automatic)
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     with transaction.atomic():
         with connection.cursor() as cursor:
@@ -98,6 +102,8 @@ def control(actor: Actor, job_id: UUID, command: BrowserControl) -> Job:
         if job.commands.count() >= 50:
             raise DomainError("ACTION_LIMIT", "The session command limit was reached.")
         if command.action == "guide":
+            if job.input.get("automatic"):
+                raise DomainError("VALIDATION_ERROR", "Only manual research accepts guidance.")
             if job.commands.filter(action="guide").count() >= 7:
                 raise DomainError("ACTION_LIMIT", "A session accepts at most seven guidance steps.")
             JobCommand.objects.create(

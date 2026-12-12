@@ -138,7 +138,7 @@ STEPS: tuple[DraftStep, ...] = (
         "launch",
         LaunchPart,
         "Write only these card steps. creators: which creators fit and why. plan: the "
-        "post sequence. budget: how to spend the funded posts. " + ACTION_RULE,
+        "sequence of solo videos. budget: how to spend the funded posts. " + ACTION_RULE,
     ),
     DraftStep(
         "content",

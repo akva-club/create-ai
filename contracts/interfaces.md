@@ -8,14 +8,32 @@ Export SDL with `python -m backend.core.api.contract`.
 
 Queries: health, projects, project, projectHistory, creatorSearchProgress,
 ideaResearchPlan, providerQuota.
-Mutations: createProject, saveBrief, setShortlist, setCreatorRate, searchCreators,
+Mutations: createProject, saveBrief, setShortlist, setCreatorRate, applyBudget,
+recommendBudget, searchCreators,
 verifyAudience, refreshCreatorMetrics, saveOutreachDraft, generateCampaign,
+continueCampaign, saveCampaignPost, regenerateCampaignPost, refreshCampaignPost,
 runIdeaResearch, and regroupIdeaResearch. Unimplemented video operations are not
 part of the executable or published API.
 
 `DomainError(code, message)` maps to GraphQL errors/extensions/code. All authored
 messages are English. HTTP writes retain CSRF protection. Domain edits verify the
 session and project ownership; foreign and unknown resources have identical errors.
+
+## Campaign budgets
+
+`Project.budget.version` is an opaque concurrency token for the current brief,
+applied revision, shortlist identities and individual rate edits. `budget.plan` is
+null until the first allocation is applied. Use `applyBudget(projectId, input)`
+with the current token and exactly one package per shortlist member. Provide all
+four integer percentages, totaling 100, expenses and nullable simulation inputs.
+All EUR amounts use cents. Reserve and conversion rates use basis points.
+The mutation returns the updated project. A stale token produces `STALE_BUDGET`.
+Both this mutation and individual rate updates enforce the applied category limits.
+
+`recommendBudget(projectId, version)` requests a strategy, rationale and next step
+from the configured model using the saved scenario. This mutation does not apply
+the recommendation. See [campaign budget](../docs/budget.md) for calculation and
+revision rules. Apply migration `0009_campaign_budget` before updating clients.
 
 ## Domain contracts
 
@@ -35,6 +53,15 @@ The invitation editor uses only the recipient's latest draft or a campaign bound
 to the same project and recipient. Generated addressing uses an English greeting.
 Nothing is sent to creators.
 
+## TikTok profiles
+
+`CreatorSnapshot.followingCount` and `likeCount` are nullable decimal strings
+for profile totals. `verified` is a nullable boolean. Only an explicit true value
+marks the account as verified. `VideoSnapshot.coverUrl` is an optional HTTPS
+image location that may expire. Earlier searches return null for missing fields.
+These fields use the existing profile and video responses, with no change to
+search charges or scoring. Deploy the updated GraphQL schema before the frontend.
+
 ## Creator search progress
 
 `CreatorDiscovery.search` saves `SearchProgress` counters on its RUNNING run after
@@ -45,22 +72,26 @@ null. `providerQuota` reads the local credit ledger and never calls the provider
 
 ## Campaign lifecycle
 
-`generateCampaign(projectId: ID!, searchRunId: ID)` uses the project's current
-saved brief. With an omitted or null `searchRunId`, the result's `searchRunId` is
-null. A supplied search must belong to this project and revision, be complete
-and retain its saved evidence. Only shortlisted matches from that search can
-receive assignments. Without a recipient, every `planItems[].creatorId`,
-`invitationCreatorId` and `invitationBody` is null.
+`generateCampaign(projectId: ID!, searchRunId: ID, options: PlanOptionsInput)`
+creates a version from the latest brief. The default is three posts in seven days.
+The optional creator search and video research run must match that project and
+brief. With no recipient, assignments and both invitation fields are null.
 
-Migration `0007_campaign_optional_search` allows a null search relationship on
-new plans and preserves the protected search references on existing runs.
-`CampaignService.generate` owns a single persistent operation lock and returns a persisted
-`CampaignRun`. Its injected `CopyGenerator` returns a typed `GenerationResult` or
-raises a domain error. No transaction spans model I/O.
+Each request writes up to three complete posts. A successful response is
+`DRAFT` until the post count reaches `targetPosts`, then `OLLAMA`. A failed
+opening request records `FAILED` without a result. A failed continuation
+preserves the draft. `continueCampaign` requests the next batch.
 
-A success has status OLLAMA and a validated result. A failure has status FAILED,
-no fabricated result, and a public error. The input brief and exact selected sources
-remain recorded even if a newer brief is saved during inference.
+The continuation and post mutations require `projectId`, `runId` and the
+last read result `revision`. A stale request fails before inference or credit
+use. Post mutations also take the stable `scriptId`. `saveCampaignPost` accepts
+a complete `PostEditInput`. `regenerateCampaignPost` replaces one editable
+script. `refreshCampaignPost` requests a paid observation for a published video.
+Each successful change increments the revision. Calendar dates may move while
+script IDs remain stable. Older saved calendars without `options` remain readable.
+
+See [campaign integration](../docs/campaign-integration.md) for the controls,
+credit costs, comparison method and failure behavior.
 
 ## Idea research lifecycle
 

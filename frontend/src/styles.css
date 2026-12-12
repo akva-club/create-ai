@@ -16,6 +16,7 @@
 @import './sessions/account.css';
 @import './intake/intake.css';
 @import './creators/creators.css';
+@import './creators/profile.css';
 @import './campaigns/plan.css';
 @import './creators/budget.css';
 @import './videos/video.css';

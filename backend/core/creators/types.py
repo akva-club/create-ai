@@ -13,6 +13,9 @@ class CreatorSnapshot:
     bio: str
     profile_url: str
     follower_count: str | None
+    following_count: str | None
+    like_count: str | None
+    verified: bool | None
     avatar_url: str | None
     provenance: Provenance
 
@@ -82,14 +85,81 @@ class AudienceSnapshot:
 
 
 @strawberry.type
-class ShortlistItem:
+class CreatorPackageFields:
     creator_id: str
-    handle: str
     rate_minor: int | None
+    included: bool
+    quote_minor: int | None
+    posts: int
+    deadline: str | None
+    payment_status: str
+
+
+@strawberry.type
+class ShortlistItem(CreatorPackageFields):
+    handle: str
+
+
+@strawberry.input
+class CreatorPackageInput(CreatorPackageFields):
+    pass
+
+
+@strawberry.type
+class BudgetExpense:
+    title: str
+    category: str
+    day: int
+    amount_minor: int
+    status: str
+
+
+@strawberry.input
+class BudgetExpenseInput(BudgetExpense):
+    pass
+
+
+@strawberry.type
+class AllocationFields:
+    creators: int
+    ads: int
+    production: int
+    promo: int
+    ad_cpm_minor: int | None
+    sound_bps: int | None
+    stream_bps: int | None
+
+
+@strawberry.type
+class BudgetPlan(AllocationFields):
+    expenses: list[BudgetExpense]
+
+
+@strawberry.input
+class BudgetPlanInput(AllocationFields):
+    expenses: list[BudgetExpenseInput]
+
+
+@strawberry.input
+class BudgetEditInput:
+    version: str
+    budget_minor: int
+    reserve_bps: int
+    plan: BudgetPlanInput
+    packages: list[CreatorPackageInput]
+
+
+@strawberry.type
+class BudgetAdvice:
+    strategy: str
+    reason: str
+    next_step: str
 
 
 @strawberry.type
 class Budget:
+    version: str
+    plan: BudgetPlan | None
     currency: str
     budget_minor: int
     reserve_minor: int

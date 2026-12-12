@@ -1,4 +1,4 @@
-"""A saved research idea pinned as the inspiration of a video template."""
+"""Saved ideas and evidence pinned to templates and campaign scripts."""
 
 from dataclasses import dataclass
 
@@ -21,6 +21,30 @@ class Inspiration:
     evidence_ids: list[str]
     days: int
     generation_mode: str
+
+    @classmethod
+    def from_saved(cls, run: IdeaResearchRun, idea: JsonObject) -> "Inspiration":
+        """Extract a validated source identity from the selected research run."""
+        ids = idea.get("evidenceIds")
+        if (
+            not isinstance(ids, list)
+            or not all(isinstance(value, str) for value in ids)
+            or any(
+                not isinstance(idea.get(key), str) or not idea[key].strip()
+                for key in ("id", "title", "proposal", "hook")
+            )
+        ):
+            invalid("Invalid saved research idea.")
+        return cls(
+            research_run_id=str(run.pk),
+            idea_id=idea["id"],
+            title=idea["title"],
+            proposal=idea["proposal"],
+            hook=idea["hook"],
+            evidence_ids=list(ids),
+            days=run.days,
+            generation_mode=run.generation_mode,
+        )
 
     def payload(self) -> JsonObject:
         """Return the ``inspiration`` object of template data."""
@@ -52,13 +76,4 @@ def pinned_inspiration(project: Project, research_run_id: Identifier, idea_id: s
     idea = next((idea for idea in run.result["ideas"] if idea["id"] == idea_id), None)
     if idea is None:
         invalid("The idea is absent from this research run.")
-    return Inspiration(
-        research_run_id=str(run.pk),
-        idea_id=idea_id,
-        title=str(idea["title"]),
-        proposal=str(idea["proposal"]),
-        hook=str(idea["hook"]),
-        evidence_ids=[str(evidence) for evidence in idea["evidenceIds"]],
-        days=run.days,
-        generation_mode=run.generation_mode,
-    )
+    return Inspiration.from_saved(run, idea)

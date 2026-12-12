@@ -1,9 +1,10 @@
+import type { PlanOptions, PostEditInput } from './types'
 import { DomainError } from './errors'
 import { parseConversation, parseConversationList, parseDraftResponse, parseIntakeResponse } from '../intake/intake'
 import { parseBrowserJob } from '../browser/contracts'
-import type { BrowserJob, BrowserControl } from './types'
+import type { BrowserJob, BrowserControl, MarketingWorkspace, MarketingAction } from './types'
 import type {
-  AudienceSnapshot, BriefDraftRequest, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
+  AudienceSnapshot, BudgetAdvice, BudgetEditInput, BriefDraftRequest, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -12,7 +13,7 @@ export { DomainError } from './errors'
 export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
-const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
+const VIDEO = `providerVideoId creatorId url coverUrl caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
 // The server stops each model call after 60 s; the rest covers the source lookup and the network.
 const RELEASE_TIMEOUT_MS = 80_000
 // Research writes up to three ideas, one model call of at most 60 s each, after reading the pages.
@@ -21,24 +22,35 @@ const REGROUP_TIMEOUT_MS = 200_000
 const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate actions { creators plan budget video marketing }'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
-    profile { providerId handle displayName bio profileUrl followerCount avatarUrl provenance { ${PROVENANCE} } }
+    profile { providerId handle displayName bio profileUrl followerCount followingCount likeCount verified avatarUrl provenance { ${PROVENANCE} } }
     videos { ${VIDEO} } videoProvenance { ${PROVENANCE} } }
   references { ${VIDEO} }`
 const AUDIENCE = `creatorId countries { countryCode share } measurementWindow coverage completeness verification provenance { ${PROVENANCE} }`
 const CAMPAIGN = `id createdAt status model error result { briefRevisionId searchRunId strategy invitationBody invitationCreatorId evidenceIds assumptions generationMode generationError
-    planItems { dayOffset date creatorId task scriptId evidenceIds } videoScripts { id hook shots caption evidenceIds } }`
+    revision targetPosts marketingUsed
+    options { goal stage format days postsPerWeek minutesPerPost resources researchRunId collaborations startDate }
+    learning { direction task hook metric sampleSize ageHours }
+    planItems { dayOffset date creatorId task scriptId evidenceIds direction researchIdeaId metric status locked videoUrl
+      observation { observedAt publishedAt views likes comments shares } }
+    videoScripts { id hook alternateHook shots caption cta hypothesis evidenceIds } }`
 const RESEARCH = 'id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data'
 const PROJECT = `id title artist sourceUrl uploadId filename duration tags createdAt
   brief { ${BRIEF} } briefs { ${BRIEF} }
-  shortlist { creatorId handle rateMinor } searches { ${SEARCH} }
+  shortlist { creatorId handle rateMinor included posts quoteMinor paymentStatus deadline } searches { ${SEARCH} }
   audiences { ${AUDIENCE} }
   campaigns { ${CAMPAIGN} }
   drafts { id creatorId body createdAt }
-  budget { currency budgetMinor reserveMinor knownCostsMinor remainingMinor unknownRates withinKnownBudget }
+  budget { version currency budgetMinor reserveMinor knownCostsMinor remainingMinor unknownRates withinKnownBudget
+    plan { creators ads production promo adCpmMinor soundBps streamBps expenses { category title amountMinor status day } } }
   videoTemplates { id createdAt briefRevisionId generationMode model error data }
   videoRenders { id templateId createdAt status config error filename uploadId audioDuration }
   ideaResearchRuns { ${RESEARCH} }`
 
+
+export type CampaignAction =
+  | { operation: 'continueCampaign' }
+  | { operation: 'saveCampaignPost'; scriptId: string; edit: PostEditInput }
+  | { operation: 'refreshCampaignPost' | 'regenerateCampaignPost'; scriptId: string }
 
 export type Palette = VideoRenderConfig['palette']
 
@@ -80,8 +92,10 @@ export interface ProjectApi {
   refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun>
   verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot>
   setShortlist(projectId: string, creatorIds: string[]): Promise<Project>
-  setCreatorRate(projectId: string, creatorId: string, rateMinor: number | null): Promise<Project>
-  generateCampaign(projectId: string, searchRunId?: string | null): Promise<CampaignRun>
+  applyBudget(projectId: string, input: BudgetEditInput): Promise<Project>
+  recommendBudget(projectId: string, version: string): Promise<BudgetAdvice>
+  generateCampaign(projectId: string, searchRunId: string | null, options: PlanOptions): Promise<CampaignRun>
+  updateCampaign(projectId: string, run: CampaignRun, action: CampaignAction): Promise<CampaignRun>
   saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision>
   /** Read keyword suggestions for this brief independently of the provider balance. */
   suggestVideoQueries(projectId: string): Promise<string[]>
@@ -158,10 +172,25 @@ export class ApiClient implements ProjectApi {
   /** Read database-backed service health. */
   health(): Promise<Health> { return this.request('/health/') }
 
-  /** Admit one real, account-owned browser operation with a stable retry identity. */
-  async startBrowser(target: string, key: string): Promise<BrowserJob> {
-    await this.session()
-    return parseBrowserJob(await this.request('/browser/', 'POST', { target, key }))
+  /** Read or update the current marketing workspace only while the release section is open. */
+  async marketing(projectId: string, briefId: string, action?: MarketingAction, signal?: AbortSignal): Promise<MarketingWorkspace> {
+    const path = `/marketing/${encodeURIComponent(projectId)}/${encodeURIComponent(briefId)}/`
+    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, action?.action === 'generate' ? RELEASE_TIMEOUT_MS : 15000, signal)
+    if (state.briefId !== briefId || !Array.isArray(state.searches) || !Array.isArray(state.results)
+      || !Array.isArray(state.opportunities) || !Array.isArray(state.links)
+      || state.opportunities.some(item => !/^https:\/\//i.test(item.url))
+      || state.links.some(item => !/^\/api\/marketing\/listen\/[a-f0-9-]+\/$/.test(item.path))) {
+      throw new DomainError('INVALID_RESPONSE', 'Invalid marketing workspace.')
+    }
+    return state
+  }
+
+  /** Poll only a job status until the original pages are ready to score. */
+  async marketingProgress(projectId: string, briefId: string, jobId: string, signal: AbortSignal): Promise<string> {
+    const path = `/marketing/${encodeURIComponent(projectId)}/${encodeURIComponent(briefId)}/?watch=${encodeURIComponent(jobId)}`
+    const state = await this.request<{ status: string }>(path, 'GET', undefined, 15000, signal)
+    if (typeof state.status !== 'string') throw new DomainError('INVALID_RESPONSE', 'Invalid research progress.')
+    return state.status
   }
 
   /** Restore authoritative state after reload or stream disconnection. */
@@ -268,14 +297,39 @@ export class ApiClient implements ProjectApi {
     return (await this.graphql<{ setShortlist: Project }>(`mutation($id:ID!,$ids:[ID!]!){setShortlist(projectId:$id,creatorIds:$ids){${PROJECT}}}`, { id: projectId, ids: creatorIds })).setShortlist
   }
 
-  /** Set or clear one shortlisted creator's rate in EUR cents. */
-  async setCreatorRate(projectId: string, creatorId: string, rateMinor: number | null): Promise<Project> {
-    return (await this.graphql<{ setCreatorRate: Project }>(`mutation($id:ID!,$c:ID!,$rate:Int){setCreatorRate(projectId:$id,creatorId:$c,rateMinor:$rate){${PROJECT}}}`, { id: projectId, c: creatorId, rate: rateMinor })).setCreatorRate
+  /** Apply selected packages and expenses atomically to the saved release. */
+  async applyBudget(projectId: string, input: BudgetEditInput): Promise<Project> {
+    return (await this.graphql<{ applyBudget: Project }>(
+      `mutation($id:ID!,$input:BudgetEditInput!){applyBudget(projectId:$id,input:$input){${PROJECT}}}`,
+      { id: projectId, input },
+    )).applyBudget
   }
 
-  /** Generate from the current brief and any explicitly selected search evidence. */
-  async generateCampaign(projectId: string, searchRunId: string | null = null): Promise<CampaignRun> {
-    return (await this.graphql<{ generateCampaign: CampaignRun }>(`mutation($id:ID!,$run:ID){generateCampaign(projectId:$id,searchRunId:$run){${CAMPAIGN}}}`, { id: projectId, run: searchRunId }, 90000)).generateCampaign
+  /** Ask the configured model for a suggestion only after an explicit request. */
+  async recommendBudget(projectId: string, version: string): Promise<BudgetAdvice> {
+    return (await this.graphql<{ recommendBudget: BudgetAdvice }>(
+      'mutation($id:ID!,$version:String!){recommendBudget(projectId:$id,version:$version){strategy reason nextStep}}',
+      { id: projectId, version }, RELEASE_TIMEOUT_MS,
+    )).recommendBudget
+  }
+
+  /** Start a plan with the selected sources and production constraints. */
+  async generateCampaign(projectId: string, searchRunId: string | null, options: PlanOptions): Promise<CampaignRun> {
+    return (await this.graphql<{ generateCampaign: CampaignRun }>(
+      `mutation($projectId:ID!,$searchRunId:ID,$options:PlanOptionsInput!){
+        generateCampaign(projectId:$projectId,searchRunId:$searchRunId,options:$options){${CAMPAIGN}}}`,
+      { projectId, searchRunId, options }, 90000)).generateCampaign
+  }
+
+  /** Send an explicit versioned edit, model batch or paid refresh. */
+  async updateCampaign(projectId: string, run: CampaignRun, action: CampaignAction): Promise<CampaignRun> {
+    const { operation, ...params } = action
+    const script = 'scriptId' in action
+    const edit = 'edit' in action
+    return (await this.graphql<{ updated: CampaignRun }>(
+      `mutation($projectId:ID!,$runId:ID!,$revision:Int!${script ? ',$scriptId:String!' : ''}${edit ? ',$edit:PostEditInput!' : ''}){
+        updated:${operation}(projectId:$projectId,runId:$runId,revision:$revision${script ? ',scriptId:$scriptId' : ''}${edit ? ',edit:$edit' : ''}){${CAMPAIGN}}}`,
+      { projectId, runId: run.id, revision: run.result?.revision, ...params }, 90000)).updated
   }
 
   /** Save a new invitation revision for one creator; nothing is sent. */

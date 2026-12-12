@@ -5,6 +5,8 @@ import { interpolateZoom } from 'd3-interpolate'
 
 // Card size on the board; CSS takes it from --cardW/--cardH (Board.tsx). CARD_H is the minimum height: the wide board stretches it (Geo.cardH) up to CARD_MAX_H.
 export const CARD_W = 368
+/** Below this width the compact board stacks the cards under the chat (responsive.css). */
+export const SPLIT_WIDTH = 980
 /** Card padding in card px: the title and the status line keep it from the card edge (.peek uses the same value). */
 export const CARD_INSET = 30
 export const CARD_H = 380
@@ -20,7 +22,9 @@ export interface Cam {
 export interface Geo {
   vw: number
   vh: number
-  /** Thumbnail factor: a vw×vh page in the card becomes vw·k × vh·k. */
+  /** Left edge of the section in screen pixels, at the right edge of the chat on the wide board. */
+  pageLeft: number
+  /** Thumbnail factor for the section's own width and the full viewport height. */
   k: number
   miniW: number
   miniH: number
@@ -95,7 +99,7 @@ const ZOOM_SIDE = 220
  * Wide board stage fitted into the area right of the open panel (side px); sb is the brief's zoom, kept by the chat.
  * Cards keep the zoom they have beside the open panel; while it is collapsed (panel < side) the chat widens left by the difference.
  */
-function wideBoard(askH: number, sb: number, vw: number, vh: number, side: number, panel: number, cardH: number): Pick<Geo, 'centers' | 'overview' | 'ask' | 'askQ' | 'pad'> {
+function wideBoard(askH: number, sb: number, vw: number, vh: number, side: number, panel: number, cardH: number): Pick<Geo, 'centers' | 'overview' | 'ask' | 'askQ' | 'pad' | 'pageLeft'> {
   const extra = side - panel
   const chatW = BOARD_CHAT_W * sb + extra
   const [cardsW, cardsH] = [3 * CARD_W + 2 * PYRAMID_GAP, 2 * cardH + PYRAMID_GAP]
@@ -103,6 +107,7 @@ function wideBoard(askH: number, sb: number, vw: number, vh: number, side: numbe
   const half = chatW / s / 2
   const x0 = half + BOARD_GAP / s
   return {
+    pageLeft: vw >= SPLIT_WIDTH ? panel + chatW : 0,
     centers: pyramid(x0, cardH),
     overview: { x: -half - (panel - vw / 2) / s, y: 0, s },
     ask: [BOARD_CHAT_W + extra / sb, askH],
@@ -155,9 +160,12 @@ export function geometry(vw: number, vh: number, stage: Stage, side = 0, panel =
   const brief = { x: wide ? -panel / 2 / bs : 0, y: 0, s: bs }
   const briefAsk: [number, number] = wide ? [(vw - panel) / bs, ask[1]] : ask
   const cardH = wide ? wideCardH(brief.s, vw, vh, side) : CARD_H
-  const k = Math.max(CARD_W / vw, cardH / vh)
-  const base = { vw, vh, k, miniW: vw * k, miniH: vh * k, cardH, side, panel }
-  if (stage === 'board' && wide) return { ...base, ...wideBoard(ask[1], brief.s, vw, vh, side, panel, cardH) }
+  const board = stage === 'board' && wide ? wideBoard(ask[1], brief.s, vw, vh, side, panel, cardH) : null
+  const pageLeft = board?.pageLeft ?? 0
+  const pageWidth = vw - pageLeft
+  const k = Math.max(CARD_W / pageWidth, cardH / vh)
+  const base = { vw, vh, pageLeft, k, miniW: pageWidth * k, miniH: vh * k, cardH, side, panel }
+  if (board) return { ...base, ...board }
   const centers = wide ? pyramid(ask[0] / 2 + PYRAMID_GAP, cardH) : column(ask[1])
   // Before the track only the .ask.intake field (INTAKE_W) is visible, until the brief ends only the release block; scale is computed from what is visible.
   const overview =
@@ -179,10 +187,16 @@ const P = 0.45 // far layer parallax
 export const farTransform = (g: Geo, c: Cam) =>
   `translate(${g.vw / 2}px,${g.vh / 2}px) scale(${c.s ** P}) translate(${-c.x * P}px,${-c.y * P}px)`
 
-/** Camera at which the thumbnail of card i lands on screen 1:1. */
+/** Move only the cards relative to the board's overview so the chat stays still during a flight. */
+export function deckTransform(g: Geo, c: Cam): string {
+  const { x, y, s } = g.overview
+  return `translate(${x}px,${y}px) scale(${c.s / s}) translate(${-c.x}px,${-c.y}px)`
+}
+
+/** Place the thumbnail's top left at the section origin with the page at 1:1 scale. */
 export function fitCam(g: Geo, i: number): Cam {
   const [cx, cy] = g.centers[i]
-  return { x: cx - CARD_W / 2 + g.miniW / 2, y: cy - g.cardH / 2 + g.miniH / 2, s: 1 / g.k }
+  return { x: cx - CARD_W / 2 + (g.vw / 2 - g.pageLeft) * g.k, y: cy - g.cardH / 2 + g.miniH / 2, s: 1 / g.k }
 }
 
 /** van Wijk–Nuij trajectory: camera at eased progress e (0…1). */
@@ -194,12 +208,15 @@ export function camPath(g: Geo, a: Cam, b: Cam): (e: number) => Cam {
   }
 }
 
-/** van Wijk–Nuij trajectory: 61 samples along ease3 and duration D. */
-export function flight(g: Geo, a: Cam, b: Cam) {
-  const zi = interpolateZoom([a.x, a.y, g.vw / a.s], [b.x, b.y, g.vw / b.s])
-  const cams = Array.from({ length: 61 }, (_, n) => {
+/** Interpolate around the section centre so the zoom never arcs across the chat. Return viewport cameras. */
+export function flight(g: Geo, a: Cam, b: Cam): { cams: Cam[]; D: number } {
+  const width = g.vw - g.pageLeft
+  const shift = g.pageLeft / 2
+  const zi = interpolateZoom([a.x + shift / a.s, a.y, width / a.s], [b.x + shift / b.s, b.y, width / b.s])
+  const cams = Array.from({ length: 61 }, (_, n: number): Cam => {
     const [x, y, w] = zi(ease3(n / 60))
-    return { x, y, s: g.vw / w }
+    const s = width / w
+    return { x: x - shift / s, y, s }
   })
   return { cams, D: Math.min(1700, Math.max(1000, zi.duration * 0.7)) }
 }

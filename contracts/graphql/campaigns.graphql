@@ -1,14 +1,82 @@
+type PlanOptions {
+  goal: String!
+  stage: String!
+  format: String!
+  days: Int!
+  postsPerWeek: Int!
+  minutesPerPost: Int!
+  resources: String!
+  researchRunId: String
+  collaborations: Boolean!
+  startDate: String
+}
+
+input PlanOptionsInput {
+  goal: String!
+  stage: String!
+  format: String!
+  days: Int!
+  postsPerWeek: Int!
+  minutesPerPost: Int!
+  resources: String!
+  researchRunId: String
+  collaborations: Boolean!
+  startDate: String
+}
+
+input PostEditInput {
+  date: String!
+  task: String!
+  hook: String!
+  alternateHook: String!
+  shots: [String!]!
+  caption: String!
+  cta: String!
+  hypothesis: String!
+  status: String!
+  locked: Boolean!
+  videoUrl: String
+}
+
+type PostObservation {
+  observedAt: String!
+  publishedAt: String!
+  views: String!
+  likes: String
+  comments: String
+  shares: String
+}
+
+type PlanLearning {
+  direction: String!
+  task: String!
+  hook: String!
+  metric: String!
+  sampleSize: Int!
+  ageHours: Int!
+}
+
 type PlanItem {
   dayOffset: Int!
   date: String!
   creatorId: String
   task: String!
   scriptId: String
+  direction: String
+  researchIdeaId: String
+  metric: String
+  status: String
+  locked: Boolean
+  videoUrl: String
+  observation: PostObservation
   evidenceIds: [String!]!
 }
 
 type VideoScript {
   id: String!
+  alternateHook: String
+  cta: String
+  hypothesis: String
   hook: String!
   shots: [String!]!
   caption: String!
@@ -27,6 +95,11 @@ type CampaignResult {
   assumptions: [String!]!
   generationMode: String!
   generationError: String!
+  options: PlanOptions
+  revision: Int
+  targetPosts: Int
+  marketingUsed: Boolean
+  learning: PlanLearning
 }
 
 type CampaignRun {
@@ -39,5 +112,9 @@ type CampaignRun {
 }
 
 extend type Mutation {
-  generateCampaign(projectId: ID!, searchRunId: ID): CampaignRun!
+  generateCampaign(projectId: ID!, searchRunId: ID = null, options: PlanOptionsInput = null): CampaignRun!
+  continueCampaign(projectId: ID!, runId: ID!, revision: Int!): CampaignRun!
+  saveCampaignPost(projectId: ID!, runId: ID!, revision: Int!, scriptId: String!, edit: PostEditInput!): CampaignRun!
+  regenerateCampaignPost(projectId: ID!, runId: ID!, revision: Int!, scriptId: String!): CampaignRun!
+  refreshCampaignPost(projectId: ID!, runId: ID!, revision: Int!, scriptId: String!): CampaignRun!
 }

@@ -1,19 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
-import { ExternalLink, RefreshCw, Search, Star } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Search, Star } from 'lucide-react'
 import { COST, getApiClient } from '../api/client'
-import type { AudienceSnapshot, CreatorMatch, Project, SearchProgress, SearchRun } from '../api/types'
-import { STATUS_LABEL, compact, hue, initials, pct, shortDate } from '../common/format'
+import type { Project, SearchProgress, SearchRun } from '../api/types'
+import { STATUS_LABEL, shortDateTime } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Notices, Select, Stats } from '../common/ui'
-import { humanize, notice, type Notice } from '../common/notices'
+import { Badge, Empty, Button, ErrorText, Notices, Select } from '../common/ui'
+import { notice } from '../common/notices'
 import Draft from '../outreach/Draft'
-import AudienceCountries from './AudienceCountries'
+import CreatorProfile from './CreatorProfile'
 import { refreshQuota, useQuotaError } from '../integrations/quota'
 import SearchSteps from './SearchSteps'
 
-const DAY = 86_400_000
 const PROGRESS_POLL_MS = 1000
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 interface Props {
   project: Project
@@ -21,7 +19,7 @@ interface Props {
 }
 
 /** Creator search, cards, audience, shortlist and the invitation draft. Paid actions run only from an explicit button with a price. */
-export default function Creators({ project, reload }: Props) {
+export default function Creators({ project, reload }: Props): ReactNode {
   const brief = project.brief
   const [query, setQuery] = useState(() => brief?.keywords.slice(0, 3).join(' ') ?? '')
   const [runId, setRunId] = useState<string | null>(null)
@@ -104,7 +102,7 @@ export default function Creators({ project, reload }: Props) {
   const matches = run ? run.matches.filter((m) => !savedOnly || shortlist.includes(m.creatorId)) : []
 
   return (
-    <div className="cr">
+    <div className="cr cr-discovery">
       <section className="cr-search" aria-label="Creator search">
         {brief.actions?.creators && <p>{brief.actions.creators}</p>}
         <p className="muted">
@@ -151,7 +149,7 @@ export default function Creators({ project, reload }: Props) {
               onChange={setRunId}
               options={project.searches.map((s, i) => ({
                 value: s.id,
-                label: `${i ? 'Previous version · ' : ''}${when(s.createdAt)} · “${s.query}” · brief v${s.briefVersion} · ${STATUS_LABEL[s.status] ?? s.status}`,
+                label: `${i ? 'Previous version · ' : ''}${shortDateTime(s.createdAt)} · “${s.query}” · brief v${s.briefVersion} · ${STATUS_LABEL[s.status] ?? s.status}`,
               }))}
             />
             <Badge status={run.status} />
@@ -173,10 +171,10 @@ export default function Creators({ project, reload }: Props) {
           {matches.length === 0 ? (
             <Empty title={savedOnly ? 'Nobody on the shortlist from this run' : 'No creators found'}>{savedOnly ? 'Turn the filter off to see all results.' : 'Try another query.'}</Empty>
           ) : (
-            <ul className="cr-grid">
+            <ul className="cr-grid cr-profiles">
               {matches.map((m) => (
-                <CreatorCard
-                  key={m.creatorId}
+                <CreatorProfile
+                  key={`${run.id}:${m.creatorId}`}
                   m={m}
                   audience={project.audiences.find((a) => a.creatorId === m.creatorId) ?? null}
                   saved={shortlist.includes(m.creatorId)}
@@ -194,127 +192,5 @@ export default function Creators({ project, reload }: Props) {
 
       <Draft project={project} reload={reload} />
     </div>
-  )
-}
-
-/** Provider avatar; initials when the URL is missing or no longer loads (TikTok CDN links expire). */
-function Avatar({ url, handle, name }: { url: string | null; handle: string; name: string }) {
-  const [broken, setBroken] = useState<string | null>(null)
-  return (
-    <span className="cr-ava" style={{ background: `hsl(${hue(handle)} 45% 32%)` }} aria-hidden>
-      {url && url !== broken ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(url)} /> : initials(name || handle)}
-    </span>
-  )
-}
-
-const COMPLETENESS_LABEL: Record<string, string> = { PARTIAL: 'Partial report', COMPLETE: 'Full report' }
-
-/** Card warnings in plain words; the audience warning is shown in the audience section instead. */
-function creatorNotices(m: CreatorMatch): Notice[] {
-  return m.warnings.flatMap((code) => {
-    if (code === 'AUDIENCE_UNVERIFIED') return []
-    if (code !== 'INSUFFICIENT_SAMPLE') return [notice(code)]
-    if (!m.videoProvenance) return [notice(code, { title: 'Videos could not be read', detail: 'Views and ER are unknown because the video list was unavailable.' })]
-    if (m.videos.length === 0)
-      return [notice(code, { title: 'No videos in the last 30 days', detail: 'Views and ER are counted only from videos published in the last 30 days.' })]
-    const recent = `${m.videos.length} ${m.videos.length === 1 ? 'video' : 'videos'} from the last 30 days`
-    return [notice(code, { title: 'Too few recent videos', detail: `${recent}, ${m.sampleSize} with full stats; ER needs at least 3.` })]
-  })
-}
-
-interface CardProps {
-  m: CreatorMatch
-  audience: AudienceSnapshot | null
-  saved: boolean
-  full: boolean
-  busy: string | null
-  onToggle(): void
-  onRefresh(): void
-  onAudience(refresh: boolean): void
-}
-
-function CreatorCard({ m, audience, saved, full, busy, onToggle, onRefresh, onAudience }: CardProps) {
-  const p = m.profile
-  const b = m.scoreBreakdown
-  const stale = audience ? Date.now() - Date.parse(audience.provenance.retrievedAt) > DAY : false
-  const fit = `Keyword coverage ${pct(b.keywordCoverage)} (${b.matchedKeywords.length ? b.matchedKeywords.join(', ') : 'none matched'} of ${b.keywords.length}); ER component ${b.erComponent.toFixed(2)}. ${b.formula} · ${m.scoreVersion}`
-  const sample = m.sampleSize > 0 ? `Videos from the last 30 days: ${shortDate(m.sampleFrom)} – ${shortDate(m.sampleTo)}` : 'No videos with full stats in the last 30 days'
-  const updated = [
-    `Profile ${when(p.provenance.retrievedAt)}${p.provenance.isCached ? ' (cache)' : ''}`,
-    m.videoProvenance ? `videos ${when(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : 'videos unavailable',
-  ].join(' · ')
-  return (
-    <li className="cr-card" data-inactive={m.inactive || undefined}>
-      <header className="cr-head">
-        <Avatar url={p.avatarUrl} handle={p.handle} name={p.displayName} />
-        <div>
-          <a href={p.profileUrl} target="_blank" rel="noreferrer">
-            @{p.handle} <ExternalLink size={12} />
-          </a>
-          <span className="muted cr-name">
-            {p.displayName}
-            {m.inactive && (
-              <span className="cr-inactive" title="No videos in the last 30 days. Inactive creators are listed last.">
-                <Badge tone="warn">Inactive</Badge>
-              </span>
-            )}
-          </span>
-        </div>
-        <button type="button" className="btn-ghost cr-star" aria-pressed={saved} aria-label={saved ? `Remove @${p.handle} from shortlist` : `Add @${p.handle} to shortlist`} disabled={!!busy || (!saved && full)} title={!saved && full ? 'The shortlist holds 3 creators' : undefined} onClick={onToggle}>
-          <Star size={16} fill={saved ? 'currentColor' : 'none'} />
-        </button>
-      </header>
-      {p.bio && (
-        <p className="cr-bio" title={p.bio}>
-          {p.bio}
-        </p>
-      )}
-      <Stats
-        items={[
-          ['Followers', compact(p.followerCount)],
-          ['Views', compact(m.medianViews)],
-          ['ER', pct(m.medianEr)],
-          ['Videos', <span title={sample}>{m.sampleSize}</span>],
-        ]}
-      />
-      <div className="cr-score" title={fit}>
-        <span className="cr-small">Fit</span>
-        <div className="cr-bar" role="meter" aria-label="Content fit score out of 100" aria-valuenow={m.contentFitScore} aria-valuemin={0} aria-valuemax={100} aria-description={fit}>
-          <i style={{ width: `${Math.min(100, Math.max(0, m.contentFitScore))}%` }} />
-        </div>
-        <b>{m.contentFitScore.toFixed(0)}</b>
-      </div>
-      <Notices compact items={creatorNotices(m)} />
-
-      <section className="cr-aud" aria-label={`Audience of @${p.handle}`}>
-        <div className="cr-aud-head">
-          <b>Audience</b>
-          {audience ? (
-            <span
-              className="muted cr-small"
-              title={`${humanize(audience.coverage)} coverage. Measured ${audience.provenance.providerObservedAt ? when(audience.provenance.providerObservedAt) : audience.measurementWindow ?? 'over an unknown period'}; fetched ${when(audience.provenance.retrievedAt)}.`}
-            >
-              {COMPLETENESS_LABEL[audience.completeness] ?? humanize(audience.completeness)}
-            </span>
-          ) : (
-            <span className="muted cr-small">Not checked</span>
-          )}
-          {stale && <Badge tone="warn">Older than 24 h</Badge>}
-          <Button className="cr-aud-btn" busy={busy === `aud:${m.creatorId}` && 'Checking…'} disabled={!!busy} onClick={() => onAudience(!!audience)}>
-            {audience ? 'Refresh' : 'Check'} · {COST.audience} credits
-          </Button>
-        </div>
-        {audience && <AudienceCountries countries={audience.countries} />}
-      </section>
-
-      <footer className="cr-foot">
-        <span className="muted cr-small" title={updated}>
-          Updated {when(m.videoProvenance?.retrievedAt ?? p.provenance.retrievedAt)}
-        </span>
-        <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>
-          Metrics · {COST.refresh} credits
-        </Button>
-      </footer>
-    </li>
   )
 }

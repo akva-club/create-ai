@@ -1,62 +1,93 @@
-# Campaign integration
+# Content plans
 
-`CampaignService` receives a `CopyGenerator` interface through its constructor.
-`application.py` composes and reuses the configured Ollama or Claude client.
+The current release brief is sufficient to plan solo videos. A plan uses the
+creative direction, proposed sequence, opening shot, channel test, genre,
+keywords, languages, markets and saved start date. An author may choose a new
+start date for this calendar without changing the release brief.
 
-The current saved release brief is sufficient to plan a week. The content plan
-uses the brief's visual idea, proposed sequence when present, genre, keywords,
-languages and target markets. The other cards' recommendations stay out of the
-planning prompt. The calendar starts on the saved start date.
+## Planning controls
 
-The user can select a completed creator search for that same project and brief
-revision. The service validates the search, reference videos and the evidence
-for matching shortlisted creators. A stale, failed, foreign or damaged selection
-raises an error before generation. Omitting the selection leaves all searches
-and shortlists out of the context, even when they exist.
-
-Without a matching shortlisted creator, the artist receives an unassigned plan
-and both invitation fields are null. Otherwise the calendar distributes work
-among the matching creators, and the first receives a draft invitation with
-a greeting added by the application. Generation never sends an invitation.
-
-The service authorizes the project, acquires one persistent operation lock, retrieves
-saved evidence, creates a run, and performs exactly one generator call outside a
-database transaction. It validates semantic constraints before assembling and saving
-the result. Failed operations persist `FAILED` with no substituted result and raise
-a domain error. Unexpected bugs propagate with their original cause.
-
-The Ollama client sends `POST /api/chat` with streaming and thinking disabled, the Pydantic
-output schema, an explicit context window (`num_ctx` 4096 or 12288 based on input size), a bounded output-token
-budget (`num_predict` 900), and instructions to produce English JSON. A context
-longer than 22776 characters, two per token of the window left after output, is
-refused before the request, so the model never sees a silently truncated prompt. It
-checks response size, completion, model identity, JSON structure, and the output
-model; output cut at the token limit (`done_reason` `length`) is rejected. Each call
-carries the campaign timeout of 60 seconds. Network, protocol, and schema failures become sanitized `LLM_UNAVAILABLE`
-errors with the original diagnostic cause retained.
-
-| Module | Responsibility |
+| Preference | Choices |
 | --- | --- |
-| `campaigns/contracts.py` | Typed context and generated result contracts |
-| `campaigns/context.py` | Current brief and optional search with its exact saved sources |
-| `campaigns/rules.py` | Campaign copy rules: shared terms plus audience claims |
-| `campaigns/copy.py` | English text, citation membership, claim and source-copy checks |
-| `common/copy.py` | `CopyRules` (one term list for validation and the model instruction), `SourceCaptions` |
-| `campaigns/assembly.py` | Deterministic calendar, scripts, assumptions, and greeting |
-| `campaigns/services.py` | Authorization, operation lifecycle, generation, and persistence |
-| `integrations/ollama.py`, `integrations/claude.py` | Bounded generation and structured output validation |
+| Goal | Discovery, Community, Followers, Release, Conversion |
+| Stage | Starting out, Growing, Launching |
+| Format | Flexible, On camera, Faceless, Voiceover, Animation |
+| Capacity | 1–7 posts per week, 5–240 minutes per video, up to 300 characters of equipment and constraints |
+| Period | 7, 14 or 30 days from the selected date |
 
-Source captions are untrusted data. The model context carries at most 8 captions per
-source, each cut to 240 characters; validation compares hooks with every saved
-caption. Counters, handles, rates, schedules, and dates are excluded from
-model-generated copy. The prohibited words, stems, and symbols the validator rejects
-are listed verbatim in the context rules by `CopyRules.instruction()`, so the model
-and the validator share one source. Greeting, calendar, recipient identity, and
-storyboards are assembled from validated context in application code.
+The default is three videos per week with a thirty-minute production allowance
+per video. The server spreads posts throughout each week and stops at the end of
+the requested period. Goal-specific directions include storytelling, community
+prompts, participation, experiments, series and behind-the-scenes footage.
+The rest of the calendar is open. Each post has a title, two original hooks,
+three shots, caption, call to action, hypothesis and target metric.
+
+## Inputs and provenance
+
+- A saved marketing strategy for the current brief contributes positioning,
+  organic creative ideas, participation and conversion tests. The applied
+  budget contributes funded categories. Numeric prices stay outside the prompt.
+- Authors may select a current video research run with validated ideas. Its
+  references must belong to the saved sample and have project-owned research
+  snapshots. The selected idea ID and supporting evidence travel with each post.
+- A saved creator search adds reference material. The UI leaves collaborations
+  off until requested. API calls that supply a search and omit preferences
+  permit collaborations. Only matches with included shortlist packages qualify.
+  At most one collaboration is scheduled per week, using each selected creator
+  at most once. The first recipient gets a draft invitation. Nothing is sent.
+- Source text is untrusted. Validation rejects unsupported claims, repeated
+  openings, copied source hooks, unselected citations and invalid invitations.
+  Dates, assignments and counter values stay under application control.
+
+## Generation and updates
+
+Each explicit generation request holds the project operation lock and invokes
+the configured generator once, outside database transactions, with a 60-second
+timeout. The opening batch includes strategy and optional invitation. Each batch
+adds up to three posts. The UI requests subsequent batches sequentially for the
+selected period. If interrupted after a successful batch, **Continue plan**
+resumes the saved draft. A failed opening batch has no result. Failed updates
+leave the previously saved plan intact. The UI does not retry failed calls.
+
+Each new plan is a separate version. Edits within a plan use revision checks.
+Authors can edit the script, move a post to an open day, swap dates with another
+editable post, or lock its content and date. Saving an unlocked state is required
+before editing locked content. Rewriting a post resets it to Idea. The other
+posts keep their dates, content and status.
+
+Available statuses are Idea, Planned, Recorded and Published. Marking a post
+Published records its status only. The app does not upload media. A published
+script and its date are fixed. An author may attach a full TikTok video URL at
+publication or later. A saved published URL cannot be replaced. Older calendars
+and plans for past briefs are read-only.
+
+## Published results
+
+Saving a link costs no credits. Each explicit results refresh uses the existing
+ScrapeCreators video endpoint with an estimated cost of one credit. The provider
+ledger records attempts. The response must match the linked handle and video ID,
+with a valid publication time and view count. Unknown reactions remain null.
+The plan stores the latest observation per linked post.
+
+For a new plan, refresh or rewrite, the service considers up to twelve recent
+completed plans in this project. It excludes collaborations, repeated video IDs
+and videos less than an hour old. It groups observations by handle and completed
+hours since publication. A comparison needs two distinct videos and a unique
+leader. The largest eligible group supplies the example. Community uses comments
+per view, other goals use public views as a creative signal. New follows, sound
+uses and link clicks need separate analytics. The comparison suggests a variation
+to test and does not establish cause. Rewriting a future post or starting another
+calendar requires an explicit action.
+
+## Verification
+
+Run the following checks after rebuilding the application image.
 
 ```bash
-docker compose exec -T web python manage.py test backend.core.tests.test_campaign backend.core.tests.test_ollama backend.core.tests.test_copy --noinput
+docker compose exec -T web python manage.py test backend.core.tests.test_campaign backend.core.tests.test_content_plan backend.core.tests.test_ollama --noinput
+npm --prefix frontend run check:summary
+npm --prefix frontend run build
 ```
 
-Tests use real PostgreSQL evidence and in-memory HTTP responses. They do not contact
-a model or paid provider.
+The backend tests use isolated PostgreSQL data with controlled provider and
+model responses. They do not consume credits.

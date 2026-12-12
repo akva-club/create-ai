@@ -1,17 +1,18 @@
 # Chromium source collection
 
-In the release board, open **Marketing** and choose **Research sources in Chromium**
-to start an account-owned research session with the track title and known artist.
-The panel shows actual browser frames, a cursor labelled `Agent`, source captures,
-and search results. **Inspect** sends a result as the next reference. Guidance is
-a revised search query or an explicit HTTPS URL, not a model-interpreted instruction.
+Open **Marketing**, choose a channel and market, review the public query and
+select **Find opportunities**. Automatic mode checks up to three search results
+and then closes. A direct HTTPS reference opens a single page. Uncheck automatic
+inspection to guide the session manually. Use **View Chromium research** to see
+live frames, a cursor labelled `Agent`, source captures and search results.
+In manual mode, **Inspect** sends a result as the next reference. Guidance can
+be a revised search query or an explicit HTTPS URL.
 
 **Pause** applies at a safe action boundary; **Resume** permits queued guidance.
 **Finish** closes the session successfully if evidence was collected. **Cancel**
 closes the browser and preserves already collected evidence with cancelled status.
 Hiding the panel disconnects the viewer without cancelling work. Reopen it to
-reconnect. The current account's job ID survives a tab reload in session storage;
-PostgreSQL owns its state. Sign-out revokes existing stream access.
+reconnect. The current brief retains its recent job history in PostgreSQL. Sign-out revokes existing stream access.
 
 Google sign-in is required. There is no password login, guest browser
 execution, mandatory login page, or test-account login endpoint. Configure real
