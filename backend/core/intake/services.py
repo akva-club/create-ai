@@ -52,6 +52,15 @@ TRACK_GROUNDING = (
     "country are not audience geography. Respect explicit user constraints. "
 )
 REPLY_LANGUAGE = "Always reply in English, even when the user writes in another language. "
+OPEN_TAB = (
+    "section names the tab the user has open, or is null on the board; a request about "
+    "this tab or this card means that section. tab, when present, holds the saved data "
+    "the user sees there, with money in euros: answer questions about it using only those "
+    "values and name creators by their handles. You cannot change tab data such as the "
+    "shortlist, rates, posts, the budget split, placements or results; when asked to, say "
+    "so in one sentence, name the control on that tab that does it, and make any brief or "
+    "card change that serves the same goal. Without tab, only the brief is known. "
+)
 REFERENCE_LINKS = (
     "Links in messages are references you cannot open; never claim to have watched or read "
     "them. To plan another campaign the user starts a new project. "
@@ -228,12 +237,14 @@ class IntakeService:
         memory: JsonObject | None,
         *,
         today: date,
+        tab: JsonObject | None = None,
     ) -> GenerationResult[BriefDiscussion]:
         """Answer in the chosen section and apply requested changes, corrections and preferences.
 
         Only the in-memory proposal changes; a pure question or an ambiguous request, which
         gets a clarifying question with options, leaves it intact. Links in messages are
-        references the model cannot open; they never replace the release source.
+        references the model cannot open; they never replace the release source. ``tab``
+        holds read-only saved data of the open section, which the model can only describe.
         """
         context: JsonObject = {
             "today": today.isoformat(),
@@ -242,30 +253,39 @@ class IntakeService:
             "brief": release.brief.in_chat_units(),
             "memory": memory,
             "section": section,
+            "tab": tab,
             "instructions": (
                 guidance(release.brief.promotion)
                 + "You are the user's campaign assistant for this project. "
                 + REPLY_LANGUAGE
-                + "Answer the latest user message in at most three short sentences and keep "
-                "the conversation going. When the user requests a change, corrects a detail or "
-                "states a preference about the release, such as its genre, mood, keywords, "
-                "languages, markets, budget, reserve, start date or a card recommendation, apply "
-                "it yourself in changes and briefly confirm the new values. Never tell the user "
-                "to change something themselves. When the request is ambiguous or could mean "
-                "several different changes, do not guess: return changes=null and ask one short "
-                "clarifying question that offers two or three concrete options and invites the "
-                "user's own choice. For a pure question give one short piece of advice and "
-                "return changes=null. When it helps, recommend the card to open next: creators, "
-                "plan, budget, video or marketing. "
-                "In changes fill only what changes. Keywords, languages and countries change "
-                "item by item: put new items in the add list and dropped items in the remove "
-                "list, never the whole list. A brief holds at most eight keywords, five "
-                "languages and five countries. Countries use ISO alpha-2 codes. budgetEur is "
-                "the whole total in euros and reservePercent the reserve in percent, the units "
-                "of the brief. startDate uses YYYY-MM-DD and today is given. In cards write a "
-                "new recommendation only for a card the user wants changed. A budget change "
-                "alone must leave reservePercent and cards null. "
+                + "First choose intent for the latest user message. edit: the user asks for a "
+                "change, corrects a detail or states a preference about the release, such as "
+                "its genre, mood, keywords, languages, markets, budget, reserve, start date or "
+                "a card recommendation; apply it yourself in changes. Never tell the user to "
+                "change something themselves. answer: a question, a request for advice or "
+                "something you cannot change; changes must be null. A question is never an "
+                "edit, even when it mentions a value. clarify: the request is vague or could "
+                "mean several different changes, such as 'make it better' or 'more "
+                "energetic'; do not guess, set changes to null and ask one short question "
+                "that offers two or three concrete options and invites the user's own choice. "
+                "Then write reply in at most three short sentences and keep the conversation "
+                "going. For edit, reply confirms exactly the values in changes and nothing "
+                "else; never claim a change that changes does not contain. For answer, give "
+                "one short piece of advice. When it helps, recommend the card to open next: "
+                "creators, plan, budget, video or marketing. "
+                "In changes fill only what changes and leave every other field null or empty. "
+                "Keywords, languages and countries change item by item: put new items in the "
+                "add list and dropped items in the remove list, never the whole list. A brief "
+                "holds at most eight keywords, five languages and five countries. Countries "
+                "use ISO alpha-2 codes and languages ISO 639-1 codes. budgetEur is the whole "
+                "total in euros and reservePercent the reserve in percent, the units of the "
+                "brief. startDate uses YYYY-MM-DD and today is given. cards lists only the "
+                "cards the user asked to change, each with card and its new text; a request "
+                "for a video, creator, budget, plan or marketing idea or recommendation is a "
+                "cards edit for that card. Write every new value in English: translate the "
+                "user's words, keywords included, instead of copying another language. "
                 "Do not spend money or replace unrelated fields. "
+                + OPEN_TAB
                 + REFERENCE_LINKS
                 + MEMORY_RULES
                 + "In facts include only details stated by the user, with an exact quote from "
@@ -280,7 +300,7 @@ class IntakeService:
             timeout_seconds=STEP_TIMEOUT_SECONDS,
         )
         self._validate_copy([result.copy.reply], release.source)
-        if result.copy.changes is not None:
+        if result.copy.intent == "edit" and result.copy.changes is not None:
             try:
                 updated = result.copy.changes.apply(release.brief, messages[-1].content)
             except ValueError as error:

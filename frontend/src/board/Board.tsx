@@ -608,6 +608,7 @@ export default function Board() {
             project={project}
             chat={chat}
             brief={brief}
+            section={open != null ? SECTIONS[open].id : null}
             onCreate={create}
             onPlan={() => openSection(SECTIONS.findIndex(section => section.id === 'plan'))}
             onTalk={talk}

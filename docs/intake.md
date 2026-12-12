@@ -127,15 +127,23 @@ The response also includes the task, English reply and actual model name.
   references: they are never inspected and never replace the release source. Another
   source requires a new project. At sign-in, importing complete turns with the guest
   token saves the latest proposal without another provider request or generation.
-- The release chat applies requested changes, corrections and preferences itself and
-  confirms the new values. An ambiguous request gets one clarifying question with two
-  or three options instead of a guessed edit; a pure question gets short advice and
-  leaves the brief unchanged. Replies are English whatever the user's language.
+- Each release reply first names its intent: `edit`, `answer` or `clarify`. Only an
+  `edit` changes the brief; the model writes the changes before the reply, which
+  confirms exactly those values. A question gets short advice and leaves the brief
+  unchanged. An ambiguous request gets one clarifying question with two or three
+  options instead of a guessed edit. Replies and new values are English whatever the
+  user's language.
 - The model sees the brief with the total in whole euros and the reserve in percent,
   and today's date. Its edits use the same units, add or remove single keywords,
-  languages and countries instead of replacing the lists, and may rewrite any named
-  card recommendation. The server converts the edit, applies it to the current brief
+  languages and countries instead of replacing the lists, and list each rewritten
+  card as `{card, text}`. The server converts the edit, applies it to the current brief
   and validates the complete result before storing a revision.
+- With an account `section`, the model also receives a read-only, size-limited view of
+  that tab: the creator shortlist and latest search matches, the post plan, the budget
+  split and expenses, the video research ideas, or the marketing strategy, placements
+  and results, with money in euros. It answers from those values. It cannot change
+  tab data; it names the control on the tab that does, and may change the brief or a
+  card instead.
 - Stopping a reply only stops waiting: the server can still store that turn. The
   browser reads the stored conversation before its next message, and after
   `STALE_BRIEF` or `CONVERSATION_CHANGED` it reloads the release before a retry.

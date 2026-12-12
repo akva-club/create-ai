@@ -182,13 +182,13 @@ class ProposalSchemaTests(SimpleTestCase):
     def test_cards_change_by_name_and_chat_units_are_euros_and_percent(self) -> None:
         """Change only the named card and show the brief in the units the edits use."""
         brief = proposal()
-        updated = BriefChanges(cards={"video": "Open on a neon sign flickering at dusk."}).apply(
-            brief, "Make the video idea about neon signs."
-        )
+        updated = BriefChanges(
+            cards=[{"card": "video", "text": "Open on a neon sign flickering at dusk."}]
+        ).apply(brief, "Make the video idea about neon signs.")
         self.assertEqual(updated.actions.video, "Open on a neon sign flickering at dusk.")
         self.assertEqual(updated.actions.plan, brief.actions.plan)
         with self.assertRaises(ValidationError):
-            BriefChanges(cards={"video": "2"})
+            BriefChanges(cards=[{"card": "video", "text": "2"}])
         view = brief.in_chat_units()
         self.assertEqual((view["budgetEur"], view["reservePercent"]), (430, 10))
         self.assertNotIn("budgetMinor", view)
@@ -357,7 +357,13 @@ class TrackBriefTests(TestCase):
             section="budget",
         )
         self.generator.generate.return_value = GenerationResult(
-            BriefDiscussion(reply="The estimate covers two clips.", changes=None), "model", 1
+            BriefDiscussion(
+                intent="answer",
+                reply="The estimate covers two clips.",
+                changes=BriefChanges(budgetEur=1),
+            ),
+            "model",
+            1,
         )
         question = conversation_payload(
             self.chats.send(owner, conversation_id, request, today=TODAY)
@@ -366,13 +372,18 @@ class TrackBriefTests(TestCase):
         self.assertEqual(context["section"], "budget")
         self.assertEqual(context["today"], TODAY.isoformat())
         self.assertEqual(context["brief"]["budgetEur"], 430)
+        self.assertEqual(context["tab"]["budgetEur"], 430)
+        self.assertEqual(context["tab"]["reserveEur"], 43)
         self.assertEqual(question["revisionId"], initial.revision_id)
         self.assertEqual(project.briefs.count(), 1)
         self.generator.generate.return_value = GenerationResult(
             BriefDiscussion(
+                intent="edit",
                 reply="Use your own footage.",
                 changes=BriefChanges(
-                    budgetEur=0, reservePercent=0, cards={"budget": "Film the clips in-house."}
+                    budgetEur=0,
+                    reservePercent=0,
+                    cards=[{"card": "budget", "text": "Film the clips in-house."}],
                 ),
             ),
             "model",
@@ -414,7 +425,9 @@ class TrackBriefTests(TestCase):
         self.generator.generate.assert_not_called()
         self.generator.generate.side_effect = None
         self.generator.generate.return_value = GenerationResult(
-            BriefDiscussion(reply="Noted, I will keep that reference in mind.", changes=None),
+            BriefDiscussion(
+                intent="answer", reply="Noted, I will keep that reference in mind.", changes=None
+            ),
             "model",
             1,
         )

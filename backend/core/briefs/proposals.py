@@ -188,21 +188,18 @@ def merged(current: list[str], add: list[str], remove: list[str]) -> list[str]:
     return result
 
 
-class CardChanges(BaseModel):
-    """New recommendations for the cards the user asked to change."""
+class CardEdit(BaseModel):
+    """A new recommendation for one card the user asked to change."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    creators: Action | None = None
-    plan: Action | None = None
-    budget: Action | None = None
-    video: Action | None = None
-    marketing: Action | None = None
+    card: Section
+    text: Action
 
-    @field_validator("*")
+    @field_validator("text")
     @classmethod
-    def actionable_text(cls, value: str | None) -> str | None:
-        """Require an instruction on every changed card."""
-        return None if value is None else actionable(value)
+    def actionable_text(cls, value: str) -> str:
+        """Require an instruction, not a number or a label."""
+        return actionable(value)
 
 
 class BriefChanges(BaseModel):
@@ -223,7 +220,7 @@ class BriefChanges(BaseModel):
     budget_eur: Euros | None = None
     reserve_percent: Percent | None = None
     start_date: str | None = Field(default=None, max_length=10)
-    cards: CardChanges | None = None
+    cards: list[CardEdit] = Field(default_factory=list, max_length=5)
 
     def apply(self, current: ReleaseBrief, message: str) -> ReleaseBrief:
         """Apply the edits to a copy of ``current`` and validate the entire result.
@@ -260,6 +257,6 @@ class BriefChanges(BaseModel):
             or current.target_countries != fields["target_countries"]
         ):
             fields["estimate"] = None
-        if self.cards is not None:
-            fields["actions"].update(self.cards.model_dump(exclude_none=True))
+        for edit in self.cards:
+            fields["actions"][edit.card] = edit.text
         return ReleaseBrief.model_validate(fields)

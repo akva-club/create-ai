@@ -125,11 +125,19 @@ class TurnAnalysis(TaskAnalysis):
     facts: list[FactProposal] = Field(default_factory=list, max_length=5)
 
 
-class BriefDiscussion(TurnAnalysis):
-    """An answer to a user-initiated message, optionally carrying the edits it applies."""
+class BriefDiscussion(BaseModel):
+    """An answer to a release message; changes apply only when ``intent`` is edit.
 
-    task: Literal["release_planning"] = "release_planning"
+    Fields are generated in order, so the model decides and writes the edit before the
+    reply that describes it.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    intent: Literal["answer", "edit", "clarify"]
     changes: BriefChanges | None
+    reply: str = Field(min_length=1, max_length=1800)
+    facts: list[FactProposal] = Field(default_factory=list, max_length=5)
+    task: Literal["release_planning"] = "release_planning"
 
 
 class ReleaseContext(BaseModel):

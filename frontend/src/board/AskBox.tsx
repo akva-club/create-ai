@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
-import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
+import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, BriefSection, ReleaseBrief } from '../api/types'
 import { isMusic } from '../briefs/promotion'
 import Brief from '../briefs/Brief'
 import { Loading } from '../common/ui'
@@ -18,11 +18,13 @@ import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 export type Release = SavedRelease
 
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
-export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk }: {
+export function AskBox({ release, project, chat, brief, section, onCreate, onPlan, onTalk }: {
   release: Release | null
   project: ProjectState
   chat: ReleaseChatState
   brief: ReleaseBrief | BriefRevision | null
+  /** The release tab open beside the chat, or null on the board. */
+  section: BriefSection | null
   onCreate(release: Release): void
   onPlan(): void
   /** The chat opens (the board fits the full-size release block) or closes back to the bare field. */
@@ -202,7 +204,7 @@ export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk
   </form>
 
   if (!release && chat.account) return <section className="ask intake has-result">
-    <ReleaseChat chat={chat} label="Continue this conversation" />
+    <ReleaseChat chat={chat} label="Continue this conversation" section={null} />
   </section>
 
   if (!release || (!brief && !release.projectId)) return (
@@ -239,6 +241,6 @@ export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk
       </button>}
       {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
     </div>
-    {result?.brief && <ReleaseChat chat={chat} label="Ask a question or add details" />}
+    {result?.brief && <ReleaseChat chat={chat} label="Ask a question or add details" section={section} />}
   </section>
 }

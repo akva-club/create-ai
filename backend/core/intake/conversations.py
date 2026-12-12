@@ -13,6 +13,7 @@ from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     FACT_KEYS,
+    BriefDiscussion,
     ConversationHistory,
     FactProposal,
     FactsUpdate,
@@ -28,6 +29,7 @@ from backend.core.intake.receipts import observed_release
 from backend.core.intake.releases import check_capacity, create_release, current_release
 from backend.core.intake.services import IntakeService
 from backend.core.intake.sources import source_target
+from backend.core.intake.tabs import tab_view
 from backend.core.sessions.services import authenticated
 
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -120,8 +122,9 @@ class ConversationService:
             if revision_id != request.revision_id:
                 raise DomainError("STALE_BRIEF", "The brief changed. Reload the release.")
             previous = release.brief
+            tab = tab_view(conversation.project, request.section) if request.section else None
             result = self.intake.discuss(
-                history[start:], release, request.section, memory, today=today
+                history[start:], release, request.section, memory, today=today, tab=tab
             )
             if previous != release.brief:
                 changed = release.brief
@@ -246,7 +249,7 @@ class ConversationService:
         return self.intake.inspect(target, conversation.owner, allow_paid)
 
     def grounded(
-        self, analysis: TurnAnalysis, history: list[IntakeMessage], start: int
+        self, analysis: TurnAnalysis | BriefDiscussion, history: list[IntakeMessage], start: int
     ) -> dict[str, tuple[FactProposal, int]]:
         """Keep proposed facts quoted from a recent user message, with that message's position.
 
