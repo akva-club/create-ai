@@ -51,6 +51,8 @@ ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy \
   "docker ps --filter publish=$frontend_port --format 'Published frontend port: {{.Names}} | {{.Ports}} | project={{.Label \"com.docker.compose.project\"}} | service={{.Label \"com.docker.compose.service\"}}'"
 ssh -F "$RUNNER_TEMP/akva-ssh-config" akva-deploy bash -s <<'SH'
 docker ps --filter publish=443 --format 'HTTPS ingress: {{.Names}} | {{.Image}} | {{.Networks}}'
+docker inspect --format 'Ingress mounts: {{json .Mounts}}' tiktok-placeholder-nginx
+docker exec tiktok-placeholder-nginx nginx -T 2>&1 | awk '/^# configuration file|server_name|listen |ssl_certificate|proxy_pass|location |return |resolver|ssl_protocols|include / { print }'
 if [[ -x /usr/sbin/nginx ]]; then
   /usr/sbin/nginx -T | awk '
     /^# configuration file/ { source = $0; path = $4; sub(/:$/, "", path) }

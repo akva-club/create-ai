@@ -40,6 +40,7 @@ def restore_configuration(previous: Path, environment: Path) -> None:
     original = environment.read_text()
     backup = environment.with_name(".env.before-database-restore")
     with backup.open("x") as output:
+        backup.chmod(0o600)
         output.write(original)
     lines = [
         line for line in original.splitlines() if line.partition("=")[0].strip() not in restored
