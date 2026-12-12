@@ -8,9 +8,9 @@ npm --prefix frontend run dev
 npm --prefix frontend run build
 ```
 
-Vite serves `http://127.0.0.1:5173` and proxies `/api` to the actual Django service at
-`http://127.0.0.1:8000`. Start the Docker API first and configure Google
-using [the provider setup guide](../docs/social-auth-setup.md).
+Vite serves `http://127.0.0.1:5173` and proxies `/api` to the deployed API at
+`https://tiktok.akva.club`. The proxy rewrites cookie domains and the `Origin`
+header so sessions and CSRF work from the local host.
 
 The public board opens immediately. Its account menu offers Google
 server-side OAuth for both signup and login, without a separate authentication page. It submits a real form to the canonical `authOrigin` returned by the session

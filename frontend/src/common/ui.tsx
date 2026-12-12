@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
+import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
+import { Check, CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
 import { STATUS_LABEL } from './format'
 import type { Notice } from './notices'
 
@@ -114,4 +114,30 @@ export function Notices({ items, compact = false, children }: { items: Notice[];
       {children && <li className="notice-note">{children}</li>}
     </ul>
   ) : null
+}
+
+const THINKING_STEP_MS = 2400
+
+/**
+ * Pending-reply status of a chat: walks through `steps` one at a time and holds on the last one
+ * until the parent unmounts it. Finished steps stay listed with a check; the current one shimmers.
+ */
+export function Thinking({ steps, label }: { steps: string[]; label: string }): ReactNode {
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    if (at >= steps.length - 1) return
+    const timer = setTimeout(() => setAt(at + 1), THINKING_STEP_MS)
+    return () => clearTimeout(timer)
+  }, [at, steps.length])
+  return (
+    <div className="thinking" role="status" aria-label={label}>
+      <ol className="thinking-steps" aria-hidden>
+        {steps.slice(0, at).map((step) => (
+          <li key={step} className="thinking-done"><Check size={12} />{step}</li>
+        ))}
+        <li key={steps[at]} className="thinking-now"><span className="thinking-orb" />{steps[at]}</li>
+      </ol>
+      <span className="thinking-bar" aria-hidden style={{ '--p': (at + 1) / steps.length } as CSSProperties} />
+    </div>
+  )
 }

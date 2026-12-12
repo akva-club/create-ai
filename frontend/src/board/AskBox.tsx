@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
@@ -26,6 +26,8 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
   const [pending, setPending] = useState(false)
   const [draft, setDraft] = useState<BriefDraft | null>(null)
   const [error, setError] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [fileError, setFileError] = useState('')
   const [badCover, setBadCover] = useState<string | null>(null)
   const request = useRef<AbortController | null>(null)
   const result = chat.conversation?.result
@@ -94,6 +96,26 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     }
   }
 
+  /** Store the WAV/MP3 and open its release; a brief is built only from links. */
+  async function attach(file: File): Promise<void> {
+    if (uploading || request.current) return
+    setUploading(true)
+    setFileError('')
+    try {
+      const api = getApiClient()
+      const upload = await api.uploadAudio(file)
+      const artist = upload.tags.artist?.trim()
+      if (!artist) throw new Error('The file has no artist tag. Add it to the file or paste a track link.')
+      const title = upload.tags.title?.trim() || upload.filename.replace(/\.[^.]+$/, '')
+      const project = await api.createProject({ title, artist, tags: [], sourceUrl: null, uploadId: upload.uploadId })
+      onCreate({ title, url: null, cover: null, source: upload.filename, artistHint: null, artist, projectId: project.id, uploadId: upload.uploadId })
+    } catch (failure: unknown) {
+      setFileError(errorText(failure))
+    } finally {
+      setUploading(false)
+    }
+  }
+
   /** Drop the unfinished brief and return to the bare field with the link. */
   function stop(): void {
     request.current?.abort()
@@ -101,9 +123,16 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
     setError('')
   }
 
+  const clip = <label className={`ask-attach${uploading || pending ? ' busy' : ''}`} title={uploading ? 'Uploading…' : 'Attach WAV/MP3'}>
+    <Paperclip size={18} aria-hidden />
+    <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-label="Attach WAV/MP3" disabled={uploading || pending}
+      onChange={(event): void => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void attach(file) }} />
+  </label>
+
   const linkRow = <div className="ask-row">
+    {clip}
     <input type="url" pattern="https?://.+" required value={text} onChange={(event): void => setText(event.target.value)}
-      placeholder="Paste a track link" aria-label="Track link" maxLength={2000} aria-invalid={!!error} autoFocus />
+      placeholder="Paste a track link or attach WAV/MP3" aria-label="Track link" maxLength={2000} aria-invalid={!!error} autoFocus />
     <button type="submit" className={paid ? 'btn-primary paid-link' : 'btn-primary square'} disabled={!text.trim()}
       aria-label={paid ? 'Get brief for up to one credit' : 'Get brief'}>{paid && '1 credit'}<ArrowUp size={18} /></button>
   </div>
@@ -118,6 +147,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
       </div>
       {error && !draft && <p className="err" role="alert">{error}</p>}
       {pending ? <div className="ask-row">
+        {clip}
         <input type="text" aria-label="Ask a question or add details" placeholder="Ask a question or add details" disabled />
         <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={stop}><Square size={15} /></button>
       </div> : linkRow}
@@ -136,6 +166,7 @@ export function AskBox({ release, project, chat, brief, onCreate }: {
         {result.source && <p className="small"><a href={result.source.url} target="_blank" rel="noreferrer">{result.source.provider}</a></p>}
       </div>}
       {linkRow}
+      {fileError && <p className="err" role="alert">{fileError}</p>}
     </form>
   )
 

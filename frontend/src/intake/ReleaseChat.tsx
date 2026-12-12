@@ -7,6 +7,10 @@ import { chatContext } from './intake'
 import { ConversationFacts } from './ConversationFacts'
 import { conversationSession, importable } from './conversations'
 import { load, save, type Session, type ReleaseConversation } from '../sessions/persist'
+import { Thinking } from '../common/ui'
+
+const INTAKE_STEPS = ['Reading your message', 'Fetching source data', 'Analyzing the release', 'Matching genre and audience', 'Drafting a reply']
+const BRIEF_STEPS = ['Reading your answer', 'Updating the brief', 'Checking what is still missing', 'Drafting the next question']
 
 export interface ReleaseChatState {
   conversation: ReleaseConversation | null
@@ -161,7 +165,9 @@ export function ReleaseChat({ chat, label }: {
         <b>{message.role === 'user' ? 'You' : 'Assistant'}</b> {message.content}
       </p>)}
     </div>}
-    {chat.pending && <p role="status" className="muted small">Thinking…</p>}
+    {chat.pending && (chat.conversation?.result?.brief
+      ? <Thinking label="Updating the brief" steps={BRIEF_STEPS} />
+      : <Thinking label="Reading sources and analyzing your task" steps={INTAKE_STEPS} />)}
     {chat.error && <p className="err" role="alert">{chat.error}</p>}
     <form className="ask-row" onSubmit={submit}>
       <input type="text" aria-label={label} placeholder={label} maxLength={2000}

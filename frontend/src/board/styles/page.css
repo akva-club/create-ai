@@ -107,7 +107,7 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-/* Preview in the header strip under the title; sizes in card px via zoom 1/k. */
+/* Status line at the card bottom, under a hairline; sizes in card px via zoom 1/k (padding = CARD_INSET in engine.ts). */
 .peek {
   position: absolute;
   left: 0;
@@ -116,21 +116,18 @@
   width: var(--cardW);
   height: calc(var(--heroExt) / var(--ck));
   box-sizing: border-box;
-  padding: 0 22px 10px 30px;
+  padding: 0 30px 30px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-end;
   gap: 8px;
   overflow: hidden;
 }
 .peek::before {
   content: '';
-  position: absolute;
-  left: 22px;
-  top: 32%;
-  bottom: 32%;
-  width: 2px;
-  background: var(--accent);
+  height: 1px;
+  margin-bottom: 14px;
+  background: var(--line-2);
 }
 .peek strong {
   font: 500 22px var(--f-head);

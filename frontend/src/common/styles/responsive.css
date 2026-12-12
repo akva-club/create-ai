@@ -1,8 +1,4 @@
 @media (max-width: 759px) {
-  .back {
-    top: 64px;
-    left: 18px;
-  }
   .hero-body {
     padding: 12px 18px 18px;
   }

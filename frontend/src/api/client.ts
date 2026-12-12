@@ -3,7 +3,7 @@ import { parseConversation, parseConversationList, parseDraftResponse, parseInta
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl } from './types'
 import type {
-  AudienceSnapshot, BriefDraftRequest, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
+  AudienceSnapshot, BriefDraftRequest, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, SearchProgress, SearchRun, SessionState, UploadReceipt, VideoRender, VideoRenderConfig, VideoSnapshot, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -224,6 +224,11 @@ export class ApiClient implements ProjectApi {
   /** Read one owned project from the database. */
   async project(id: string): Promise<Project> {
     return (await this.graphql<{ project: Project }>(`query($id:ID!){project(id:$id){${PROJECT}}}`, { id })).project
+  }
+
+  /** Create an owned project from exactly one source: a link or an uploaded audio file. */
+  async createProject(input: CreateProjectInput): Promise<Project> {
+    return (await this.graphql<{ createProject: Project }>(`mutation($input:CreateProjectInput!){createProject(input:$input){${PROJECT}}}`, { input })).createProject
   }
 
   /** Upload actual audio bytes for server-side validation and persistent storage. */

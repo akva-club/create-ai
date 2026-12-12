@@ -76,7 +76,8 @@ export default function Board() {
   const [boot] = useState(() => {
     const s = load()
     const release = s.release
-    return { release, stage: (release ? 'brief' : 'intake') as Stage }
+    // A release without a project still shows the start field (AskBox), which stays centred on the window.
+    return { release, stage: (release?.projectId ? 'brief' : 'intake') as Stage }
   })
   const [release, setRelease] = useState<Release | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, side(), panel()))
@@ -112,10 +113,14 @@ export default function Board() {
 
   // Poses of page parts in the card: after every layout and after web fonts load.
   useLayoutEffect(() => {
-    const run = () =>
+    const run = () => {
+      const secs = cards.current.map((el) => el?.querySelector<HTMLElement>('.sec') ?? null)
+      // One title scale for all cards: the one that fits the longest title.
+      const s = Math.min(...secs.flatMap((sec) => (sec ? [measure(sec, g).h1.s] : [])))
       cards.current.forEach((el, i) => {
-        if (!el) return
-        const p = measure(el.querySelector<HTMLElement>('.sec')!, g)
+        const sec = secs[i]
+        if (!el || !sec) return
+        const p = measure(sec, g, s)
         poses.current[i] = p
         const pose = (q: { dx: number; dy: number; s: number }) => `translate(${q.dx}px,${q.dy}px) scale(${q.s})`
         el.style.setProperty('--heroExt', `${p.ext}px`)
@@ -123,6 +128,7 @@ export default function Board() {
         el.style.setProperty('--tl', pose(p.tl))
         el.style.setProperty('--pm', pose(p.pm))
       })
+    }
     run()
     document.fonts.ready.then(run)
   }, [g, ready])
@@ -190,12 +196,15 @@ export default function Board() {
     setRelease(r)
     setG(geometry(innerWidth, innerHeight, 'brief', side(), panel()))
   }, [])
-  useLayoutEffect(() => {
-    if (!hasBrief) return
+  // Brief ready, or skipped for this page load (Skip brief): the section cards appear.
+  const showBoard = useCallback(() => {
     stage.current = 'board'
     setReady(true)
     setG(geometry(innerWidth, innerHeight, 'board', side(), panel()))
-  }, [hasBrief])
+  }, [])
+  useLayoutEffect(() => {
+    if (hasBrief) showBoard()
+  }, [hasBrief, showBoard])
 
   // Enter after the brief: the camera moves smoothly from the release block to the overview, the lines draw, the cards float in
   // from the last quarter of their curve. While this plays, sections do not open (flying): the cards are not in place yet.
@@ -495,6 +504,7 @@ export default function Board() {
           {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
         </div>
         <div className="vignette" />
+        {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} chat={chat} />}

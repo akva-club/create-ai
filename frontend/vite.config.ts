@@ -8,6 +8,15 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
-    proxy: { '/api': { target: 'http://127.0.0.1:8000', ws: true } },
+    proxy: {
+      '/api': {
+        target: 'https://tiktok.akva.club',
+        ws: true,
+        changeOrigin: true,
+        // The API sets cookies for akva.club and checks Origin for CSRF: present this dev host as the site.
+        cookieDomainRewrite: '',
+        headers: { origin: 'https://tiktok.akva.club' },
+      },
+    },
   },
 })

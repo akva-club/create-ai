@@ -56,7 +56,7 @@
 /* Source URL and submit button share one input frame. */
 .ask.intake .ask-row {
   align-items: center;
-  padding: 8px;
+  padding: 6px;
   background: var(--well);
   border-radius: 14px;
   border: 1px solid rgba(148, 29, 48, 0.7);
@@ -99,16 +99,47 @@
   }
 }
 .ask.intake .ask-row input {
-  height: 48px;
+  height: 40px;
   padding: 0 4px;
-  font-size: 16px;
+  font-size: 15px;
   background: none;
   border: 0;
   box-shadow: none;
 }
 .ask.intake .ask-row .square {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
+}
+/* The file input covers the paperclip, so the whole icon opens the picker. */
+.ask-attach {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+.ask-attach:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+.ask-attach:focus-within {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+.ask-attach.busy {
+  opacity: 0.5;
+  cursor: progress;
+}
+.ask-attach input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
 }
 .ask.intake > .err {
   position: absolute;
@@ -184,8 +215,9 @@
   height: 64px;
 }
 .ask-head .cover {
-  width: 40px;
-  height: 40px;
+  /* the full height of the three header lines (title, label, URL) */
+  width: 65px;
+  height: 65px;
 }
 .ask-head .cover img {
   display: block;
@@ -194,10 +226,10 @@
   object-fit: cover;
 }
 .ask-head .disc {
-  left: 14px;
-  top: 4px;
-  width: 32px;
-  height: 32px;
+  left: 24px;
+  top: 6px;
+  width: 54px;
+  height: 54px;
 }
 .err {
   /* Exactly one line: 1em is less than line-height, so text appearing would shift the centered field. */
@@ -231,6 +263,7 @@ input:focus {
   box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35);
 }
 button {
+  border: 0;
   font: inherit;
   cursor: pointer;
   transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
@@ -259,9 +292,7 @@ button:active {
 .btn-ghost {
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--line-2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .btn-ghost:hover {
-  border-color: rgba(255, 255, 255, 0.28);
+  background: var(--surface-2);
 }

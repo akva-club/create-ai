@@ -5,6 +5,8 @@ import { interpolateZoom } from 'd3-interpolate'
 
 // Card size on the board; CSS takes it from --cardW/--cardH (Board.tsx). CARD_H is the minimum height: the wide board stretches it (Geo.cardH).
 export const CARD_W = 368
+/** Card padding in card px: the title and the status line keep it from the card edge (.peek uses the same value). */
+export const CARD_INSET = 30
 export const CARD_H = 380
 
 export interface Cam {
@@ -237,17 +239,20 @@ function offsetIn(el: HTMLElement, root: HTMLElement) {
 }
 
 /** Poses of page parts in the card (in page px). sec is the section page root (position: relative). */
-export function measure(sec: HTMLElement, g: Geo): Poses {
+/** Card poses of one section page. h1Scale: a shared title scale, so every card's title has the same size. */
+export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
   const cw = CARD_W / g.k
   const ch = g.cardH / g.k
   const Hn = sec.querySelector<HTMLElement>('.hero-body')!.offsetHeight
-  const ext = Math.max(0, 0.74 * ch - Hn)
+  // The header fills the whole card: the card shows only the title and the status line.
+  const ext = Math.max(0, ch - Hn)
   const H = Hn + ext
 
   const h1 = sec.querySelector<HTMLElement>('.sec-h1')!
   const a = offsetIn(h1, sec)
-  const s1 = Math.min(2.3, (0.6 * cw) / h1.offsetWidth, (0.4 * Hn) / h1.offsetHeight)
-  const h1Pose = { dx: cw / 2 - (h1.offsetWidth * s1) / 2 - a.x, dy: 0.54 * Hn - (h1.offsetHeight * s1) / 2 - a.y, s: s1 }
+  const inset = CARD_INSET / g.k
+  const s1 = h1Scale ?? Math.min(2.3, (cw - 2 * inset) / h1.offsetWidth, (0.4 * Hn) / h1.offsetHeight)
+  const h1Pose = { dx: inset - a.x, dy: inset - a.y, s: s1 }
 
   const tl = sec.querySelector<HTMLElement>('.tiles')!
   const b = offsetIn(tl, sec)

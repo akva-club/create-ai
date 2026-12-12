@@ -47,7 +47,7 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, chat, br
           </div>
           <h1 className="sec-h1">{sec.title}</h1>
           <p className="desc mini-hide">{sec.desc}</p>
-          <dl className="tiles">
+          <dl className="tiles mini-hide">
             {tiles.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
