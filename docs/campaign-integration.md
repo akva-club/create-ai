@@ -11,7 +11,7 @@ the result. Failed operations persist `FAILED` with no substituted result and ra
 a domain error. Unexpected bugs propagate with their original cause.
 
 The client sends `POST /api/chat` with streaming and thinking disabled, the Pydantic
-output schema, an explicit context window (`num_ctx` 12288), a bounded output-token
+output schema, an explicit context window (`num_ctx` 6144 or 12288 based on input size), a bounded output-token
 budget (`num_predict` 900), and instructions to produce English JSON. A context
 longer than 22776 characters, two per token of the window left after output, is
 refused before the request, so the model never sees a silently truncated prompt. It

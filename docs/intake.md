@@ -130,8 +130,10 @@ input to search and campaigns. Conversations do not train or change the model.
 
 Ollama uses `OLLAMA_BASE_URL` and `OLLAMA_MODEL`; the local configured model is
 `qwen3:4b`. The transport is shared with campaign generation. It uses structured
-output, a 12288-token context window, at most 900 generated tokens, and a 60-second
-model timeout. The browser request timeout is 90 seconds to accommodate source I/O.
+output and at most 900 generated tokens. Short requests use a 6144-token window.
+Larger requests retain the 12288-token window. A release generation or edit has
+a 165-second model timeout. The browser allows 195 seconds including source I/O.
+Standalone task analysis retains a 60-second generation limit.
 The instructions include the `CopyRules` plain-text instruction, which names the
 placeholder words validation rejects. The reply may quote the observed source title,
 artist, album or handle verbatim, whole or in part, even when they are not English;

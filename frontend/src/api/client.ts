@@ -13,6 +13,7 @@ export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
+const RELEASE_TIMEOUT_MS = 195_000
 const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate actions { creators plan budget video marketing }'
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
@@ -172,7 +173,7 @@ export class ApiClient implements ProjectApi {
   /** Submit one track or a user-initiated message in the current release. */
   async analyzeIntake(input: IntakeRequest, signal: AbortSignal): Promise<IntakeResponse> {
     await this.session()
-    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', input, 90000, signal))
+    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
   }
 
   /** List the account's stored conversations, newest activity first. */
@@ -192,7 +193,7 @@ export class ApiClient implements ProjectApi {
 
   /** Answer the next message with the stored facts and recent turns as context. */
   async sendConversationMessage(id: string, content: string, signal: AbortSignal, section?: BriefSection, revisionId?: string): Promise<Conversation> {
-    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, section, revisionId }, 90000, signal))
+    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, section, revisionId }, RELEASE_TIMEOUT_MS, signal))
   }
 
   /** Keep exactly these facts; a fact left out is removed. */

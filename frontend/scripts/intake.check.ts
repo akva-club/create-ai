@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
-import { budget } from '../src/board/summary.ts'
+import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
 
 const answer = { task: 'clarification', reply: 'Share a track link.', model: 'fixture-model', source: null,
   sourceToken: null, brief: null, projectId: null, revisionId: null, conversationId: null }
@@ -15,6 +15,9 @@ const preview = { ...answer, task: 'release_planning', reply: brief.freeText, so
 const owned = { ...preview, sourceToken: null, conversationId: 'c1', projectId: 'owned', revisionId: 'revision' }
 assert.equal(isIntakeResponse(preview), true)
 assert.equal(isIntakeResponse(owned), true)
+for (const [section, summary] of Object.entries({creators, plan, budget, video, marketing})) {
+  assert.equal(summary(null, brief).peek[1], brief.actions[section as keyof typeof brief.actions])
+}
 assert.equal(budget(null, brief).tiles[0][1], '430.00 EUR')
 assert.equal(isIntakeResponse({ ...preview, brief: { ...brief, budgetMinor: 0, reserveBps: 0 } }), true)
 for (const value of [null, [], {}, { ...answer, reply: null }, { ...answer, model: '' }, { ...answer, task: 'execute' },

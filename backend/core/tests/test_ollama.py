@@ -46,8 +46,22 @@ class OllamaClientTests(SimpleTestCase):
         self.assertFalse(payload["think"])
         self.assertIn("English", payload["messages"][0]["content"])
         self.assertEqual(
-            payload["options"], {"temperature": 0, "num_ctx": 12288, "num_predict": 900}
+            payload["options"], {"temperature": 0, "num_ctx": 6144, "num_predict": 900}
         )
+
+    def test_larger_prompts_retain_the_full_context_window(self) -> None:
+        """Reserve enough room for UTF-8 input, system instructions and the reply."""
+        envelope = {
+            "done": True,
+            "model": "fixture-model",
+            "message": {"content": valid_copy().model_dump_json()},
+        }
+        self.open.return_value = io.BytesIO(json.dumps(envelope).encode())
+        self.client.generate(
+            {"source": "x" * 5200}, CampaignCopy, task="campaign", timeout_seconds=42
+        )
+        payload = json.loads(self.open.call_args.args[0].data)
+        self.assertEqual(payload["options"]["num_ctx"], 12288)
 
     def test_invalid_or_incomplete_responses_never_produce_copy(self) -> None:
         """Reject invalid envelopes, wrong models, incomplete output, and invalid schemas."""

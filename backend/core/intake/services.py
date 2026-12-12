@@ -25,6 +25,7 @@ from backend.core.intake.sources import source_target
 from backend.core.integrations.ollama import CopyGenerator, GenerationResult
 from backend.core.sessions.services import authenticated
 
+RELEASE_TIMEOUT_SECONDS = 165
 QUOTED_FIELDS = ("title", "artist", "album", "handle")
 QUOTABLE = "the source title, artist, album or handle"
 
@@ -106,7 +107,10 @@ class IntakeService:
             + self.rules.plain_text_instruction(QUOTABLE)
         )
         result = self.generator.generate(
-            context, ReleaseBrief, task="track campaign proposal", timeout_seconds=60
+            context,
+            ReleaseBrief,
+            task="track campaign proposal",
+            timeout_seconds=RELEASE_TIMEOUT_SECONDS,
         )
         brief = result.copy
         self._validate_copy(brief.writing(), source)
@@ -164,7 +168,10 @@ class IntakeService:
             ),
         }
         result = self.generator.generate(
-            context, BriefDiscussion, task="release discussion", timeout_seconds=60
+            context,
+            BriefDiscussion,
+            task="release discussion",
+            timeout_seconds=RELEASE_TIMEOUT_SECONDS,
         )
         self._validate_copy([result.copy.reply], release.source)
         if result.copy.changes is not None:
