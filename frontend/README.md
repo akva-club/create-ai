@@ -31,7 +31,7 @@ keeps the submitted link available for a deliberate retry.
 Guests keep signed proposals locally. Signed-in users receive a project ID,
 brief revision ID and conversation ID from that one submission. Signing in moves
 guest conversations to the account using the signed source and latest proposal.
-Card and board chats share the same history and support optional questions and
+The board chat keeps the conversation history and supports optional questions and
 edits. Opening a card never sends a message. See [intake](../docs/intake.md).
 
 Account tools include creator search, metrics, audience checks, shortlists and

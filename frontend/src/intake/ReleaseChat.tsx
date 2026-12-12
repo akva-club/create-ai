@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
-import type { BriefSection, Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
+import type { Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import { chatContext } from './intake'
@@ -16,7 +16,7 @@ export interface ReleaseChatState {
   saveFacts(values: Pick<ConversationFact, 'key' | 'value'>[]): Promise<void>
   pending: boolean
   error: string
-  send(text: string, section?: BriefSection): Promise<boolean>
+  send(text: string): Promise<boolean>
 }
 
 /** Share one conversation across the board and its cards, including navigation during a reply. */
@@ -76,7 +76,7 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
   }
 
   /** Send only user-initiated turns. Keep the existing board on failure. */
-  async function send(content: string, section?: BriefSection): Promise<boolean> {
+  async function send(content: string): Promise<boolean> {
     const current = conversation?.result
     if (!conversation || (!account && !current?.sourceToken) || pending || !content.trim() || request.current) return false
     const controller = new AbortController()
@@ -86,7 +86,7 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
     try {
       if (account) {
         const updated = await getApiClient().sendConversationMessage(
-          account.id, content.trim(), controller.signal, section, current?.revisionId ?? undefined,
+          account.id, content.trim(), controller.signal, current?.revisionId ?? undefined,
         )
         if (controller.signal.aborted) return false
         restore(updated)
@@ -95,7 +95,7 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
       }
       if (!current?.sourceToken) throw new Error('Release context is missing.')
       const result = await getApiClient().analyzeIntake({
-        messages: chatContext(conversation.messages, content.trim()), section, sourceToken: current.sourceToken,
+        messages: chatContext(conversation.messages, content.trim()), sourceToken: current.sourceToken,
       }, controller.signal)
       if (controller.signal.aborted) return false
       if (!result.brief || result.projectId !== current.projectId || result.source?.url !== current.source?.url) {
@@ -118,10 +118,9 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
   return { conversation, account, start, pending, error, send, saveFacts, stop: (): void => request.current?.abort() }
 }
 
-/** Show optional chat under the brief or in the selected card without prompting on entry. */
-export function ReleaseChat({ chat, section, label }: {
+/** Show optional chat under the brief without prompting on entry. */
+export function ReleaseChat({ chat, label }: {
   chat: ReleaseChatState
-  section?: BriefSection
   label: string
 }): ReactNode {
   const [text, setText] = useState('')
@@ -151,11 +150,11 @@ export function ReleaseChat({ chat, section, label }: {
   /** Keep failed messages editable for an intentional retry. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (await chat.send(text, section)) setText('')
+    if (await chat.send(text)) setText('')
   }
 
   return <div className="release-chat">
-    {chat.account && (section || !chat.conversation?.result?.brief) && <ConversationFacts
+    {chat.account && !chat.conversation?.result?.brief && <ConversationFacts
       facts={chat.account.facts} disabled={chat.pending} onSave={chat.saveFacts} />}
     {!!messages?.length && <div className="release-log" role="log" ref={log} aria-label="Release conversation">
       {messages.map((message, index): ReactNode => <p key={index} className={message.role}>

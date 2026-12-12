@@ -21,7 +21,7 @@ the processed prompt. The start date is the day the draft began. A link that is 
 a track returns `result` with an ordinary answer. `POST /api/intake/` serves chat
 about an existing release and links that are not tracks; it refuses a new track.
 The finished brief opens with its five cards.
-Choosing a card sets the topic for later chat. Navigation never starts generation,
+Cards show the brief without a chat. Navigation never starts generation,
 creator outreach, publishing, research or spending.
 
 ```json
@@ -140,8 +140,8 @@ After sign-in the browser stores its conversations in the account. Guest chats w
 conversation move into the account, and the account's conversations from other devices
 appear in the history. Deleting a chat in the history deletes its stored conversation.
 The brief chat of a signed-in account continues the same stored conversation, so the
-model keeps the facts in memory and does not ask for them again. The card chat lets the user
-review, edit, add or remove kept facts. The saved brief remains the only
+model keeps the facts in memory and does not ask for them again. Before the brief, the chat lets
+the user review, edit, add or remove kept facts. The saved brief remains the only
 input to search and campaigns. Conversations do not train or change the model.
 
 ## Model and browser behavior
