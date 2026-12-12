@@ -58,3 +58,8 @@
     gap: 4px;
   }
 }
+.pl-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
