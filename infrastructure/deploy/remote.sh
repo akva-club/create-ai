@@ -90,6 +90,13 @@ if os.getuid() == 0:
 PY
     chmod 600 "$deploy_root/.env"
   fi
+  # The app containers run as LOCAL_UID:LOCAL_GID from .env, which can change after the
+  # first deploy; keep their writable data folders owned by that user on every deploy.
+  if [[ $(id -u) -eq 0 ]]; then
+    app_uid=$(sed -n 's/^LOCAL_UID=//p' "$deploy_root/.env")
+    app_gid=$(sed -n 's/^LOCAL_GID=//p' "$deploy_root/.env")
+    chown -R "${app_uid:-1000}:${app_gid:-1000}" "$deploy_root/data/uploads" "$deploy_root/data/browser"
+  fi
   printf 'BACKEND_IMAGE=%s\nBROWSER_IMAGE=%s\n' "$primary_image" "$browser_image" > "$deploy_root/backend.images.env.pending"
   compose=(docker --config "$registry_config" compose --project-directory "$deploy_root" \
     --env-file "$deploy_root/.env" --env-file "$deploy_root/production.env" \
