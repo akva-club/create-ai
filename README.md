@@ -1,6 +1,6 @@
 # AKVA CLUB
 
-A modular Django API for music campaign projects, saved creator evidence, budgets,
+A modular Django API for promotion projects, saved creator evidence, budgets,
 outreach drafts, and campaign generation. The ASGI web service runs with Uvicorn in
 its own Docker container alongside PostgreSQL 17 and isolated browser infrastructure.
 
@@ -72,8 +72,8 @@ for callback, CSRF, account isolation, and logout behavior.
 
 Local frontend and Qwen setup is documented in [local testing](docs/local-testing.md).
 
-Submit one supported track URL for a Qwen campaign proposal, estimated budget and
-five cards. A guest receives a signed preview. A signed-in user receives a saved
+Submit a supported music, YouTube or TikTok link for a campaign proposal, estimated
+budget and five cards. Metadata guides the choice of a song, blog, news, tutorial or other campaign. A guest receives a signed preview. A signed-in user receives a saved
 project, brief and linked conversation. See [intake and parsing limits](docs/intake.md).
 
 Read [release marketing](docs/marketing.md) for channel discovery, the saved strategy,
@@ -119,7 +119,7 @@ in [AGENTS.md](AGENTS.md).
 
 | Module under `backend/core/` | Responsibility |
 | --- | --- |
-| `intake` | Track inspection, release proposals, grounded chat and account history |
+| `intake` | Source inspection, campaign proposals, grounded chat and account history |
 | `projects` | Project ownership, creation, history, and exports |
 | `briefs` | Structured validation and sequential brief revisions |
 | `creators` | Saved creator membership, shortlist, rates, and budget |

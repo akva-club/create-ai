@@ -6,5 +6,13 @@ from backend.core.common.types import JsonObject
 def brief_payload(brief: BriefRevision) -> JsonObject:
     """Project the saved brief identity, version, and fields into the public contract."""
     return public(
-        "BriefRevision", {"actions": None, **brief.data, **stamp(brief), "version": brief.version}
+        "BriefRevision",
+        {
+            "promotion": "track",
+            "actions": None,
+            "estimate": None,
+            **brief.data,
+            **stamp(brief),
+            "version": brief.version,
+        },
     )

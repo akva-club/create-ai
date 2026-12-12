@@ -9,7 +9,7 @@ import { conversationSession, importable } from './conversations'
 import { load, save, type Session, type ReleaseConversation } from '../sessions/persist'
 import { Thinking } from '../common/ui'
 
-const INTAKE_STEPS = ['Reading your message', 'Fetching source data', 'Analyzing the release', 'Matching genre and audience', 'Drafting a reply']
+const INTAKE_STEPS = ['Reading your message', 'Fetching source data', 'Reviewing your project', 'Finding your audience', 'Drafting a reply']
 const BRIEF_STEPS = ['Reading your answer', 'Updating the brief', 'Checking what is still missing', 'Drafting the next question']
 
 export interface ReleaseChatState {

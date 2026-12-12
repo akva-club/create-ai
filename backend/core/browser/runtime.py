@@ -155,14 +155,16 @@ class BrowserSession:
         if url.startswith("https://www.bing.com/search?"):
             links: JsonValue = await page.locator("#b_results h2 a").evaluate_all(
                 "nodes => nodes.slice(0, 5).map(a => "
-                "({title: a.innerText.slice(0, 200), url: a.href}))"
+                "({title: a.textContent.trim().slice(0, 200), url: a.href}))"
             )
             await database_sync_to_async(self.state.emit)("search_results", {"results": links})
             if not links:
                 raise DomainError(
                     "SEARCH_BLOCKED", "The search engine returned no extractable results."
                 )
-            results = destinations(links)
+            results = destinations(
+                links, self.current.input.get("subject", "") if self.current else ""
+            )
         return results
 
     async def inspect_results(self, page: Page, urls: list[str]) -> None:
@@ -204,8 +206,25 @@ class BrowserSession:
         """Apply guidance at action boundaries; SessionState owns the durable navigation budget."""
         if not await self.wait_for_action():
             return
-        results = await self.navigate(page, target)
+        reference = (
+            self.current.input.get("reference") if self.current and self.current.input else None
+        )
+        try:
+            results = await self.navigate(page, target)
+        except DomainError as error:
+            if not reference or error.code not in {
+                "SEARCH_BLOCKED",
+                "PAGE_TOO_LARGE",
+                "SOURCE_UNAVAILABLE",
+            }:
+                raise
+            await database_sync_to_async(self.state.emit)(
+                "source_error", {"url": navigation_url(target), "code": error.code}
+            )
+            results = []
         if self.current and self.current.input and self.current.input.get("automatic"):
+            if reference:
+                results = list(dict.fromkeys([reference, *(results or [])]))[:3]
             if results is not None:
                 await self.inspect_results(page, results)
             if not self.requested_stop:

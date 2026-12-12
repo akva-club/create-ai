@@ -3,8 +3,9 @@ import { Check, RotateCcw } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { DomainError, errorText } from '../api/errors'
 import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
+import { isMusic } from '../briefs/promotion'
 import { euro } from '../common/format'
-import { Badge, Empty, Button, ErrorText } from '../common/ui'
+import { Empty, Button, ErrorText } from '../common/ui'
 import { Allocation } from './budget/Allocation'
 import { Expenses } from './budget/Expenses'
 import { Packages } from './budget/Packages'
@@ -20,11 +21,14 @@ interface Props {
 
 const tabs = ['Overview', 'Creators', 'Simulator', 'Expenses'] as const
 type Tab = typeof tabs[number]
+const tabNames: Record<Tab, string> = {
+  Overview: 'My budget', Creators: 'Creator fees', Simulator: 'Compare options', Expenses: 'Expenses',
+}
 
 /** Keep the board on its persisted version until one complete, server-validated edit succeeds. */
 export default function Budget(props: Props): ReactNode {
   const { project } = props
-  if (!project.brief || !project.budget) return <Empty title="A brief comes first">Save the release brief to start budgeting.</Empty>
+  if (!project.brief || !project.budget) return <Empty title="A brief comes first">Save the project brief to start budgeting.</Empty>
   return <Planner key={project.budget.version} brief={project.brief} saved={props} />
 }
 
@@ -41,7 +45,8 @@ export function Planner({ brief, saved }: { brief: ReleaseBrief | BriefRevision;
   const container = useRef<HTMLFieldSetElement>(null)
   const totals = summarize(draft)
   const evidence = useMemo(() => project ? evidenceFor(project) : new Map(), [project])
-  const changed = !project?.budget?.plan || JSON.stringify(draft) !== JSON.stringify(initial)
+  const edited = JSON.stringify(draft) !== JSON.stringify(initial)
+  const changed = !project?.budget?.plan || edited
   const newBrief = draft.budgetMinor !== initial.budgetMinor || draft.reserveBps !== initial.reserveBps
   const edit = (changes: Partial<Draft>): void => {
     setError('')
@@ -71,10 +76,9 @@ export function Planner({ brief, saved }: { brief: ReleaseBrief | BriefRevision;
   }
   return <div className="bu">
     <div className="bu-line">
-      <nav aria-label="Budget tools" className="bu-nav">
-        {tabs.map(name => <button type="button" key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
-      </nav>
-      <Badge tone={changed ? 'warn' : 'ok'}>{changed ? 'Preview' : 'Applied to campaign'}</Badge>
+      <select className="tool-select" aria-label="Budget tools" value={tab} onChange={event => setTab(event.target.value as Tab)}>
+        {tabs.map(name => <option key={name} value={name}>{tabNames[name]}</option>)}
+      </select>
     </div>
     <fieldset ref={container} key={reset} disabled={busy}>
       <legend className="sr-only">Campaign budget in euros</legend>
@@ -82,12 +86,12 @@ export function Planner({ brief, saved }: { brief: ReleaseBrief | BriefRevision;
       <div data-tab="Creators" hidden={tab !== 'Creators'}>{project
         ? <Packages {...{ project, draft, totals, evidence }} update={packages => edit({ packages })} />
         : <Empty title="Save this brief first">Sign in and shortlist creators to compare their offers.</Empty>}</div>
-      <div data-tab="Simulator" hidden={tab !== 'Simulator'}><Simulator {...{ draft, totals, evidence, edit, editPlan }} /></div>
+      <div data-tab="Simulator" hidden={tab !== 'Simulator'}><Simulator music={isMusic(brief)} {...{ draft, totals, evidence, edit, editPlan }} /></div>
       <div data-tab="Expenses" hidden={tab !== 'Expenses'}><Expenses {...{ draft, totals, editPlan }} start={brief.startDate} /></div>
     </fieldset>
     <footer className="bu-footer">
-      {!saved && <p>Guest preview · Sign in to save a campaign. Closing this page discards the preview.</p>}
-      {saved && newBrief && <p className="bu-warn">Changing the total or reserve starts a new brief version. Earlier searches and plans stay in history. New plans need fresh search evidence for creator assignments.</p>}
+      {!saved && <p>Sign in to save changes before leaving.</p>}
+      {saved && newBrief && <p className="bu-warn">This change creates a new brief. Run a fresh search to assign creators to new plans.</p>}
       {totals.unknown > 0 && <p className="bu-warn">Remaining excludes {totals.unknown} unpriced {totals.unknown === 1 ? 'creator' : 'creators'}.</p>}
       {!!totals.issues.length && <p className="bu-warn" role="alert">{totals.issues.join(' ')}</p>}
       <ErrorText>{error}</ErrorText>
@@ -96,8 +100,8 @@ export function Planner({ brief, saved }: { brief: ReleaseBrief | BriefRevision;
           <div><span className="label">Remaining</span><strong className={totals.remaining < 0 ? 'bu-warn' : ''}>{euro(totals.remaining)}</strong></div></div>
         <div className="bu-wrap">
           {stale ? <Button onClick={saved?.reload}>Reload saved budget</Button> : <>
-            <Button icon={<RotateCcw size={14} />} disabled={busy} onClick={() => { edit(initial); setReset(n => n + 1) }}>Reset</Button>
-            {saved && <Button variant="primary" icon={<Check size={16} />} busy={busy && 'Applying…'} disabled={!changed || !!totals.issues.length} onClick={apply}>Apply to campaign</Button>}
+            {edited && <Button icon={<RotateCcw size={14} />} disabled={busy} onClick={() => { edit(initial); setReset(n => n + 1) }}>Reset</Button>}
+            {saved && <Button variant="primary" icon={<Check size={16} />} busy={busy && 'Applying…'} disabled={!changed || !!totals.issues.length} onClick={apply}>Save budget</Button>}
           </>}
         </div>
       </div>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { DailyResult, MarketingStrategy, Opportunity, Project } from '../src/api/types'
-import { pitchFor, queryFor, sampleFor, shiftDay, summarize } from '../src/marketing/insights.ts'
+import { channelsFor, pitchFor, queryFor, sampleFor, shiftDay, summarize } from '../src/marketing/insights.ts'
 
 const project = {
   title: 'Night Light', artist: 'North', sourceUrl: 'https://open.spotify.com/track/abc',
@@ -19,6 +19,12 @@ assert.equal(queryFor(project, 'Playlist'), 'House dance playlist curator submit
 assert.match(queryFor(project, 'Radio', 'NL'), /Netherlands$/)
 assert.match(queryFor(project, 'Mentions', ''), /^"North" "Night Light"/)
 assert.doesNotMatch(queryFor(project, 'Trends'), /Private/)
+const news: Project = { ...project, artist: '', title: 'Town hall', sourceUrl: null,
+  brief: { ...project.brief!, promotion: 'news', genre: 'Local news', keywords: ['Town hall'] } }
+assert.equal(channelsFor(news).Playlist, undefined)
+assert.doesNotMatch(queryFor(news, 'Social'), /music|playlist/i)
+assert.doesNotMatch(pitchFor(news, { channel: 'Social', url: 'https://example.org/', matches: ['news'] } as Opportunity,
+  { participation: 'Please share the update.' } as MarketingStrategy), /music|playlist|release/i)
 const sample = sampleFor(project)
 assert.equal(sample.size, 2)
 assert.deepEqual(sample.tags, [['#house', 2]])

@@ -29,7 +29,9 @@ def validate_brief(data: JsonObject) -> BriefData:
     if any(not valid_country_code(c) for c in data["targetCountries"]):
         invalid("Countries must use uppercase ISO alpha-2 codes.")
     if not data["genre"] or not any(data[k] for k in ("keywords", "languages", "targetCountries")):
-        invalid("A genre and at least one keyword, language, or target country are required.")
+        invalid(
+            "A topic or genre and at least one keyword, language, or target country are required."
+        )
     integer(data.get("budgetMinor"))
     integer(data.get("reserveBps"), 10000)
     try:
@@ -57,9 +59,19 @@ def append_brief(
     latest = project.briefs.first()
     if previous_id is not None and (latest is None or str(latest.pk) != previous_id):
         raise DomainError("STALE_BRIEF", "The brief changed. Reload the release before editing.")
+    if latest and "promotion" in latest.data:
+        data["promotion"] = latest.data["promotion"]
     if latest and "actions" in latest.data and "actions" not in data:
         # A structured GraphQL edit keeps the recommendations attached to this release.
         data["actions"] = latest.data["actions"]
+    if latest and latest.data.get("estimate"):
+        if any(
+            data[key] != latest.data[key]
+            for key in ("budgetMinor", "reserveBps", "targetCountries")
+        ):
+            data["estimate"] = None
+        else:
+            data.setdefault("estimate", latest.data["estimate"])
     if "actions" in data:
         try:
             ReleaseBrief.model_validate(data)

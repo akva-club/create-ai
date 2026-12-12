@@ -6,6 +6,7 @@ import { forecast, optimize, type Evidence } from './forecast'
 import { cost, maxMoney, redistribute, type Draft, type EditPlan, type Totals } from './planner'
 
 interface Props {
+  music: boolean
   draft: Draft
   totals: Totals
   evidence: Evidence
@@ -16,7 +17,7 @@ interface Props {
 const count = (value: number | null): string => value == null ? '—' : value.toLocaleString('en-GB')
 
 /** Compare a feasible mix with the current draft. Previewing a mix never changes a package. */
-export function Simulator({ draft, totals, evidence, edit, editPlan }: Props): ReactNode {
+export function Simulator({ music, draft, totals, evidence, edit, editPlan }: Props): ReactNode {
   const { plan, packages, budgetMinor } = draft
   const [rangeMax] = useState(Math.min(maxMoney, Math.max(100000, budgetMinor * 2)))
   const rows = packages.filter(row => row.included)
@@ -46,18 +47,20 @@ export function Simulator({ draft, totals, evidence, edit, editPlan }: Props): R
     {!!packages.length && <section className="bu-box">
       <div className="bu-line"><h2>Selected creator scenarios</h2>
         <span>{rows.length} selected · {rows.reduce((n, item) => n + item.posts, 0)} videos</span></div>
-      <div className="bu-fields">
-        <Amount label="Views to sound uses" percent optional value={plan.soundBps} update={soundBps => editPlan({ soundBps })} />
-        <Amount label="Views to streams" percent optional value={plan.streamBps} update={streamBps => editPlan({ streamBps })} />
-      </div>
-      <p>Use your own conversion rates from earlier campaigns. Blank fields leave results unknown.</p>
+      {music && <>
+        <div className="bu-fields">
+          <Amount label="Views to sound uses" percent optional value={plan.soundBps} update={soundBps => editPlan({ soundBps })} />
+          <Amount label="Views to streams" percent optional value={plan.streamBps} update={streamBps => editPlan({ streamBps })} />
+        </div>
+        <p>Use your own conversion rates from earlier campaigns. Blank fields leave results unknown.</p>
+      </>}
       {scenarios[1].views === null && <p className="bu-warn">Select creators with saved video metrics to calculate combined views.</p>}
       <div className="bu-scenarios">{scenarios.map(s => <div key={s.label}>
         <span className="label">{s.label}</span>
         <strong>{count(s.views)} <small>views</small></strong>
         <dl>{[
           ['Engagements', count(s.engagements)], ['Creator CPM', euro(s.cpm)],
-          ['Sound uses', count(s.soundUses)], ['Cost per use', euro(s.costPerUse)], ['Streams', count(s.streams)],
+          ...(music ? [['Sound uses', count(s.soundUses)], ['Cost per use', euro(s.costPerUse)], ['Streams', count(s.streams)]] : []),
         ].map(([label, value]) => <div className="bu-line" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </div>)}</div>
       <p>Each package repeats its creator’s recent video views for the selected number of posts. Quartiles need at least three measured videos each. Engagements use median engagement rates. CPM uses package costs per thousand views. Audiences may overlap.</p>

@@ -22,7 +22,7 @@ def publish(brief: BriefRevision, request: Publish) -> None:
     links: dict[str, str] = {}
     for url in request.urls:
         target = source_target(url)
-        if not target or target.kind != "track" or target.provider in links:
+        if not target or target.kind == "tiktok_profile" or target.provider in links:
             invalid("Use one supported track URL per music service.")
         links[target.provider] = target.url
     page, created = ListeningPage.objects.get_or_create(

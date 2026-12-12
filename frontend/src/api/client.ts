@@ -19,7 +19,9 @@ const RELEASE_TIMEOUT_MS = 80_000
 // Research writes up to three ideas, one model call of at most 60 s each, after reading the pages.
 const RESEARCH_TIMEOUT_MS = 230_000
 const REGROUP_TIMEOUT_MS = 200_000
-const BRIEF = 'id version createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate actions { creators plan budget video marketing }'
+const BRIEF = `id version promotion createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate
+  actions { creators plan budget video marketing }
+  estimate { postsPerMarket postCapMinor productionMinor promotionMinor rationale }`
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
   matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
     profile { providerId handle displayName bio profileUrl followerCount followingCount likeCount verified avatarUrl provenance { ${PROVENANCE} } }
@@ -203,9 +205,9 @@ export class ApiClient implements ProjectApi {
     return parseBrowserJob(await this.request(`/browser/${encodeURIComponent(id)}/`, 'POST', command))
   }
 
-  /** Start a track brief from the link, or run its next step; each call makes at most one model request. */
+  /** Start a campaign brief from the link, or run its next step; each call makes at most one model request. */
   async draftBrief(input: BriefDraftRequest, signal: AbortSignal): Promise<BriefDraftResponse> {
-    await this.session()
+    if ('messages' in input) await this.session()
     return parseDraftResponse(await this.request<unknown>('/intake/draft/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
   }
 

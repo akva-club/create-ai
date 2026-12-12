@@ -1,6 +1,7 @@
+import { isMusic } from '../briefs/promotion.ts'
 import type { DailyResult, MarketingChannel, MarketingStrategy, Opportunity, Project } from '../api/types'
 
-export const searches: Record<MarketingChannel, string> = {
+const searches: Record<MarketingChannel, string> = {
   Playlist: 'playlist curator submit music',
   Press: 'music blog new release submissions',
   Community: 'music community Discord Reddit Facebook promotion rules',
@@ -14,6 +15,21 @@ export const searches: Record<MarketingChannel, string> = {
   Mentions: 'music review playlist',
 }
 
+const creatorSearches = {
+  Community: 'community groups discussion rules',
+  Social: 'short video pages features submissions',
+  Press: 'blogs newsletters guest contributions',
+  Brand: 'creator partnerships collaborations',
+  Submissions: 'guest submissions editorial guidelines',
+  Trends: 'recent short video formats and trends',
+  Mentions: 'posts and coverage',
+}
+
+/** Restrict music-specific outlets and vocabulary to recording campaigns. */
+export function channelsFor(project: Project): Partial<Record<MarketingChannel, string>> {
+  return isMusic(project.brief) ? searches : creatorSearches
+}
+
 /** Compose a public query without leaking private instructions, budget, or chat. */
 export function queryFor(project: Project, channel: MarketingChannel, market = project.brief?.targetCountries[0] ?? ''): string {
   const b = project.brief
@@ -21,7 +37,7 @@ export function queryFor(project: Project, channel: MarketingChannel, market = p
   const terms = channel === 'Mentions' ? [project.artist, project.title].filter(Boolean).map(term => `"${term}"`)
     : [b.genre, b.keywords.find(term => !term.toLowerCase().includes(b.genre.toLowerCase()))]
   const regions = new Intl.DisplayNames(['en'], { type: 'region' })
-  return [...terms, searches[channel], market && regions.of(market)]
+  return [...terms, channelsFor(project)[channel], market && regions.of(market)]
     .filter(Boolean).join(' ').slice(0, 500)
 }
 
@@ -42,12 +58,13 @@ const requests: Record<MarketingChannel, string> = {
 /** Personalize reusable generated copy without sending captured material to a model. */
 export function pitchFor(project: Project, item: Opportunity, plan: MarketingStrategy): string {
   const release = [project.artist, project.title].filter(Boolean).join(' — ')
-  const subject = `${item.channel === 'Press' ? 'Release for review' : 'Music submission'} · ${release}`
+  const music = isMusic(project.brief)
+  const subject = !music ? `Story idea · ${release}` : `${item.channel === 'Press' ? 'Release for review' : 'Music submission'} · ${release}`
   const recipient = new URL(item.url).hostname.replace(/^www\./, '')
-  const fit = item.matches.length ? `I found your page while looking for ${item.matches.slice(0, 2).join(' and ')} music.` : ''
+  const fit = item.matches.length ? `I found your page while looking for ${item.matches.slice(0, 2).join(' and ')}${music ? ' music' : ''}.` : ''
   const angle = item.channel === 'Press' ? plan.press : ['Social', 'Community', 'Trends'].includes(item.channel) ? plan.participation : plan.pitch
   return [subject, `Hello ${recipient} team,`, [fit, release + '.', angle].filter(Boolean).join(' '),
-    requests[item.channel], project.sourceUrl, project.artist].filter(Boolean).join('\n\n')
+    music ? requests[item.channel] : 'Would this be useful to your audience?', project.sourceUrl, project.artist].filter(Boolean).join('\n\n')
 }
 
 /** Compare distinct videos and recurring tags only within the latest saved brief sample. */

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { getApiClient } from '../api/client'
 import type { BrowserControl, BrowserJob } from '../api/types'
-import { browserObject, parseBrowserJob, TERMINAL_BROWSER_STATES } from './contracts'
+import { TERMINAL_BROWSER_STATES } from './contracts'
+import { useBrowserStream } from './useBrowserStream'
 import { notice } from '../common/notices'
 import { STATUS_LABEL } from '../common/format'
 
@@ -11,69 +12,15 @@ export function BrowserResearch({ jobId, automatic }: { jobId: string; automatic
   const [api] = useState(getApiClient)
   const [job, setJob] = useState<BrowserJob | null>(null)
   const [open, setOpen] = useState(false)
-  const [image, setImage] = useState('')
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
   const [guidance, setGuidance] = useState('')
   const [error, setError] = useState('')
-  const [connected, setConnected] = useState(false)
   const [pending, setPending] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [activity, setActivity] = useState('')
-  const [results, setResults] = useState<{ title: string; url: string }[]>([])
-  const frameUrl = useRef('')
   const commandRetry = useRef<{ id: string; payload: BrowserControl } | null>(null)
   const active = job !== null && !TERMINAL_BROWSER_STATES.has(job.status)
 
-  useEffect(() => {
-    if (!open || !job || TERMINAL_BROWSER_STATES.has(job.status)) return
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(`${protocol}//${location.host}/api/browser/${encodeURIComponent(job.id)}/stream/`)
-    socket.binaryType = 'arraybuffer'
-    let live = true
-    socket.onopen = () => { if (live) { setConnected(true); setError('') } }
-    socket.onmessage = (event: MessageEvent<unknown>) => {
-      if (!live) return
-      if (event.data instanceof ArrayBuffer) {
-        const next = URL.createObjectURL(new Blob([event.data], { type: 'image/jpeg' }))
-        if (frameUrl.current) URL.revokeObjectURL(frameUrl.current)
-        frameUrl.current = next
-        setImage(next)
-        return
-      }
-      try {
-        if (typeof event.data !== 'string') throw new Error('Invalid browser stream message.')
-        const payload: unknown = JSON.parse(event.data)
-        if (!browserObject(payload)) throw new Error('Invalid browser stream message.')
-        if (payload.type === 'state') setJob(parseBrowserJob(payload.job))
-        if (payload.type === 'error') setError(String(payload.message))
-        if (payload.type === 'event' && browserObject(payload.data)) {
-          const data = payload.data
-          if (payload.kind === 'pointer' && typeof data.x === 'number' && typeof data.y === 'number') setCursor({ x: data.x, y: data.y })
-          if (payload.kind === 'navigation' && typeof data.url === 'string') setActivity(`Opening ${data.url}`)
-          if (payload.kind === 'guidance_received') setActivity('Guidance received; waiting for a safe action boundary.')
-          if (payload.kind === 'guidance_applied') setActivity('Guidance applied.')
-          if (payload.kind === 'search_results' && Array.isArray(data.results)) {
-            setResults(data.results.filter((item: unknown): item is { title: string; url: string } =>
-              browserObject(item) && typeof item.title === 'string' && typeof item.url === 'string' && /^https:\/\//.test(item.url)))
-          }
-        }
-      } catch (failure: unknown) {
-        setError(failure instanceof Error ? failure.message : 'Invalid browser stream.')
-        socket.close()
-      }
-    }
-    socket.onerror = () => { if (live) setError('The browser stream disconnected. Reconnect to restore its state.') }
-    socket.onclose = (event) => {
-      if (live) {
-        setConnected(false)
-        if (event.code !== 1000) setError('The browser stream closed. Check your session and reconnect.')
-      }
-    }
-    return () => { live = false; socket.close(); setConnected(false) }
-  }, [job?.id, active, attempt, open])
-
-  useEffect(() => () => { if (frameUrl.current) URL.revokeObjectURL(frameUrl.current) }, [])
+  const { connected, activity, results, viewport } = useBrowserStream(open && active ? job.id : null, attempt, setJob, setError)
 
   /** Fetch the saved job only on demand, including captures from completed sessions. */
   async function inspect(): Promise<void> {
@@ -120,10 +67,7 @@ export function BrowserResearch({ jobId, automatic }: { jobId: string; automatic
     <p className="muted small">{automatic ? 'Chromium checks up to three public sources.' : 'Guide an active session with a revised search or a public HTTPS reference.'}</p>
     {job && <>
       <p className="small">{activity}</p>
-      {image && <div className="browser-viewport">
-        <img src={image} alt="Live Chromium page" width={1280} height={800} />
-        {cursor && <span className="agent-pointer" style={{ left: `${cursor.x / 12.8}%`, top: `${cursor.y / 8}%` }}><svg width="18" height="22" viewBox="0 0 18 22" aria-hidden><path d="M1 1v17l5-5 4 8 3-2-4-7h7Z" fill="currentColor" stroke="white" /></svg><b>Agent</b></span>}
-      </div>}
+      {viewport}
       {active && <>
         <div className="browser-toolbar">
           <button type="button" className="btn-ghost" disabled={pending} onClick={() => command(job.status === 'PAUSED' ? 'resume' : 'pause')}>{job.status === 'PAUSED' ? 'Resume' : 'Pause'}</button>

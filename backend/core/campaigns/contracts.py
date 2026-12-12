@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar, Literal
 from pydantic import Field, JsonValue, StringConstraints
 
 from backend.core.briefs.contracts import BriefData
+from backend.core.briefs.promotion import Promotion
 from backend.core.campaigns.evidence import captions
 from backend.core.campaigns.planning import (
     BATCH_SIZE,
@@ -152,6 +153,8 @@ class ContextBundle(ContractModel):
                 "targetRegion",
             )
         }
+        promotion = Promotion(self.brief.get("promotion", "track"))
+        brief["promotion"] = promotion
         if "actions" in self.brief:
             actions = self.brief["actions"]
             brief["proposedSequence"] = actions["plan"]
@@ -195,7 +198,7 @@ class ContextBundle(ContractModel):
             else ""
         )
         return {
-            "track": deepcopy(self.track),
+            "track" if promotion == Promotion.TRACK else "project": deepcopy(self.track),
             "brief": brief,
             "creator_count": len(self.creators),
             "sources": sources,
@@ -230,6 +233,8 @@ class ContextBundle(ContractModel):
                 "Use only allowed_evidence_ids for sources actually used, or an empty list. "
                 "Never invent trends, facts or creators. Omit dates, metrics, prices, "
                 "names and timecodes. "
+                + promotion.guidance()
+                + " "
                 + invite
                 + " For prose only: "
                 + CAMPAIGN_RULES.instruction()

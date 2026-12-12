@@ -1,4 +1,4 @@
-import type { BriefInput, BudgetAdvice, BudgetEditInput, BudgetPlan, CreatorPackageInput, PaymentStatus, Project } from '../../api/types'
+import type { BriefInput, BudgetEstimate, BudgetAdvice, BudgetEditInput, BudgetPlan, CreatorPackageInput, PaymentStatus, Project } from '../../api/types'
 import { euro } from '../../common/format.ts'
 
 export type Draft = Omit<BudgetEditInput, 'version'>
@@ -58,12 +58,20 @@ export function confirmed(status: PaymentStatus): boolean {
   return status === 'Committed' || status === 'Paid'
 }
 
+/** Round the proposed creator cap up to a whole share and distribute the remaining points. */
+function initialSplit(available: number, estimate?: BudgetEstimate | null): Split {
+  if (!estimate || !available) return available <= 10000 ? presets['Organic first'] : presets.Balanced
+  const creators = Math.ceil(100 * (available - estimate.productionMinor - estimate.promotionMinor) / available)
+  const production = Math.min(100 - creators, Math.round(100 * estimate.productionMinor / available))
+  return { creators, production, ads: 100 - creators - production, promo: 0 }
+}
+
 /** Open an editable copy independent of the saved project and of the other board cards. */
-export function draftFor({ budgetMinor, reserveBps }: BriefInput, project?: Project): Draft {
+export function draftFor({ budgetMinor, reserveBps, estimate }: BriefInput & { estimate?: BudgetEstimate | null }, project?: Project): Draft {
   const budget = project?.budget
   const available = budgetMinor - Math.ceil(budgetMinor * reserveBps / 10000)
   const known = budget?.knownCostsMinor ?? 0
-  const initial = available <= 10000 ? presets['Organic first'] : presets.Balanced
+  const initial = initialSplit(available, estimate)
   const split = !budget?.plan && available && known > Math.floor(available * initial.creators / 100)
     ? redistribute(initial, 'creators', Math.ceil(known * 100 / available)) : initial
   return {

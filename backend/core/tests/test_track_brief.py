@@ -98,8 +98,12 @@ def parts() -> dict[type[DraftPart], DraftPart]:
         ),
         IdeaPart: IdeaPart(
             freeText=data["freeText"],
-            budgetMinor=data["budgetMinor"],
-            reserveBps=data["reserveBps"],
+            postsPerMarket=2,
+            postCapEur=150,
+            productionEur=57,
+            promotionEur=30,
+            reservePercent=10,
+            rationale="Compare two indie formats before expanding beyond one market.",
         ),
         LaunchPart: LaunchPart.model_validate(
             {key: actions[key] for key in ("creators", "plan", "budget")}
@@ -132,7 +136,13 @@ def drafted(service: IntakeService, link: IntakeRequest, actor: object = None) -
     """Run every draft step for a link, as the page does, and return the finished answer."""
     step = service.draft(DraftRequest(messages=link.messages), actor, today=TODAY)
     while step.draft is not None:
-        step = service.draft(DraftRequest(draftToken=step.draft.token), actor, today=TODAY)
+        step = service.draft(
+            DraftRequest(
+                draftToken=step.draft.token, researchAction="skip" if step.draft.research else None
+            ),
+            actor,
+            today=TODAY,
+        )
     return step.result
 
 
@@ -298,12 +308,16 @@ class TrackBriefTests(TestCase):
                     break
                 self.assertIsNone(step["draft"]["source"]["album"])
                 body = {"draftToken": step["draft"]["token"]}
+                if step["draft"]["research"]:
+                    body["researchAction"] = "skip"
         result = step["result"]
         project = Project.objects.get(pk=result["projectId"], owner=owner)
         self.assertEqual(project.artist, "")
         self.assertEqual(str(project.briefs.get().pk), result["revisionId"])
         query = {
-            "query": "query($id:ID!){project(id:$id){id brief{id actions{plan}}}}",
+            "query": (
+                "query($id:ID!){project(id:$id){id brief{id actions{plan} estimate{postCapMinor}}}}"
+            ),
             "variables": {"id": result["projectId"]},
         }
         loaded = client.post(
@@ -313,6 +327,7 @@ class TrackBriefTests(TestCase):
             **csrf_headers(client),
         ).json()["data"]["project"]
         self.assertEqual(loaded["brief"]["actions"]["plan"], result["brief"]["actions"]["plan"])
+        self.assertEqual(loaded["brief"]["estimate"]["postCapMinor"], 15000)
         self.assertEqual(loaded["id"], result["projectId"])
         self.assertEqual(loaded["brief"]["id"], result["revisionId"])
 
@@ -481,6 +496,12 @@ class TrackBriefTests(TestCase):
         caller.call.return_value.payload = {
             "aweme_detail": {"desc": "Looks like a song", "music": {}}
         }
+        silent = reader.inspect(
+            source_target("https://www.tiktok.com/@artist/video/1234567890123456789")
+        )
+        self.assertIsNone(silent.title)
+        self.assertEqual((silent.kind, silent.description), ("video", "Looks like a song"))
+        caller.call.return_value.payload = {"aweme_detail": {"music": {}}}
         with self.assertRaises(DomainError):
             reader.inspect(
                 source_target("https://www.tiktok.com/@artist/video/1234567890123456789")

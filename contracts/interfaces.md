@@ -138,11 +138,13 @@ akva-<UUID>.json|md containing project/history/sources. JSON is the default.
 
 ## Public task intake
 
-`POST /api/intake/draft/` builds a track brief in steps of one model call each: it
-returns a signed `draft` to continue or the finished `result`. `POST /api/intake/`
-accepts bounded alternating conversation messages about a release, or a link that
-is not a track. Both require CSRF. Guest
-replies include a signed continuation. Authenticated track submissions create a
+`POST /api/intake/draft/` routes supported links by metadata. The signed `draft`
+identifies the promotion as `track`, `blog`, `news`, `education` or `other`.
+For a null promotion send the user's choice with the draft token. Each generation
+step makes one model call. The finished `result` includes the selected promotion
+on the brief. GraphQL exposes it as `BriefRevision.promotion`.
+`POST /api/intake/` accepts bounded conversations and standalone profile analysis.
+Both require CSRF. Guest replies include a signed continuation. Account submissions create a
 project, brief revision and conversation, returning their IDs. The conversation
 payload includes the current release. A message on that conversation requires
 the current revision ID. See [the intake contract](../docs/intake.md).

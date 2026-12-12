@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
-import type { BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
+import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, ReleaseBrief } from '../api/types'
+import { isMusic } from '../briefs/promotion'
 import Brief from '../briefs/Brief'
 import { Loading } from '../common/ui'
+import { ArtistBrowser } from '../intake/ArtistBrowser'
 import { BriefProgress } from '../intake/BriefProgress'
 import { releaseFromResult } from '../intake/conversations'
 import { ReleaseChat, type ReleaseChatState } from '../intake/ReleaseChat'
@@ -16,18 +18,20 @@ import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 export type Release = SavedRelease
 
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
-export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
+export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk }: {
   release: Release | null
   project: ProjectState
   chat: ReleaseChatState
   brief: ReleaseBrief | BriefRevision | null
   onCreate(release: Release): void
+  onPlan(): void
   /** The chat opens (the board fits the full-size release block) or closes back to the bare field. */
   onTalk(open: boolean): void
 }): ReactNode {
   const [text, setText] = useState((): string => load().text)
   const [pending, setPending] = useState(false)
   const [draft, setDraft] = useState<BriefDraft | null>(null)
+  const [browser, setBrowser] = useState<ArtistSearch | null>(null)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [fileError, setFileError] = useState('')
@@ -69,6 +73,7 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
     const bare = talking ? null : event.currentTarget.querySelector('.ask-row')
     opened.current = bare ? rowPlace(bare) : null
     if (!talking) onTalk(true)
+    setBrowser(null)
     setDraft(null)
     void build({ messages: [{ role: 'user', content: url }], allowPaidSources: paid })
   }
@@ -85,10 +90,23 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
       while ('draft' in step) {
         if (controller.signal.aborted) return
         setDraft(step.draft)
+        if (step.draft.promotion === null) return
+        const search = step.draft.research
+        if (search || !step.draft.source.artistSources?.length) setBrowser(search)
+        if (search?.code) {
+          setError(search.message)
+          return
+        }
+        if (search) {
+          // A disconnected or collapsed viewer must not stall the draft.
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 2000))
+          if (controller.signal.aborted) return
+        }
         step = await api.draftBrief({ draftToken: step.draft.token }, controller.signal)
       }
       if (controller.signal.aborted) return
       setDraft(null)
+      setBrowser(null)
       const release = releaseFromResult(step.result)
       if (release) onCreate(release)
       else onTalk(false)
@@ -96,8 +114,10 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
     } catch (failure: unknown) {
       if (!controller.signal.aborted) setError(errorText(failure))
     } finally {
-      request.current = null
-      setPending(false)
+      if (request.current === controller) {
+        request.current = null
+        setPending(false)
+      }
     }
   }
 
@@ -121,24 +141,38 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
     }
   }
 
-  /** Drop the unfinished brief and return to the bare field with the link. */
+  /** Skip only browser work, keeping the inspected link and any paid lookup. */
+  function skipResearch(): void {
+    if (!draft?.research) return
+    request.current?.abort()
+    void build({ draftToken: draft.token, researchAction: 'skip' })
+  }
+
+  /** Cancel any known browser job and return to the original link. */
   function stop(): void {
     request.current?.abort()
+    request.current = null
+    setPending(false)
+    if (draft?.research?.jobId && !draft.research.code) {
+      void getApiClient().draftBrief({ draftToken: draft.token, researchAction: 'skip' }, AbortSignal.timeout(15000))
+        .catch((failure: unknown): void => setFileError(errorText(failure)))
+    }
     setDraft(null)
+    setBrowser(null)
     setError('')
     onTalk(false)
   }
 
-  const clip = <label className={`ask-attach${uploading || pending ? ' busy' : ''}`} title={uploading ? 'Uploading…' : 'Attach WAV/MP3'}>
+  const clip = <label className={`ask-attach${uploading || pending || draft ? ' busy' : ''}`} title={uploading ? 'Uploading…' : 'Attach WAV/MP3'}>
     <Paperclip size={18} aria-hidden />
-    <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-label="Attach WAV/MP3" disabled={uploading || pending}
+    <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-label="Attach WAV/MP3" disabled={uploading || pending || !!draft}
       onChange={(event): void => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void attach(file) }} />
   </label>
 
   const linkRow = <div className="ask-row">
     {clip}
     <input type="url" pattern="https?://.+" required value={text} onChange={(event): void => setText(event.target.value)}
-      placeholder="Paste a track link or attach WAV/MP3" aria-label="Track link" maxLength={2000} aria-invalid={!!error} autoFocus />
+      placeholder="Paste a music, YouTube or TikTok link" aria-label="Project link" maxLength={2000} aria-invalid={!!error} autoFocus />
     <button type="submit" className={paid ? 'btn-primary paid-link' : 'btn-primary square'} disabled={!text.trim()}
       aria-label={paid ? 'Get brief for up to one credit' : 'Get brief'}>{paid && '1 credit'}<ArrowUp size={18} /></button>
   </div>
@@ -150,15 +184,22 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
     <div className="release-chat opening">
       <div className="release-log" role="log" aria-label="Release conversation">
         <p className="user"><b>You</b> {text.trim()}</p>
-        <BriefProgress draft={draft} pending={pending} error={draft ? error : ''} onRetry={(): void => { if (draft && !request.current) void build({ draftToken: draft.token }) }} />
+        <BriefProgress draft={draft} pending={pending} error={draft ? error : ''} onSkip={skipResearch}
+          onChoose={promotion => {
+            if (draft && !request.current) void build({ draftToken: draft.token, promotion })
+          }}
+          onRetry={(): void => {
+            if (draft && !request.current) void build({ draftToken: draft.token, ...(draft.research?.code ? { researchAction: 'retry' } : {}) })
+          }} />
       </div>
       {error && !draft && <p className="err" role="alert">{error}</p>}
-      {pending ? <div className="ask-row">
+      {pending || draft ? <div className="ask-row">
         {clip}
-        <input type="text" aria-label="Ask a question or add details" placeholder="Ask a question or add details" disabled />
+        <input type="text" aria-label="Project link" value={text} disabled />
         <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={stop}><Square size={15} /></button>
       </div> : linkRow}
     </div>
+    {browser?.jobId && <ArtistBrowser search={browser} sources={draft?.source.artistSources} />}
   </form>
 
   if (!release && chat.account) return <section className="ask intake has-result">
@@ -167,7 +208,7 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
 
   if (!release || (!brief && !release.projectId)) return (
     <form className={`ask intake${result && !result.brief ? ' has-result' : ''}`} onSubmit={submit}>
-      <h1 className="greet">Hi! What are we releasing?</h1>
+      <h1 className="greet">What do you want to promote?</h1>
       {result && !result.brief && <div className="intake-result">
         <p className="intake-reply">{result.reply}</p>
         {result.source && <p className="small"><a href={result.source.url} target="_blank" rel="noreferrer">{result.source.provider}</a></p>}
@@ -183,17 +224,20 @@ export function AskBox({ release, project, chat, brief, onCreate, onTalk }: {
       <div className="cover" aria-hidden>
         {release.cover && release.cover !== badCover
           ? <img src={release.cover} alt="" referrerPolicy="no-referrer" onError={(): void => setBadCover(release.cover)} />
-          : <span className="disc" />}
+          : !isMusic(brief) ? <span className="project-initial">{Array.from(release.title)[0]}</span> : <span className="disc" />}
       </div>
       <div className="ask-title">
         <h1 title={release.title}>{release.title}</h1>
-        <p className="label">{[release.source, release.artist ?? (release.artistHint ? `Source author: ${release.artistHint}` : null)].filter(Boolean).join(' · ')}</p>
+        <p className="label">{[release.source, release.artist ?? (release.artistHint ? release.artistHint : null)].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
     <div className="intake-result">
       {brief ? <Brief brief={brief} source={result?.source} budget={project.project?.budget} /> : !project.error && (
         project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
       )}
+      {brief && project.project && <button type="button" className="btn-primary brief-plan" onClick={onPlan}>
+        {project.project.campaigns.length ? 'View my posts' : 'Plan my posts'}
+      </button>}
       {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
     </div>
     {result?.brief && <ReleaseChat chat={chat} label="Ask a question or add details" />}

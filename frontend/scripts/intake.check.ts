@@ -29,9 +29,37 @@ for (const value of [null, [], {}, { ...answer, reply: null }, { ...answer, mode
 assert.throws(() => parseIntakeResponse({ ...preview, brief: null }), { code: 'INVALID_RESPONSE' })
 for (const change of [{ kind: ['track'] }, { url: 'javascript:alert(1)' }, { coverUrl: 'data:image/svg+xml,script' }, { retrievedAt: 'invalid' }, { durationMs: -1 }, { missingFields: 'artist' }, { artistRole: 'guessed' }]) assert.equal(isIntakeResponse({ ...preview, source: { ...source, ...change } }), false)
 
-const draft = { token: 'signed', source, steps: ['market', 'idea', 'launch', 'content'], next: 'idea',
+const draft = { promotion: 'track', token: 'signed', source, research: null, steps: ['market', 'idea', 'launch', 'content'], next: 'idea',
   parts: { market: { genre: 'Indie', keywords: ['indie'], languages: ['English'], targetCountries: ['GB'], targetRegion: '' } } }
 assert.deepEqual(parseDraftResponse({ draft }), { draft })
+const research = { jobId: '37c38557-0b53-4d58-ae5a-e95bf49af3c7', target: 'Artist biography', code: '', message: '' }
+const collecting = { ...draft, next: 'market', parts: {}, research }
+assert.deepEqual(parseDraftResponse({ draft: collecting }), { draft: collecting })
+const undecided = { ...collecting, source: { ...source, kind: 'video' }, promotion: null, research: null }
+assert.deepEqual(parseDraftResponse({ draft: undecided }), { draft: undecided })
+assert.throws(() => parseDraftResponse({ draft: { ...undecided, research } }))
+assert.throws(() => parseDraftResponse({ draft: { ...undecided, promotion: 'unknown' } }))
+for (const promotion of ['blog', 'news', 'education', 'other']) {
+  const post = { ...undecided, promotion }
+  assert.deepEqual(parseDraftResponse({ draft: post }), { draft: post })
+  assert.equal(isIntakeResponse({ ...owned, source: post.source, brief: { ...brief, promotion } }), true)
+  assert.equal(isIntakeResponse({ ...owned, source: { ...source, kind: 'tiktok_profile' }, brief: { ...brief, promotion } }), true)
+  assert.equal(isIntakeResponse({ ...owned, brief: { ...brief, promotion } }), false)
+}
+const estimate = { postsPerMarket: 2, postCapMinor: 15000, productionMinor: 5700, promotionMinor: 3000,
+  rationale: 'Compare two formats in one market.' }
+const page = { title: 'Artist biography', url: 'https://music.example/bio', observedAt: source.retrievedAt, excerpt: 'Artist discography' }
+const researched = { ...preview, source: { ...source, artistSources: [page] }, brief: { ...brief, estimate } }
+assert.deepEqual(parseIntakeResponse(researched), researched)
+const priced = { ...draft, next: 'launch', parts: { ...draft.parts, idea: { freeText: brief.freeText, budgetMinor: 43000, reserveBps: 1000, estimate } } }
+assert.deepEqual(parseDraftResponse({ draft: priced }), { draft: priced })
+for (const invalid of [{ ...page, url: 'javascript:alert(1)' }, { ...page, url: 'https://user@unsafe.example/' },
+  { ...page, excerpt: 'x'.repeat(801) }, { ...page, observedAt: 'bad' }]) {
+  assert.equal(isIntakeResponse({ ...preview, source: { ...source, artistSources: [invalid] } }), false)
+}
+assert.equal(isIntakeResponse({ ...preview, brief: { ...brief, estimate: { ...estimate, postCapMinor: -1 } } }), false)
+assert.throws(() => parseDraftResponse({ draft: { ...collecting, research: { ...research, jobId: null } } }))
+assert.throws(() => parseDraftResponse({ draft: { ...draft, research } }))
 assert.deepEqual(parseDraftResponse({ result: preview }), { result: preview })
 for (const value of [{}, { draft, result: preview }, { draft: { ...draft, next: 'market' } }, { draft: { ...draft, next: 'publish' } },
   { draft: { ...draft, steps: ['idea'] } }, { draft: { ...draft, token: '' } }, { draft: { ...draft, parts: { extra: {} } } },

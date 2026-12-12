@@ -4,10 +4,18 @@ import re
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 
 from backend.core.briefs.countries import valid_country_code
+from backend.core.briefs.promotion import Promotion
 from backend.core.common.types import JsonObject
 from backend.core.common.validation import MAX_MONEY
 
@@ -62,12 +70,42 @@ class BriefActions(BaseModel):
         return actionable(value)
 
 
+class BudgetEstimate(BaseModel):
+    """Planning assumptions for a proposed total, never agreed creator rates."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    posts_per_market: int = Field(strict=True, ge=0, le=100)
+    post_cap_minor: Money
+    production_minor: Money
+    promotion_minor: Money
+    rationale: Action
+
+    def total(self, markets: int, reserve_bps: int) -> int:
+        """Gross up planned costs so rounding the reserve up leaves the exact net spend."""
+        net = markets * self.posts_per_market * self.post_cap_minor
+        net += self.production_minor + self.promotion_minor
+        if reserve_bps >= 10000 or bool(self.posts_per_market) != bool(self.post_cap_minor):
+            raise ValueError("Check the reserve and sponsored post assumptions.")
+        return -(-net * 10000 // (10000 - reserve_bps))
+
+    def in_euros(self) -> JsonObject:
+        """Use consistent units in the generation and discussion prompts."""
+        return {
+            "postsPerMarket": self.posts_per_market,
+            "postCapEur": hundredths(self.post_cap_minor),
+            "productionEur": hundredths(self.production_minor),
+            "promotionEur": hundredths(self.promotion_minor),
+            "rationale": self.rationale,
+        }
+
+
 class ReleaseBrief(BaseModel):
     """A complete planning scenario, separate from verified recording metadata."""
 
     model_config = ConfigDict(
         alias_generator=to_camel, populate_by_name=True, extra="forbid", str_strip_whitespace=True
     )
+    promotion: Promotion = Promotion.TRACK
     free_text: Action
     genre: str = Field(min_length=1, max_length=200)
     keywords: Keywords
@@ -75,9 +113,21 @@ class ReleaseBrief(BaseModel):
     target_countries: Countries
     target_region: str = Field(default="", max_length=200)
     budget_minor: Money
+    estimate: BudgetEstimate | None = None
     reserve_bps: Reserve
     start_date: date
     actions: BriefActions
+
+    @model_validator(mode="after")
+    def consistent_estimate(self) -> "ReleaseBrief":
+        """Never publish a cost breakdown that disagrees with the campaign total."""
+        if (
+            self.estimate
+            and self.estimate.total(len(self.target_countries), self.reserve_bps)
+            != self.budget_minor
+        ):
+            raise ValueError("The estimated costs do not match the total.")
+        return self
 
     @field_validator("target_countries")
     @classmethod
@@ -104,6 +154,7 @@ class ReleaseBrief(BaseModel):
             self.target_region,
             *self.keywords,
             *self.languages,
+            *([self.estimate.rationale] if self.estimate else []),
             *self.actions.model_dump().values(),
         ]
 
@@ -112,6 +163,8 @@ class ReleaseBrief(BaseModel):
         view = self.model_dump(mode="json", by_alias=True)
         view["budgetEur"] = hundredths(view.pop("budgetMinor"))
         view["reservePercent"] = hundredths(view.pop("reserveBps"))
+        if self.estimate:
+            view["estimate"] = self.estimate.in_euros()
         return view
 
 
@@ -198,6 +251,12 @@ class BriefChanges(BaseModel):
                 current.actions.budget,
                 flags=re.I,
             )
+        if (
+            current.budget_minor != fields["budget_minor"]
+            or current.reserve_bps != fields["reserve_bps"]
+            or current.target_countries != fields["target_countries"]
+        ):
+            fields["estimate"] = None
         if self.cards is not None:
             fields["actions"].update(self.cards.model_dump(exclude_none=True))
         return ReleaseBrief.model_validate(fields)

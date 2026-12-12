@@ -10,11 +10,15 @@ import './marketing.css'
 
 const tabs = ['Opportunities', 'Strategy', 'Audience', 'Promotion kit', 'Performance'] as const
 type Tab = typeof tabs[number]
+const labels: Record<Tab, string> = {
+  Strategy: 'Promotion plan', Audience: 'Who to reach', Opportunities: 'Where to share',
+  'Promotion kit': 'Captions and pitches', Performance: 'My results',
+}
 
 /** Mount only after board navigation. Reads never initiate model or discovery operations. */
 export default function Marketing({ project }: { project: Project }): ReactNode {
   const [api] = useState(getApiClient)
-  const [tab, setTab] = useState<Tab>('Opportunities')
+  const [tab, setTab] = useState<Tab>('Strategy')
   const [data, setData] = useState<MarketingWorkspace | null>(null)
   const [busy, setBusy] = useState<MarketingAction['action'] | null>(null)
   const [error, setError] = useState('')
@@ -72,13 +76,14 @@ export default function Marketing({ project }: { project: Project }): ReactNode 
     }
   }
 
-  if (!revision) return <Empty title="Save a brief first">Marketing uses the release genre and target markets.</Empty>
+  if (!revision) return <Empty title="Save a brief first">Add a link to get started.</Empty>
   const props = data && { project, data, busy, save, refresh: () => setRefresh(count => count + 1) }
   return <div className="cr mk">
-    <nav aria-label="Marketing tools" className="mk-nav">{tabs.map(name =>
-      <button key={name} type="button" aria-pressed={tab === name} onClick={() => { setTab(name); setNotice('') }}>
-        {name}{name === 'Opportunities' && !!data?.opportunities.length && <span>{data.opportunities.length}</span>}
-      </button>)}</nav>
+    <select className="tool-select" aria-label="Marketing tools" value={tab}
+      onChange={event => { setTab(event.target.value as Tab); setNotice('') }}>
+      {tabs.map(name =>
+        <option key={name} value={name}>{labels[name]}</option>)}
+    </select>
     {error && <div className="cr-run"><ErrorText>{error}</ErrorText><Button disabled={!!busy} onClick={() => setRefresh(count => count + 1)}>Refresh saved data</Button></div>}
     {notice && <span className="mk-notice" role="status">{notice}</span>}
     {!data && !error && <Loading label="Loading marketing tools" />}

@@ -70,7 +70,7 @@ def analyze(request: HttpRequest) -> JsonResponse:
 
 
 def draft(request: HttpRequest) -> JsonResponse:
-    """Start a track brief or run its next step; each call makes at most one model request."""
+    """Start a campaign brief or run its next step; each call makes at most one model request."""
     if request.method != "POST":
         return method_error(["POST"])
     try:

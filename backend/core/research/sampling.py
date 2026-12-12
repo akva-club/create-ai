@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import JsonValue
 
+from backend.core.briefs.promotion import Promotion
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.parsing import VideoPage
@@ -198,11 +199,16 @@ class ResearchSample:
         keywords = brief.get("keywords")
         actions = brief.get("actions")
         video_concept = actions.get("video") if isinstance(actions, dict) else None
+        promotion = Promotion(brief.get("promotion", "track"))
         # Rules lead the context: after a long description list the model echoes templates.
         return {
-            "rules": MODEL_RULES,
-            "track": {"title": track.get("title", ""), "artist": track.get("artist", "")},
+            "rules": MODEL_RULES + " " + promotion.guidance(),
+            "track" if promotion == Promotion.TRACK else "project": {
+                "title": track.get("title", ""),
+                "artist": track.get("artist", ""),
+            },
             "brief": {
+                "promotion": promotion,
                 "genre": brief.get("genre", ""),
                 "keywords": list(keywords) if isinstance(keywords, list) else [],
                 "notes": redact(str(brief.get("freeText", ""))),

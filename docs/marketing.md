@@ -1,12 +1,15 @@
-# Release marketing
+# Campaign marketing
 
-Marketing loads on entry to the release section. Guests see their existing brief
+Marketing opens on the promotion plan. The menu also includes audience ideas, places to share, copy and results. Guests see their existing brief
 recommendation. Account holders can explore public pages, generate a strategy,
 save drafts, publish listening links and enter results independently.
 
 ## Costs and evidence
 
-**Generate plan** makes one structured request for the current brief. It requests
+Music projects include listening links, music outlets and listener reports.
+Other campaigns use topic-specific searches, pitches and results without music metrics.
+
+**Create promotion plan** makes one structured request for the current brief. It requests
 at most 850 output tokens from the configured Ollama or Claude client with a
 60-second timeout. The prompt contains bounded release fields, the proposed
 channel test, budget availability and any funded categories. Chat logs, page bodies, URLs,
@@ -17,7 +20,7 @@ stored once per brief, after an ownership and revision check. The same action
 then returns saved data. Invalid copy, an unavailable provider or a changed
 revision produces an explicit failure. There is no automatic model retry.
 The strategy covers launch stages, geography, participation, organic and paid
-experiments, a decision rule, two listener hypotheses and reusable English
+experiments, a decision rule, two audience hypotheses and reusable English
 promotion copy. A placement draft combines this copy with the inspected domain,
 matching terms and a channel-specific request. Only saved placement edits persist.
 The application never sends drafts or purchases ads.

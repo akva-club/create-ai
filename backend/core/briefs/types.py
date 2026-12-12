@@ -24,10 +24,21 @@ class BriefActions:
 
 
 @strawberry.type
+class BudgetEstimate:
+    posts_per_market: int
+    post_cap_minor: int
+    production_minor: int
+    promotion_minor: int
+    rationale: str
+
+
+@strawberry.type
 class BriefRevision:
     id: strawberry.ID
     version: int
+    promotion: str
     actions: BriefActions | None
+    estimate: BudgetEstimate | None
     created_at: str
     free_text: str
     genre: str

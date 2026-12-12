@@ -1,12 +1,26 @@
-import type { BriefSection, ReleaseBrief } from './briefs';
+import type { BriefSection, Promotion, ReleaseBrief } from './briefs';
 
 export interface IntakeMessage {
   role: 'user' | 'assistant';
   content: string;
 }
 
+export interface ArtistSource {
+  title: string;
+  url: string;
+  observedAt: string;
+  excerpt: string;
+}
+
+export interface ArtistSearch {
+  jobId: string | null;
+  target: string;
+  code: string;
+  message: string;
+}
+
 export interface SourceObservation {
-  kind: 'track' | 'tiktok_profile';
+  kind: 'track' | 'video' | 'tiktok_profile';
   provider: string;
   url: string;
   retrievedAt: string;
@@ -25,6 +39,7 @@ export interface SourceObservation {
   description: string | null;
   trackId: string | null;
   missingFields: string[];
+  artistSources?: ArtistSource[];
 }
 
 export interface IntakeRequest {
@@ -46,20 +61,22 @@ export interface IntakeResponse {
   conversationId: string | null;
 }
 
-/** Steps of a track brief, in order; each step is one model call of at most a minute. */
+/** Steps of a campaign brief, in order; each step is one model call of at most a minute. */
 export type BriefDraftStep = 'market' | 'idea' | 'launch' | 'content';
 
-/** Finished parts of a track brief, keyed by step; field names match the final brief. */
+/** Finished parts of a campaign brief, keyed by step; field names match the final brief. */
 export interface BriefDraftParts {
   market?: Pick<ReleaseBrief, 'genre' | 'keywords' | 'languages' | 'targetCountries' | 'targetRegion'>;
-  idea?: Pick<ReleaseBrief, 'freeText' | 'budgetMinor' | 'reserveBps'>;
+  idea?: Pick<ReleaseBrief, 'freeText' | 'budgetMinor' | 'reserveBps' | 'estimate'>;
   launch?: Pick<ReleaseBrief['actions'], 'creators' | 'plan' | 'budget'>;
   content?: Pick<ReleaseBrief['actions'], 'video' | 'marketing'>;
 }
 
-/** An unfinished track brief: send `token` to run the `next` step. */
+/** An unfinished campaign brief: send `token` to run the `next` step. */
 export interface BriefDraft {
   token: string;
+  promotion: Promotion | null;
+  research: ArtistSearch | null;
   source: SourceObservation;
   steps: BriefDraftStep[];
   parts: BriefDraftParts;
@@ -69,7 +86,7 @@ export interface BriefDraft {
 /** Start with the link messages, or continue with a draft token; never both. */
 export type BriefDraftRequest =
   | { messages: IntakeMessage[]; allowPaidSources?: boolean }
-  | { draftToken: string };
+  | { draftToken: string; promotion?: Promotion; researchAction?: 'retry' | 'skip' };
 
 /** Either the draft to continue or the finished answer. */
 export type BriefDraftResponse = { draft: BriefDraft } | { result: IntakeResponse };

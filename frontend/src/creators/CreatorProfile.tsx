@@ -236,28 +236,30 @@ export default function CreatorProfile({ m, audience, saved, full, busy, onToggl
       </div>
       {p.bio && <Bio text={p.bio} />}
       <ProfileTabs m={m} audience={audience} busy={busy} onAudience={onAudience} />
-      <footer className="cr-insights">
-        <div className="cr-score" data-totals={totals}>
-          <div className="cr-fit" title={fit}>
-            <span>Fit <b>{m.contentFitScore.toFixed(0)}</b></span>
-            <meter min={0} max={100} value={m.contentFitScore} aria-label="Content fit score out of 100" aria-description={fit} />
+      <Notices compact items={creatorNotices(m)} />
+      <details className="tool-options"><summary>Match details</summary>
+        <footer className="cr-insights">
+          <div className="cr-score" data-totals={totals}>
+            <div className="cr-fit" title={fit}>
+              <span>Fit <b>{m.contentFitScore.toFixed(0)}</b></span>
+              <meter min={0} max={100} value={m.contentFitScore} aria-label="Content fit score out of 100" aria-description={fit} />
+            </div>
+            <div className="cr-sample">
+              {totals && <>
+                <span title="Median views in the last 30 days"><b>{compact(m.medianViews)}</b> views</span>
+                <span title="Median engagement rate in the last 30 days"><b>{pct(m.medianEr)}</b> ER</span>
+              </>}
+              <span title={sample}><b>{m.sampleSize}</b> {m.sampleSize === 1 ? 'video' : 'videos'}</span>
+            </div>
           </div>
-          <div className="cr-sample">
-            {totals && <>
-              <span title="Median views in the last 30 days"><b>{compact(m.medianViews)}</b> views</span>
-              <span title="Median engagement rate in the last 30 days"><b>{pct(m.medianEr)}</b> ER</span>
-            </>}
-            <span title={sample}><b>{m.sampleSize}</b> {m.sampleSize === 1 ? 'video' : 'videos'}</span>
+          <div className="cr-foot">
+            <span title={updated}>Updated <time>{shortDateTime(m.videoProvenance?.retrievedAt ?? p.provenance.retrievedAt)}</time></span>
+            <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>
+              Metrics · {COST.refresh} credits
+            </Button>
           </div>
-        </div>
-        <Notices compact items={creatorNotices(m)} />
-        <div className="cr-foot">
-          <span title={updated}>Updated <time>{shortDateTime(m.videoProvenance?.retrievedAt ?? p.provenance.retrievedAt)}</time></span>
-          <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>
-            Metrics · {COST.refresh} credits
-          </Button>
-        </div>
-      </footer>
+        </footer>
+      </details>
     </li>
   )
 }

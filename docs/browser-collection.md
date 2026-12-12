@@ -1,5 +1,10 @@
 # Chromium source collection
 
+Signed-in track submissions open the [artist research pane](intake.md#artist-research)
+beside the draft. The search can include a server-selected public reference and
+limits search results to matching titles or URL slugs. The same browser worker,
+session checks, stream and capacity limits apply to both intake and Marketing.
+
 Open **Marketing**, choose a channel and market, review the public query and
 select **Find opportunities**. Automatic mode checks up to three search results
 and then closes. A direct HTTPS reference opens a single page. Uncheck automatic

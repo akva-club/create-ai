@@ -127,12 +127,12 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
         {open ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
       </button>
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={startResize} />
-      <aside className="side" aria-label="Releases">
+      <aside className="side" aria-label="Projects">
         <div className="side-brand">
           <img className="logo" src={logo} alt="GO TO TRENDS" />
         </div>
         <button type="button" className="side-item side-new" aria-current={!started(load()) || undefined} onClick={() => go(newChat)}>
-          <SquarePen size={16} /> New release
+          <SquarePen size={16} /> New project
         </button>
         <div className="side-scroll">
           {secs.map((s) => (
@@ -148,7 +148,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
           ))}
           {list.some((x) => !x.section) && (
             <>
-              <p className="side-h">Releases</p>
+              <p className="side-h">Projects</p>
               <ul className="side-list">{list.filter((x) => !x.section).map(row)}</ul>
             </>
           )}

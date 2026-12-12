@@ -1,7 +1,8 @@
 import { DomainError } from '../api/errors.ts'
 import type {
-  BriefDraft, BriefDraftResponse, Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, ReleaseBrief, SourceObservation,
+  BriefDraft, BriefDraftResponse, Conversation, ConversationFact, ConversationSummary, IntakeMessage, IntakeResponse, Promotion, ReleaseBrief, SourceObservation,
 } from '../api/types.ts'
+import { isPromotion } from '../briefs/promotion.ts'
 
 /** Accept only object records at the transport and storage boundaries. */
 function object(value: unknown): value is Record<string, unknown> {
@@ -24,6 +25,16 @@ function text(value: unknown, limit: number): value is string {
   return typeof value === 'string' && !!value.trim() && value.length <= limit
 }
 
+/** Validate bounded model assumptions before presenting a cost breakdown. */
+function validEstimate(value: unknown): boolean {
+  if (value == null) return true
+  return object(value) && text(value.rationale, 400) && value.rationale.length >= 12 &&
+    ['postsPerMarket', 'postCapMinor', 'productionMinor', 'promotionMinor'].every((field) => {
+      const n = value[field]
+      return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= (field === 'postsPerMarket' ? 100 : 100_000_000)
+    })
+}
+
 /** A complete one-link proposal must include a usable estimate and all five actions. */
 export function isReleaseBrief(value: unknown): value is ReleaseBrief {
   if (!object(value) || !text(value.freeText, 400) || value.freeText.length < 12 || !text(value.genre, 200) ||
@@ -41,6 +52,8 @@ export function isReleaseBrief(value: unknown): value is ReleaseBrief {
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 0 ||
         amount > (key === 'budgetMinor' ? 100_000_000 : 10000)) return false
   }
+  if (value.promotion !== undefined && !isPromotion(value.promotion)) return false
+  if (!validEstimate(value.estimate)) return false
   const actions = value.actions
   return object(actions) && ['creators', 'plan', 'budget', 'video', 'marketing'].every((key) => text(actions[key], 400) && actions[key].length >= 12 && /[a-z]/i.test(actions[key]))
 }
@@ -51,22 +64,28 @@ export const FACT_LABELS: Record<ConversationFact['key'], string> = {
   goal: 'Goal', niche: 'Niche', region: 'Region', available_time: 'Available time', budget: 'Budget',
 }
 
-/** Reject partial track responses and mismatched project/revision identities. */
+/** Prevent a music brief from being attached to a channel or non-music video. */
+function matches(source: SourceObservation, promotion: Promotion): boolean {
+  return (source.kind === 'track') === (promotion === 'track')
+}
+
+/** Reject partial campaign responses and mismatched project/revision identities. */
 export function isIntakeResponse(value: unknown): value is IntakeResponse {
   if (!object(value) || typeof value.task !== 'string' || !TASKS.includes(value.task) ||
       !text(value.reply, 1800) || !text(value.model, 200)) return false
   const source = value.source
   if (source !== null && !isSource(source)) return false
   const unowned = value.projectId === null && value.revisionId === null && value.conversationId === null
-  if (source?.kind !== 'track') return value.brief === null && value.sourceToken === null && unowned
-  return value.task === 'release_planning' && text(source.title, 200) && isReleaseBrief(value.brief) &&
+  if (value.brief === null) return (!source || source.kind === 'tiktok_profile') && value.sourceToken === null && unowned
+  return !!source && value.task === 'release_planning' && text(source.title, 200) && isReleaseBrief(value.brief) &&
+    matches(source, value.brief.promotion ?? 'track') &&
     (unowned ? text(value.sourceToken, 32768) : value.sourceToken === null &&
       text(value.projectId, 100) && text(value.revisionId, 100) && text(value.conversationId, 100))
 }
 
 /** Check observed fields and URLs before restoring or showing a source. */
 function isSource(source: unknown): source is SourceObservation {
-  if (!object(source) || (source.kind !== 'track' && source.kind !== 'tiktok_profile') ||
+  if (!object(source) || (source.kind !== 'track' && source.kind !== 'video' && source.kind !== 'tiktok_profile') ||
     !text(source.provider, 200) || !webUrl(source.url) || typeof source.retrievedAt !== 'string' ||
     !Number.isFinite(Date.parse(source.retrievedAt)) || !Array.isArray(source.missingFields) ||
     !source.missingFields.every((name) => typeof name === 'string')) return false
@@ -74,19 +93,34 @@ function isSource(source: unknown): source is SourceObservation {
   if (!['title', 'artist', 'coverUrl', 'album', 'genre', 'releaseDate', 'handle', 'providerId', 'bio', 'followerCount', 'description', 'trackId']
     .every((key) => source[key] === null || typeof source[key] === 'string')) return false
   if (source.coverUrl !== null && !webUrl(source.coverUrl)) return false
+  const pages = source.artistSources
+  if (pages !== undefined && (!Array.isArray(pages) || pages.length > 3 || !pages.every((page: unknown) =>
+    object(page) && text(page.url, 2000) && page.url.startsWith('https://') && !page.url.includes('\\') && webUrl(page.url) &&
+    typeof page.title === 'string' && page.title.length <= 500 && text(page.excerpt, 800) &&
+    typeof page.observedAt === 'string' && Number.isFinite(Date.parse(page.observedAt))))) return false
   if (source.durationMs !== null && !(typeof source.durationMs === 'number' && Number.isSafeInteger(source.durationMs) && source.durationMs >= 0)) return false
   return true
 }
 
 export const DRAFT_STEPS: readonly BriefDraft['next'][] = ['market', 'idea', 'launch', 'content']
 
-/** Check an unfinished brief: a signed token, the observed track and parts with plain values. */
+/** Check an unfinished brief: a signed token, the observed source and parts with plain values. */
 function isDraft(value: unknown): value is BriefDraft {
-  if (!object(value) || !text(value.token, 32768) || !isSource(value.source) || value.source.kind !== 'track' ||
+  if (!object(value) || !text(value.token, 32768) || !isSource(value.source) ||
     !Array.isArray(value.steps) || value.steps.join() !== DRAFT_STEPS.join() || !object(value.parts) ||
     typeof value.next !== 'string' || !DRAFT_STEPS.some((step) => step === value.next) || value.next in value.parts) return false
+  if (value.promotion === null) {
+    return value.source.kind === 'video' && value.next === 'market' && !Object.keys(value.parts).length && value.research === null
+  }
+  if (!isPromotion(value.promotion) || !matches(value.source, value.promotion) || !text(value.source.title, 200)) return false
+  const research = value.research
+  if (research !== null && (value.promotion !== 'track' || !object(research) || value.next !== 'market' || Object.keys(value.parts).length ||
+    !text(research.target, 2000) || typeof research.code !== 'string' || typeof research.message !== 'string' ||
+    Boolean(research.code) !== Boolean(research.message) ||
+    !(research.jobId === null && !!research.code || text(research.jobId, 36) && /^[a-f0-9-]{36}$/.test(research.jobId)))) return false
   return Object.entries(value.parts).every(([step, part]) => DRAFT_STEPS.some((name) => name === step) && object(part) &&
-    Object.values(part).every((item) => typeof item === 'string' || Number.isSafeInteger(item) ||
+    Object.entries(part).every(([field, item]) => field === 'estimate' ? step === 'idea' && validEstimate(item) :
+      typeof item === 'string' || Number.isSafeInteger(item) ||
       Array.isArray(item) && item.every((entry) => typeof entry === 'string')))
 }
 

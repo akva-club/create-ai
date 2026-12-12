@@ -45,6 +45,7 @@ def recommend(
                     "performance, imply paid activity has occurred or invent prices. "
                     + rules.instruction()
                 ),
+                "promotion": data.get("promotion", "track"),
                 "genre": data["genre"][:120],
                 "direction": data["freeText"][:400],
                 "markets": data["targetCountries"][:5],

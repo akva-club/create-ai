@@ -32,7 +32,13 @@ def source_target(text: str) -> SourceTarget | None:
     query = parse_qs(url.query)
     if host == "tiktok.com" and len(parts) == 1 and parts[0].startswith("@"):
         handle = ProviderRequest.clean_handle(parts[0])
-        return SourceTarget("tiktok_profile", "TikTok", TikTokUrls.profile(handle), handle=handle)
+        return SourceTarget(
+            "tiktok_profile",
+            "TikTok",
+            TikTokUrls.profile(handle),
+            handle=handle,
+            resource="profile",
+        )
     if (
         host == "tiktok.com"
         and len(parts) == 3
@@ -42,7 +48,7 @@ def source_target(text: str) -> SourceTarget | None:
     ):
         handle = ProviderRequest.clean_handle(parts[0])
         return SourceTarget(
-            "track",
+            "video",
             "TikTok",
             TikTokUrls.video(handle, parts[2]),
             handle=handle,
@@ -76,10 +82,11 @@ def source_target(text: str) -> SourceTarget | None:
         if re.fullmatch(r"[\w-]{11}", video):
             canonical = "https://www.youtube.com/watch?" + urlencode({"v": video})
             return SourceTarget(
-                "track",
+                "video",
                 "YouTube",
                 canonical,
                 "https://www.youtube.com/oembed?" + urlencode({"format": "json", "url": canonical}),
+                resource="video",
             )
     if host == "music.apple.com" and len(parts) >= 3 and re.fullmatch(r"[A-Za-z]{2}", parts[0]):
         track_id = query.get("i", [""])[0]
@@ -104,6 +111,6 @@ def source_target(text: str) -> SourceTarget | None:
         )
     raise DomainError(
         "UNSUPPORTED_SOURCE",
-        "Use a full Spotify, YouTube, Apple Music or SoundCloud track URL, "
+        "Use a YouTube video, a Spotify, Apple Music or SoundCloud track, "
         "or a full TikTok video, sound or profile URL.",
     )

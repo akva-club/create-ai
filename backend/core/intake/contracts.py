@@ -45,7 +45,7 @@ class IntakeRequest(BaseModel):
 class SourceTarget:
     """A validated public URL and fixed metadata endpoint selected by application code."""
 
-    kind: Literal["track", "tiktok_profile"]
+    kind: Literal["track", "video", "tiktok_profile"]
     provider: str
     url: str
     metadata_url: str | None = None
@@ -54,11 +54,21 @@ class SourceTarget:
     resource_id: str | None = None
 
 
-class SourceObservation(BaseModel):
-    """Public facts from one real provider response; absent values remain unknown."""
+class ArtistSource(BaseModel):
+    """A dated excerpt from an inspected original page, separate from provider metadata."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
-    kind: Literal["track", "tiktok_profile"]
+    title: str = Field(max_length=500)
+    url: str = Field(max_length=2000, pattern=r"^https://")
+    observed_at: str
+    excerpt: str = Field(min_length=1, max_length=800)
+
+
+class SourceObservation(BaseModel):
+    """Public provider facts and separate artist references. Unknown fields stay unknown."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    kind: Literal["track", "video", "tiktok_profile"]
     provider: str
     url: str
     retrieved_at: str
@@ -77,6 +87,7 @@ class SourceObservation(BaseModel):
     description: str | None = None
     track_id: str | None = None
     missing_fields: list[str] = Field(default_factory=list)
+    artist_sources: list[ArtistSource] = Field(default_factory=list, max_length=3)
 
 
 class SourceReader(Protocol):

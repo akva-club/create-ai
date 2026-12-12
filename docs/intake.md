@@ -1,27 +1,52 @@
-# From a track URL to a release board
+# From a link to a promotion board
 
-Submit one public track URL to the CSRF-protected `POST /api/intake/draft/` endpoint.
-It reads public metadata, then builds the campaign proposal in four steps, one
-request and one model call of at most 60 seconds each, so every call fits the
-model time limit on a CPU host:
+Submit one supported public URL to the CSRF-protected `POST /api/intake/draft/` endpoint.
+The server reads the metadata once. It determines the subject before artist
+research, generation or project creation. Each draft and brief records its
+`promotion`. The source kind identifies a recording, video or TikTok profile.
+
+| Promotion | Signals | Focus |
+| --- | --- | --- |
+| `track` | Music links, official clips, music channels or a song announcement | Listening, saves and sound use |
+| `blog` | Vlogs, personal series and creator profiles | Repeatable posts, comments and follows |
+| `news` | News channels, reporting and bulletin cues | Dated sources, verification and follow-up coverage |
+| `education` | Tutorials and lessons | Demonstrations, saves and the next lesson |
+| `other` | Product demos, gameplay, podcasts and other selected topics | A concrete benefit and relevant viewer action |
+
+Video routing uses English cues in public titles, captions, channel names and bios.
+A backing track alone cannot determine a video's purpose. A TikTok video brief
+uses the caption and handle, excluding unrelated audio credits. A song brief
+uses the recording metadata. A missing TikTok sound title rules out song selection.
+
+If `draft.promotion` is null, ask the user what they want to promote. Continue with
+`{"draftToken": "...", "promotion": "blog"}` using one of the values above.
+Only undecided drafts accept this choice. It reuses the inspected data.
+The selected subject stays with the signed draft, guest receipt, saved revisions
+and follow-up chat. Existing music briefs retain the track interpretation.
+For other subjects the shared `genre` field holds the topic.
+
+## Draft generation
+
+Four generation requests follow, each with a single model call of at most 60 seconds.
 
 1. `market`: genre, keywords, languages, test markets and region.
-2. `idea`: the visual idea, pilot budget and reserve.
+2. `idea`: the creative concept, cost assumptions, rationale, calculated budget and reserve.
 3. `launch`: the creators, plan and budget card steps.
 4. `content`: the video and marketing card steps.
 
 The first response returns `draft` with the observed `source` and no parts, before
-any generation. Send `{"draftToken": draft.token}` to run `draft.next`; each
+any generation. Send `{"draftToken": draft.token}` to check active research or run
+the next generation step once the format is known and `draft.research` is null. Each
 response returns either the next `draft`, with the finished `parts`, or `result`,
 the complete answer described below. The token is signed and expires after an
 hour. It carries the source and finished parts, so a failed step is retried with
 the same token without reading the link again or repeating finished steps. Every
 step sees the same context first and its own instruction last, so the model reuses
-the processed prompt. The start date is the day the draft began. A link that is not
-a track returns `result` with an ordinary answer. `POST /api/intake/` serves chat
-about an existing release and links that are not tracks; it refuses a new track.
-The finished brief opens with its five cards.
-Cards show the brief without a chat. Navigation never starts generation,
+the processed prompt. The start date is the day the draft began. `POST /api/intake/` serves chat
+about an existing project, plain messages and standalone profile analysis.
+The finished brief opens with its first post, budget and five cards. Open
+**Estimated budget** for costs and **Plan and sources** for recommendations and evidence.
+Navigation never starts generation,
 creator outreach, publishing, research or spending.
 
 ```json
@@ -37,6 +62,37 @@ ending with the user, at most 2000 characters each and 8000 total. The latest us
 message containing a URL selects a single source. Plain text and profile analysis
 can return an attributed answer without a release.
 
+## Artist research
+
+Submitting a track as an account starts sandboxed Chromium. The right pane shows
+the actual session alongside the chat, with a stacked layout on narrow screens.
+Collapse the pane to disconnect the viewer, reopen it to resume watching or expand
+it to full screen. Escape returns to the split view. The search continues while
+the pane is collapsed. Guests generate from provider metadata only.
+
+The server uses public metadata to build a search query. It never includes private
+chat messages. When Spotify omits the artist, Chromium first checks the matching
+track embed for a credit. The search uses Bing and a direct Wikipedia reference
+when a name is available. The worker inspects up to three original pages. Browser
+results are matched to the recording or artist, with search snippets excluded.
+Names from video titles and channel credits remain clues. They cannot establish
+a verified performer. Ambiguous names can still match unrelated artists.
+
+While `draft.research` is present, use its `jobId` for the
+[owned stream](browser-collection.md) and poll with the newest draft token every
+two seconds. A Spotify credit lookup may change the job ID. No model call runs
+during these requests. A nonempty research `code` and `message` require a choice.
+Send the token with `researchAction` set to `retry` to repeat a failed search or
+`skip` to continue with metadata. Skipping an active job requests cancellation.
+Neither action repeats the paid source lookup. Only the original account can
+continue its signed draft.
+
+The server keeps up to three dated links and excerpts of at most 800 characters
+each in `source.artistSources`. All four steps and later discussion receive the
+bounded evidence as untrusted context. In the brief, open **Artist research**
+to review the sources. A historical chart result alone cannot prove current
+demand, audience location or a creator's price.
+
 ## Response and chat
 
 `contracts/types/intake.ts` defines the response. `source` holds the dated public
@@ -50,7 +106,7 @@ The response also includes the task, English reply and actual model name.
   Send it with subsequent messages to the same endpoint, optionally with `section`
   set to `creators`, `plan`, `budget`, `video` or `marketing`. Keep the returned token
   after each successful turn. The guest has no server project or revision.
-- For an authenticated track submission, the server saves a project, first brief
+- For an authenticated submission, the server saves a project, first brief
   revision and linked conversation in a single transaction after successful inference.
   It returns `projectId`, `revisionId` and `conversationId` with no token. A performer
   is stored only when confirmed by the source. Manual GraphQL creation still
@@ -62,7 +118,7 @@ The response also includes the task, English reply and actual model name.
   fails with `STALE_BRIEF`. Reload the conversation before resubmitting.
 - A release discussion reuses the verified observation. Links in chat messages are
   references: they are never inspected and never replace the release source. Another
-  track requires a new release. At sign-in, importing complete turns with the guest
+  source requires a new project. At sign-in, importing complete turns with the guest
   token saves the latest proposal without another provider request or generation.
 - The release chat applies requested changes, corrections and preferences itself and
   confirms the new values. An ambiguous request gets one clarifying question with two
@@ -85,21 +141,21 @@ The response also includes the task, English reply and actual model name.
 | Full YouTube video URL | Public oEmbed title, channel/author, and thumbnail |
 | Apple Music song or album URL with track ID | iTunes title, artist, artwork, album, genre, duration and release date when returned |
 | Full SoundCloud track URL | Public oEmbed title, author and artwork when returned |
-| Full TikTok video or music URL | ScrapeCreators sound metadata, including sound ID and clip duration when available |
-| Full TikTok profile URL | Creator profile analysis only |
+| Full TikTok video or music URL | Caption and handle for video posts, sound metadata for recordings |
+| Full TikTok profile URL | Display name, handle, bio and follower count when available |
 
 A channel, uploader or sound owner can differ from the performer. Intake never
 claims to have listened to the recording. Unsupported URLs and short redirects
 fail explicitly. Public music lookups use fixed HTTPS metadata endpoints with a
-10-second timeout, a 1 MiB response limit and no redirects. They do not use Chromium.
-A user can launch separate Chromium research in the Marketing card.
+10-second timeout, a 1 MiB response limit and no redirects. Automatic account browser research
+runs for tracks after metadata inspection. Marketing research remains independent.
 
 ## TikTok configuration and credits
 
 A new TikTok lookup requires authentication and explicit `allowPaidSources: true`.
 The priced submit button authorizes up to one ScrapeCreators credit for that
 inspection. The provider credit ledger governs the request. A follow-up about a
-saved release does not inspect the track again.
+saved project does not inspect the link again.
 
 Configure `SCRAPECREATORS_API_KEYS` in private `.env`, recreate web, then run the
 free balance check before paid requests:

@@ -33,7 +33,7 @@ class IntakeSourceTests(SimpleTestCase):
         targets = [
             ("Inspect https://www.tiktok.com/@artist.name", "tiktok_profile", "TikTok"),
             ("https://open.spotify.com/intl-en/track/abc123?si=private", "track", "Spotify"),
-            ("Listen https://youtu.be/dQw4w9WgXcQ", "track", "YouTube"),
+            ("Listen https://youtu.be/dQw4w9WgXcQ", "video", "YouTube"),
             ("https://music.apple.com/us/album/release/123?i=456", "track", "Apple Music"),
             ("https://soundcloud.com/artist/track", "track", "SoundCloud"),
         ]

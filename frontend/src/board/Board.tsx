@@ -508,6 +508,7 @@ export default function Board() {
             chat={chat}
             brief={brief}
             onCreate={create}
+            onPlan={() => openSection(SECTIONS.findIndex(section => section.id === 'plan'))}
             onTalk={talk}
           />
           <div className="deck" ref={deck} inert={open !== null}>

@@ -1,14 +1,26 @@
 # Campaign budget
 
-Open Budget from a release. Guests can try a temporary allocation, spending schedule
+Open Budget from a project. Use the menu to switch between the budget, creator fees, comparisons and expenses. Guests can try a temporary allocation, spending schedule
 and ad simulation. An account with a saved release can compare shortlisted creators,
 request a model recommendation and apply the draft. Leaving the page discards
 unapplied changes. Reset restores the last saved budget.
 
 ## Plan a release
 
+New link briefs include an estimate and its rationale. The model proposes sponsored
+posts per market, a cap per post, production and Spark Ads spending, and a reserve.
+It considers audience or artist evidence, campaign constraints and how much demand remains
+uncertain. The server multiplies the post cap by posts per market and the number
+of distinct test countries, then adds production and advertising once. It rounds
+the gross total up to the nearest cent that covers those costs after reserve.
+These are planning caps. Creator quotes and actual expenses remain separate.
+
+The initial sliders approximate those caps in whole percentage points, rounding
+the creator share up. Saved allocations take precedence. Changing the total,
+reserve or test countries clears the original estimate on the new revision.
+
 Set the total in EUR and the reserve percentage. The reserve rounds up to the next
-cent when necessary. The sliders divide the remaining funds. Each strategy is a
+cent when necessary. The sliders appear when funds remain after the reserve. Each strategy is a
 starting point for planning, with no assumed market prices.
 
 | Strategy | Creators | Spark Ads | Production | Promo pages |
@@ -17,7 +29,7 @@ starting point for planning, with no assumed market prices.
 | Balanced | 50% | 20% | 20% | 10% |
 | Paid push | 25% | 60% | 10% | 5% |
 
-With up to €100 after reserve, the initial proposal favors organic posts. A release
+Without an estimate, up to €100 after reserve favors organic posts. A release
 with existing prices starts with enough creator allocation to keep those packages.
 Moving one slider redistributes the balance across the others. The app rounds
 cumulative category boundaries down to cents, so their differences add up exactly.
@@ -70,7 +82,7 @@ scenarios. A viewer may see more than one post.
 
 ## Apply a draft
 
-Apply to campaign saves the entire split, expenses, assumptions and packages in
+Save budget saves the entire split, expenses, assumptions and packages in
 one transaction. The board updates all five cards' workspaces. Future content plans
 use included matches from the chosen search. New marketing strategies receive
 the funded categories. Existing generated work stays intact.

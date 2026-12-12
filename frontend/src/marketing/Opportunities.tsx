@@ -6,7 +6,7 @@ import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
 import { Badge, Button, Field, Section } from '../common/ui'
 import { euro, shortDate } from '../common/format'
 import { CopyText, Generate, type WorkspaceProps } from './controls'
-import { pitchFor, queryFor, searches } from './insights'
+import { channelsFor, pitchFor, queryFor } from './insights'
 
 const stages: PlacementStage[] = ['Saved', 'Ready', 'Contacted', 'Replied', 'Placed', 'Declined']
 
@@ -77,10 +77,11 @@ function Lead({ item, ...props }: WorkspaceProps & { item: Opportunity }): React
 /** Search, inspect and rank public pages without sending the private brief to a search engine. */
 export function Opportunities(props: WorkspaceProps): ReactNode {
   const { project, data, save, busy } = props
-  const [channel, setChannel] = useState<MarketingChannel>('Playlist')
+  const searches = channelsFor(project)
+  const [channel, setChannel] = useState<MarketingChannel>(searches.Playlist ? 'Playlist' : 'Community')
   const markets = project.brief!.targetCountries
   const [market, setMarket] = useState(markets[0] ?? '')
-  const [target, setTarget] = useState(() => queryFor(project, 'Playlist'))
+  const [target, setTarget] = useState(() => queryFor(project, channel))
   const [automatic, setAutomatic] = useState(true)
   const [filter, setFilter] = useState('All')
   const [kind, setKind] = useState('')
@@ -122,14 +123,13 @@ export function Opportunities(props: WorkspaceProps): ReactNode {
       </form>
       <div className="cr-run">
         <label className="mk-check"><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Inspect up to three results automatically</label>
-        <span className="cr-small">Chromium · No AI calls or provider credits</span>
       </div>
-      <p className="cr-small">Edit the query before sending it to Bing. Add a platform name to narrow the results. {automatic ? 'A direct link opens just that page.' : 'Open Chromium research to guide the session and finish it manually.'}</p>
+      {!automatic && <p>Open the browser to guide and finish your search.</p>}
       {latest && <SearchRow key={latest.jobId} row={latest} />}
       {!!history.length && <details><summary>Earlier searches ({history.length})</summary>
         {history.map(row => <SearchRow key={row.jobId} row={row} />)}</details>}
     </Section>
-    {!data.plan && <Generate {...props} />}
+    {!data.plan && !!data.opportunities.length && <Generate {...props} />}
     {data.opportunities.length ? <Section title="Inspected pages">
       <div className="cr-run">
         <select aria-label="Filter by stage" value={filter} onChange={event => setFilter(event.target.value)}>

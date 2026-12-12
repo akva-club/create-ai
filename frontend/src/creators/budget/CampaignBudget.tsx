@@ -17,11 +17,11 @@ export function CampaignBudget({ project, section }: { project: Project; section
     video: limits.production ? `${euro(limits.production)} for filming and editing. Test the hook before booking more footage.` : 'Use a phone, natural light and existing footage. No production spend planned.',
     marketing: `${limits.ads ? euro(limits.ads) + ' for Spark Ads' : 'No paid ads'} · ${euro(limits.promo)} for promo pages. ${limits.ads ? 'Compare clips before backing the stronger cut.' : 'Invite replies and remixes before considering a paid test.'}`,
   }
-  return <aside className="bu-context">
-    <span className="label">{b.budgetMinor === b.reserveMinor ? 'Organic launch' : strategy(b.plan)} · Campaign budget</span>
+  return <details className="bu-context">
+    <summary>Budget · {b.budgetMinor === b.reserveMinor ? 'Organic launch' : strategy(b.plan)}</summary>
     <p>{lines[section]}</p>
     {section === 'plan' && <details><summary>Launch week allocation</summary>
       <Week start={project.brief.startDate} draft={draft} totals={summarize(draft)} />
     </details>}
-  </aside>
+  </details>
 }

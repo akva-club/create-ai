@@ -74,7 +74,7 @@ class ConversationService:
         if history.source_token:
             release = observed_release(history.source_token)
             if not history.messages or history.messages[0].content != release.source.url:
-                raise DomainError("SOURCE_CHANGED", "The history belongs to another track.")
+                raise DomainError("SOURCE_CHANGED", "The history belongs to another project.")
             return create_release(user, release, history.messages)
         for message in history.messages:
             if message.role == "user":

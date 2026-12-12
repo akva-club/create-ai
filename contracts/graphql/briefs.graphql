@@ -18,10 +18,20 @@ type BriefActions {
   marketing: String!
 }
 
+type BudgetEstimate {
+  postsPerMarket: Int!
+  postCapMinor: Int!
+  productionMinor: Int!
+  promotionMinor: Int!
+  rationale: String!
+}
+
 type BriefRevision {
   id: ID!
   version: Int!
+  promotion: String!
   actions: BriefActions
+  estimate: BudgetEstimate
   createdAt: String!
   freeText: String!
   genre: String!

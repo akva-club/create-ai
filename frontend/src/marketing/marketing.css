@@ -16,13 +16,6 @@
 .mk .cr-btn { justify-content: center; min-height: 36px; }
 .mk .cr-btn[type=submit] { min-height: 40px; }
 .mk .cr-card { background: var(--surface); padding: 20px; gap: 12px; }
-.mk-nav { display: flex; flex-wrap: wrap; gap: 6px 20px; border-bottom: 1px solid var(--line-2); }
-.mk-nav button {
-  color: #b6b0a6; border-bottom: 2px solid transparent; padding: 6px 0 12px;
-  font: 500 15px var(--f-text); background: transparent;
-}
-.mk-nav button:hover, .mk-nav button[aria-pressed=true] { color: var(--text); border-bottom-color: #e67384; }
-.mk-nav span { font: 12px var(--f-mono); color: var(--ok); margin-left: 6px; }
 .mk-tip { border-left: 3px solid #e67384; padding-left: 16px; max-width: 72ch; }
 .mk-tip p { margin-top: 6px; font-size: 17px; }
 .mk-discover { display: grid; grid-template-columns: minmax(140px, .65fr) minmax(85px, .3fr) 2fr auto; gap: 12px; align-items: end; }
@@ -50,7 +43,5 @@
 @container marketing (max-width: 780px) {
   .mk-discover { grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr); }
   .mk-discover > :nth-child(n+3) { grid-column: 1 / -1; }
-  .mk-nav { gap: 4px 14px; }
-  .mk-nav button { font-size: 14px; padding-bottom: 8px; }
   .mk-create { padding: 14px; }
 }

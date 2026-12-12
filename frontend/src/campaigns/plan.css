@@ -143,3 +143,4 @@ button.pl-cal-cell:hover { background: var(--surface-2); }
   .pl-cal-grid { grid-template-columns: minmax(0, 1fr); }
   .pl-cal-cell { min-height: 0; }
 }
+.pl-options { display: grid; gap: 14px; }

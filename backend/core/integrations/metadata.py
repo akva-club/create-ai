@@ -41,9 +41,9 @@ class PublicSourceReader:
         self.opener = build_opener(RefuseRedirects)
 
     def inspect(self, target: SourceTarget) -> SourceObservation:
-        """Read a supported track or TikTok profile and expose only known, attributed fields."""
-        if target.provider == "TikTok" and target.kind == "track":
-            return self._tiktok_track(target)
+        """Read a supported link and expose only known, attributed fields."""
+        if target.provider == "TikTok" and target.kind != "tiktok_profile":
+            return self._tiktok_media(target)
         if target.kind == "tiktok_profile":
             if target.handle is None:
                 raise DomainError("VALIDATION_ERROR", "A TikTok profile handle is required.")
@@ -92,7 +92,7 @@ class PublicSourceReader:
             cover = metadata_text(payload.get("thumbnail_url"))
             album, genre, duration_ms, release_date = None, None, None, None
         if not title:
-            raise DomainError("SOURCE_UNAVAILABLE", "The provider returned no track title.")
+            raise DomainError("SOURCE_UNAVAILABLE", "The provider returned no title.")
         if cover and (urlsplit(cover).scheme != "https" or not urlsplit(cover).hostname):
             cover = None
         fields = {
@@ -104,7 +104,7 @@ class PublicSourceReader:
             "releaseDate": release_date,
         }
         return SourceObservation(
-            kind="track",
+            kind=target.kind,
             provider=target.provider,
             url=target.url,
             retrieved_at=timezone.now().isoformat(),
@@ -124,7 +124,7 @@ class PublicSourceReader:
             missing_fields=[name for name, value in fields.items() if value is None],
         )
 
-    def _tiktok_track(self, target: SourceTarget) -> SourceObservation:
+    def _tiktok_media(self, target: SourceTarget) -> SourceObservation:
         """Read the actual sound metadata; never identify a song from its video's caption."""
         if target.resource_id is None:
             raise DomainError("VALIDATION_ERROR", "A TikTok resource ID is required.")
@@ -139,12 +139,18 @@ class PublicSourceReader:
         if not isinstance(detail, dict):
             raise DomainError("SCHEMA_CHANGED", "TikTok returned no video details.")
         music = detail.get("music" if target.resource == "video" else "music_info")
-        if not isinstance(music, dict):
-            raise DomainError(
-                "SOURCE_UNAVAILABLE", "The source has no identifiable sound metadata."
-            )
-        title = metadata_text(music.get("title"))
-        if not title:
+        video = target.resource == "video"
+        caption = metadata_text(detail.get("desc")) if video else None
+        if not isinstance(music, dict) or not (title := metadata_text(music.get("title"))):
+            if video and caption:
+                return SourceObservation(
+                    kind="video",
+                    provider="ScrapeCreators",
+                    url=target.url,
+                    retrieved_at=timezone.now().isoformat(),
+                    description=caption,
+                    handle=target.handle,
+                )
             raise DomainError(
                 "SOURCE_UNAVAILABLE", "The source has no identifiable sound metadata."
             )
@@ -160,7 +166,8 @@ class PublicSourceReader:
             track_id = str(music["id"]) if type(music.get("id")) is int else None
         artist = metadata_text(music.get("author"))
         observation = SourceObservation(
-            kind="track",
+            kind="video" if video else "track",
+            handle=target.handle if video else None,
             provider="ScrapeCreators",
             url=target.url,
             retrieved_at=timezone.now().isoformat(),
@@ -171,7 +178,7 @@ class PublicSourceReader:
             cover_url=cover,
             duration_ms=duration_ms,
             track_id=track_id,
-            description=metadata_text(detail.get("desc")) if target.resource == "video" else None,
+            description=caption,
         )
         observation.missing_fields = [
             key

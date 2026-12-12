@@ -1,4 +1,4 @@
-"""Persist a proposed track, its opening brief and the conversation as one release."""
+"""Persist a proposed project, its opening brief and the conversation as one release."""
 
 from collections.abc import Sequence
 
@@ -37,7 +37,9 @@ def create_release(
         user,
         {
             "title": source.title,
-            "artist": source.artist if source.artist_role == "performer" else None,
+            "artist": source.artist
+            if source.kind == "track" and source.artist_role == "performer"
+            else None,
             "sourceUrl": source.url,
             "tags": [],
         },

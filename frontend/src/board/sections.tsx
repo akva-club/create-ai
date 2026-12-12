@@ -23,11 +23,11 @@ export interface Section {
 
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
 export const SECTIONS: Section[] = [
-  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators on live data, check their audience, build a shortlist and draft the invitation.', summary: creators, Body: Creators },
-  { id: 'plan', title: 'Content plan', desc: 'Plan your next TikTok videos, write each script and track published results.', summary: plan, Body: Plan },
-  { id: 'budget', title: 'Budget', desc: 'Plan your release, compare creator packages and track spending in EUR.', summary: budget, Body: Budget },
-  { id: 'video', title: 'Video', desc: 'Explore a concept and research video ideas for the track.', summary: video, Body: Video },
-  { id: 'marketing', title: 'Marketing', desc: 'Plan your release, find places to pitch and track what works.', summary: marketing,
+  { id: 'creators', title: 'Creators', desc: 'Find TikTok creators who reach your audience.', summary: creators, Body: Creators },
+  { id: 'plan', title: 'Content plan', desc: 'Choose what to film and when to post.', summary: plan, Body: Plan },
+  { id: 'budget', title: 'Budget', desc: 'Manage your spending and compare creator fees.', summary: budget, Body: Budget },
+  { id: 'video', title: 'Video', desc: 'Find video ideas for your next post.', summary: video, Body: Video },
+  { id: 'marketing', title: 'Marketing', desc: 'Find places to share your work.', summary: marketing,
     Body: ({ project }) => <Suspense fallback={<Loading label="Loading marketing tools" />}><Marketing project={project} /></Suspense> },
 ]
 
@@ -84,7 +84,7 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, projectI
                 <p>{brief.actions[sec.id]}</p>
                 <p className="muted">Sign in to save this brief and use the {sec.title} tools.</p>
               </section>
-            ) : <p className="muted">Submit a track link to get a release brief.</p>}
+            ) : <p className="muted">Paste a link to create your brief.</p>}
           </div>
         )}
       </main>

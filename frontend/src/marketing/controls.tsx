@@ -33,9 +33,8 @@ export function CopyText({ text }: { text: string }): ReactNode {
 /** Explain the single optional model call shared by all sections. */
 export function Generate({ busy, save }: Pick<WorkspaceProps, 'busy' | 'save'>): ReactNode {
   return <div className="mk-create">
-    <div><strong>Build a marketing plan</strong>
-      <p className="cr-small">One AI request for strategy, two audience tests and a promotion kit. Saved for this brief.</p></div>
+    <span>Get a posting strategy and captions.</span>
     <Button variant="primary" icon={<Sparkles size={15} />} busy={busy === 'generate' && 'Writing plan…'}
-      disabled={!!busy} onClick={() => save({ action: 'generate' })}>Generate plan</Button>
+      disabled={!!busy} onClick={() => save({ action: 'generate' })}>Create promotion plan</Button>
   </div>
 }

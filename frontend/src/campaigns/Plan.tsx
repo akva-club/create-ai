@@ -62,25 +62,24 @@ export default function Plan({ project, reload }: Props): ReactNode {
   return (
     <div className="cr pl-workspace">
       <details className="pl-configuration" open={!result}>
-        <summary>{result ? 'Create another plan' : 'Plan your videos'}</summary>
-        {project.brief.actions?.plan && <p className="cr-small">{project.brief.actions.plan}</p>}
+        <summary>{result ? 'Create another plan' : 'Your posting schedule'}</summary>
+        {project.brief.actions?.plan && <p>{project.brief.actions.plan}</p>}
         <PlanSetup project={project} disabled={busy || editing} generate={(id: string | null, settings: PlanOptions) =>
           void execute(() => api.generateCampaign(project.id, id, settings), 'Writing the strategy and first scripts…', true)} />
       </details>
       {!editing && <ErrorText>{error}</ErrorText>}
       {busy && <p className="cr-run" role="status"><span className="thinking-orb" /> {progress}</p>}
       {run && <>
-        <section className="cr-run" aria-label="Plan version">
+        {(project.campaigns.length > 1 || (result && (!current || !result.options))) && <section className="cr-run" aria-label="Plan version">
           <Select aria-label="Plan history" value={run.id} disabled={busy || editing}
             onChange={id => { setRunId(id); setPostId(null); setError(null) }}
             options={project.campaigns.map((c, i) => ({
               value: c.id, label: `${i ? 'Previous · ' : ''}${shortDateTime(c.createdAt)} · ${c.result?.options?.goal ?? c.status}`,
             }))} />
           <Badge tone={run.status === 'OLLAMA' ? 'ok' : 'warn'}>{run.status === 'OLLAMA' ? 'Ready' : run.status}</Badge>
-          {run.model && <span className="cr-small">{run.model}</span>}
           {result && !current && <Badge tone="warn">Older brief</Badge>}
           {result && !result.options && <Badge>Archived calendar</Badge>}
-        </section>
+        </section>}
         {run.status === 'RUNNING' && <Loading label="Generating the plan" lines={1} />}
         {run.status === 'FAILED' && <ErrorText>{run.error || 'Generation failed.'}</ErrorText>}
         {result && <>
@@ -112,10 +111,12 @@ function Strategy({ result, project }: { result: CampaignResult; project: Projec
     <section className="pl-ai" aria-label="Strategy">
       <p className="pl-ai-head"><Sparkles size={14} aria-hidden /> Strategy <span className="pl-ai-src">{options?.goal}</span></p>
       <p className="pl-strategy">{result.strategy}</p>
-      {options && <p className="cr-small">{options.stage} · {options.format} · {options.minutesPerPost} min per video · {options.postsPerWeek} per week{options.resources && ` · ${options.resources}`}</p>}
-      <p className="cr-small">Release brief{result.marketingUsed && ' · Marketing strategy'}{research && ` · Video research “${research.queries.join(', ')}”`}{source && ` · Creator search “${source.query}”`}</p>
-      {learning && <p>Test another {learning.direction.toLowerCase()} video. “{learning.task}” led on {learning.metric.toLowerCase()} among {learning.sampleSize} posts from one account measured at {learning.ageHours}–{learning.ageHours + 1} hours.</p>}
-      {recipient && <p className="cr-small">The draft invitation for @{recipient.profile.handle} is in Creators.</p>}
+      <details><summary>Plan details</summary>
+        {options && <p className="cr-small">{options.stage} · {options.format} · {options.minutesPerPost} min per video · {options.postsPerWeek} per week{options.resources && ` · ${options.resources}`}</p>}
+        <p className="cr-small">Brief{result.marketingUsed && ' · Marketing strategy'}{research && ` · Video research “${research.queries.join(', ')}”`}{source && ` · Creator search “${source.query}”`}</p>
+        {learning && <p>Test another {learning.direction.toLowerCase()} video. “{learning.task}” led on {learning.metric.toLowerCase()} among {learning.sampleSize} posts from one account measured at {learning.ageHours}–{learning.ageHours + 1} hours.</p>}
+        {recipient && <p className="cr-small">The draft invitation for @{recipient.profile.handle} is in Creators.</p>}
+      </details>
     </section>
   )
 }

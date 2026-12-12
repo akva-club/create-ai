@@ -10,7 +10,7 @@ from django.contrib.auth.models import User
 from django.db import connection, transaction
 from django.utils import timezone
 
-from backend.core.browser.contracts import BrowserControl, BrowserRequest
+from backend.core.browser.contracts import BrowserControl, BrowserRequest, navigation_url
 from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
 from backend.core.jobs.models import Job, JobCommand, JobEvent, Outbox
@@ -48,7 +48,13 @@ def owned(actor: Actor, job_id: UUID, *, lock: bool = False) -> Job:
 
 
 def submit(
-    actor: Actor, request: BrowserRequest, *, scope: str = "", automatic: bool = False
+    actor: Actor,
+    request: BrowserRequest,
+    *,
+    scope: str = "",
+    automatic: bool = False,
+    reference: str | None = None,
+    subject: str = "",
 ) -> Job:
     """Reserve capacity and create a replay-safe job and outbox atomically without network I/O."""
     if actor is None or not actor.is_authenticated:
@@ -56,6 +62,17 @@ def submit(
     payload: JsonObject = {"target": request.target}
     if scope:
         payload.update(scope=scope, automatic=automatic)
+        if subject:
+            payload["subject"] = subject
+    if reference is not None:
+        if (
+            not scope
+            or not automatic
+            or not reference.startswith("https://")
+            or len(reference) > 2000
+        ):
+            raise DomainError("VALIDATION_ERROR", "Invalid automatic research reference.")
+        payload["reference"] = navigation_url(reference)
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     with transaction.atomic():
         with connection.cursor() as cursor:

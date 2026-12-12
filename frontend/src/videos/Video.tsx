@@ -25,17 +25,13 @@ export default function Video({ project, reload }: Props) {
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
   return (
     <div className="cr">
-      {project.brief.actions?.video && <Section title="Video concept"><p>{project.brief.actions.video}</p>
-        <p className="cr-small">Research compares the concept with video descriptions. You can start directly from this brief.</p>
-      </Section>}
+      {project.brief.actions?.video && <p>{project.brief.actions.video}</p>}
       <Research project={project} reload={reload} onUse={studio ? setPicked : null} />
-      {studio ? (
+      {studio && (
         <>
           <Templates project={project} reload={reload} picked={picked} />
-          <Renders project={project} />
+          {!!project.videoRenders.length && <Renders project={project} />}
         </>
-      ) : (
-        <Empty title="Video templates are not available yet">Research and saved ideas are available. Video templates and rendering are not connected.</Empty>
       )}
     </div>
   )
@@ -47,7 +43,8 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   const [base, setBase] = useState<Base>('own')
   const [refs, setRefs] = useState<ReferenceOptions | null>(null)
   const [refId, setRefId] = useState<string | null>(null)
-  const [language, setLanguage] = useState('uk')
+  const languageName = project.brief?.languages[0]?.toLowerCase()
+  const [language, setLanguage] = useState<string>(LANGS.find(([code, label]) => code === languageName || label.toLowerCase() === languageName)?.[0] ?? 'en')
   const [templateId, setTemplateId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +59,6 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
         if (!alive) return
         setRefs(o)
         setRefId(o.videos[0]?.providerVideoId ?? null)
-        if (o.videos.length) setBase((b) => (b === 'own' ? 'reference' : b))
       },
       (e) => alive && setError(errorText(e)),
     )
@@ -99,19 +95,18 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
 
   return (
     <Section title="Template" className="cr dr">
-      <fieldset className="vd-seg vd-base">
-        <legend>Base</legend>
+      {(picked || !!refs?.videos.length) && <fieldset className="vd-seg vd-base">
+        <legend>Start from</legend>
+        {picked && <label>
+          <input type="radio" name="base" checked={base === 'idea'} onChange={() => setBase('idea')} /> {picked.title}
+        </label>}
+        {!!refs?.videos.length && <label>
+          <input type="radio" name="base" checked={base === 'reference'} onChange={() => setBase('reference')} /> Saved video
+        </label>}
         <label>
-          <input type="radio" name="base" checked={base === 'idea'} onChange={() => setBase('idea')} /> Research idea{picked ? `: ${picked.ideaId} “${picked.title}”` : ' (press Use idea above)'}
+          <input type="radio" name="base" checked={base === 'own'} onChange={() => setBase('own')} /> My brief
         </label>
-        <label>
-          <input type="radio" name="base" checked={base === 'reference'} disabled={!refs?.videos.length} onChange={() => setBase('reference')} /> Reference from the latest search
-          {refs && ` (${refs.rankedSampleSize} of ${refs.sampleSize} ranked by views)`}
-        </label>
-        <label>
-          <input type="radio" name="base" checked={base === 'own'} onChange={() => setBase('own')} /> Own idea
-        </label>
-      </fieldset>
+      </fieldset>}
       {base === 'reference' && refs && refs.videos.length > 0 && (
         <Field label="Reference video">
           <Select
@@ -125,15 +120,12 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
         <Field narrow label="Template language">
           <Select value={language} onChange={setLanguage} options={LANGS.map(([value, label]) => ({ value, label }))} />
         </Field>
-        <span className="cr-small">The local model sees the brief and the text of the base, never its frames or sound. 0 credits.</span>
         <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to a minute'} disabled={blocked} onClick={create}>
-          Adapt with the local LLM
+          Create video template
         </Button>
       </div>
       <ErrorText>{error}</ErrorText>
-      {!template ? (
-        <Empty title="No template yet">Pick a base and adapt it.</Empty>
-      ) : (
+      {template && (
         <>
           <div className="cr-run">
             <Select
@@ -142,12 +134,10 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
               onChange={setTemplateId}
               options={project.videoTemplates.map((t, i) => ({ value: t.id, label: `${i ? 'Previous version · ' : ''}${when(t.createdAt)} · ${t.data.name} · ${t.data.language}` }))}
             />
-            <Badge status={template.generationMode} />
-            {template.model && <span className="cr-small">{template.model}</span>}
             {template.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
           </div>
           {template.error && <p className="cr-small">{template.error}</p>}
-          <Source t={template} />
+          <details><summary>Template source</summary><Source t={template} /></details>
           <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}`} project={project} template={template} reload={reload} />
         </>
       )}
@@ -204,7 +194,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     ? 'Every scene needs text.'
     : !audio
       ? project.sourceUrl && !project.uploadId
-        ? 'The release is a link; upload a WAV or MP3 for the soundtrack.'
+        ? 'Upload a WAV or MP3 for the soundtrack.'
         : 'Pick or upload a WAV or MP3.'
       : !offset.trim() || !Number.isFinite(start) || start < 0
         ? 'The offset must be 0 or more seconds.'

@@ -155,3 +155,19 @@
     transform: translateY(10px);
   }
 }
+
+.page-content .tool-select {
+  width: min(100%, 290px);
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface-2);
+  font: 500 16px var(--f-text);
+  cursor: pointer;
+  scroll-margin-block: 36px;
+}
+.tool-options > summary { color: var(--muted); }
+.tool-options[open] > summary { margin-bottom: 16px; }
+.tool-options > summary:hover { color: var(--text); }

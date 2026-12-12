@@ -7,13 +7,12 @@ from urllib.parse import urlsplit
 from django.db.models import Q
 
 from backend.core.briefs.models import BriefRevision
-from backend.core.browser.contracts import BrowserRequest, navigation_url
+from backend.core.browser.contracts import BrowserRequest
 from backend.core.browser.models import PageCapture
-from backend.core.browser.results import is_search_host
+from backend.core.browser.results import original
 from backend.core.common.text import Keywords
 from backend.core.common.types import Actor, JsonObject
 from backend.core.common.validation import invalid
-from backend.core.errors import DomainError
 from backend.core.jobs import services
 from backend.core.jobs.models import JobEvent
 from backend.core.marketing.contracts import Discover, TrackPlacement
@@ -36,20 +35,6 @@ def discover(actor: Actor, brief: BriefRevision, request: Discover) -> None:
         actor, browser, scope=f"{brief.pk}:{request.channel}", automatic=request.automatic
     )
     MarketingSearch.objects.get_or_create(brief=brief, job=job, channel=request.channel)
-
-
-def original(capture: PageCapture) -> bool:
-    """Reject search pages and unsafe destinations even when inspecting legacy captures."""
-    try:
-        return (
-            capture.url.startswith("https://")
-            and navigation_url(capture.url) == capture.url
-            and not is_search_host(capture.url)
-            and "\\" not in capture.url
-            and bool(capture.text.strip())
-        )
-    except DomainError:
-        return False
 
 
 def save_placement(actor: Actor, brief: BriefRevision, request: TrackPlacement) -> None:

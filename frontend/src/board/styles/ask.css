@@ -297,3 +297,33 @@ button:active {
 .btn-ghost:hover {
   background: var(--surface-2);
 }
+
+/* Only the draft owns the board while its controls and live stream are visible. */
+.viewport:has(.release-chat.opening) .skip-brief { display: none; }
+.viewport .board:has(.release-chat.opening) {
+  inset: 0;
+  transform: none !important;
+}
+.ask.release-panel:has(.release-chat.opening) {
+  --chatZ: 1;
+  --chatPad: 32px;
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+}
+@media (min-width: 1100px) {
+  .side-on .ask.release-panel:has(.release-chat.opening) { left: var(--sideW); }
+}
+body:has(.side) .ask.release-panel:has(.release-chat.opening) .release-chat { padding-top: 48px; }
+body:not(:has(.side)) .ask.release-panel:has(.release-chat.opening) {
+  padding-bottom: calc((var(--account-h, 36px) + 22px) / var(--chatZ));
+}
+.project-initial {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #ffd2d7;
+  font: 600 30px var(--f-head);
+  background: linear-gradient(140deg, #812b3c, #33171f);
+}

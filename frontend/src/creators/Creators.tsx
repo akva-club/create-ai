@@ -105,15 +105,6 @@ export default function Creators({ project, reload }: Props): ReactNode {
     <div className="cr cr-discovery">
       <section className="cr-search" aria-label="Creator search">
         {brief.actions?.creators && <p>{brief.actions.creators}</p>}
-        <p className="muted">
-          Find TikTok creators and rank their recent videos against brief v{brief.version} using keyword coverage and engagement. Search starts when you press Find.
-        </p>
-        <div className="cr-filters" aria-label="Brief filters">
-          <span>Genre: {brief.genre}</span>
-          <span>Languages: {brief.languages.join(', ')}</span>
-          <span>Countries: {brief.targetCountries.join(', ')}</span>
-          {brief.targetRegion && <span>Region: {brief.targetRegion}</span>}
-        </div>
         <form
           className="cr-query"
           onSubmit={(e) => {
@@ -124,35 +115,29 @@ export default function Creators({ project, reload }: Props): ReactNode {
           <label className="sr-only" htmlFor="cr-q">
             Search query
           </label>
-          <input id="cr-q" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. ukrainian indie singer" />
+          <input id="cr-q" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} placeholder="Search by topic" />
           <button type="submit" className="btn-primary cr-btn" disabled={!!busy || watching || !query.trim() || quotaError?.code === 'PROVIDER_NOT_CONFIGURED'}>
-            <Search size={15} /> {searching ? 'Searching…' : 'Find'}
+            <Search size={15} /> {searching ? 'Searching…' : `Find creators · up to ${COST.search} credits`}
           </button>
         </form>
         {quotaError && <Notices items={[quotaError]} />}
-        <p className="cr-cost">
-          Up to {COST.search} credits per search; fresh cached provider data costs less.
-        </p>
         {searching && <SearchSteps query={query} progress={progress} now={now} />}
       </section>
 
       <ErrorText>{error}</ErrorText>
 
-      {!run ? (
-        <Empty title="No searches yet">{!quotaError && 'Adjust the query and press Find.'}</Empty>
-      ) : (
+      {run && (
         <>
           <section className="cr-run" aria-label="Search run">
-            <Select
+            {project.searches.length > 1 && <Select
               aria-label="Search history"
               value={run.id}
               onChange={setRunId}
               options={project.searches.map((s, i) => ({
                 value: s.id,
-                label: `${i ? 'Previous version · ' : ''}${shortDateTime(s.createdAt)} · “${s.query}” · brief v${s.briefVersion} · ${STATUS_LABEL[s.status] ?? s.status}`,
+                label: `${i ? 'Previous version · ' : ''}${shortDateTime(s.createdAt)} · “${s.query}” · ${STATUS_LABEL[s.status] ?? s.status}`,
               }))}
-            />
-            <Badge status={run.status} />
+            />}
             <span className="muted">
               {run.creditsCharged} credits · {run.matches.length} creators
             </span>
@@ -162,7 +147,7 @@ export default function Creators({ project, reload }: Props): ReactNode {
               Shortlist {shortlist.length}/3
             </Button>
           </section>
-          {run.status === 'MIXED' && <p className="muted">Mixed run: refreshed creators have newer snapshots than the rest; check each card’s timestamps.</p>}
+          {run.status === 'MIXED' && <p className="muted">Some profiles were updated more recently than others.</p>}
           {run.partialErrors.length > 0 && (
             <div aria-label="Partial errors">
               <Notices items={run.partialErrors.map((e, i) => ({ ...notice(e.code, { detail: `${e.handle ? `@${e.handle}: ` : ''}${e.message}` }), code: `${e.code}:${i}` }))} />
@@ -190,7 +175,9 @@ export default function Creators({ project, reload }: Props): ReactNode {
         </>
       )}
 
-      <Draft project={project} reload={reload} />
+      {!!shortlist.length && <details className="tool-options"><summary>Invite a creator</summary>
+        <Draft project={project} reload={reload} />
+      </details>}
     </div>
   )
 }

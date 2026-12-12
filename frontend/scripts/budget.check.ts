@@ -8,6 +8,13 @@ const brief = {
   targetCountries: ['GB'], targetRegion: '', startDate: '2026-12-30', budgetMinor: 1001, reserveBps: 1000,
 }
 const preview = draftFor(brief)
+const priced = draftFor({ ...brief, budgetMinor: 43000, estimate: {
+  postsPerMarket: 2, postCapMinor: 15000, productionMinor: 5700, promotionMinor: 3000,
+  rationale: 'Compare two formats in one market.',
+} })
+assert.equal(summarize(priced).available, 38700)
+assert.ok(summarize(priced).limits.creators >= 30000)
+assert.equal(categories.reduce((sum, key) => sum + priced.plan[key], 0), 100)
 assert.equal(strategy(preview.plan), 'Organic first')
 assert.equal(summarize(preview).reserve, 101)
 assert.equal(summarize({ ...preview, reserveBps: 10000 }).available, 0)

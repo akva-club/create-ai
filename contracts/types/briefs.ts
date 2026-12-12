@@ -1,3 +1,5 @@
+export type Promotion = 'track' | 'blog' | 'news' | 'education' | 'other';
+
 export interface BriefInput {
   freeText: string;
   genre: string;
@@ -21,13 +23,25 @@ export interface BriefActions {
 
 export type BriefSection = keyof BriefActions;
 
+export interface BudgetEstimate {
+  postsPerMarket: number;
+  postCapMinor: number;
+  productionMinor: number;
+  promotionMinor: number;
+  rationale: string;
+}
+
 export interface ReleaseBrief extends BriefInput {
+  promotion?: Promotion;
   actions: BriefActions;
+  estimate?: BudgetEstimate | null;
 }
 
 export interface BriefRevision extends BriefInput {
+  promotion?: Promotion;
   id: string;
   version: number;
   createdAt: string;
   actions: BriefActions | null;
+  estimate?: BudgetEstimate | null;
 }

@@ -60,46 +60,43 @@ export default function Research({ project, reload, onUse }: { project: Project;
   }
 
   return (
-    <Section title="Research ideas">
-      <p className="muted">
-        Reads popular TikTok videos for up to three queries in the chosen window and groups their captions into up to three ideas. It looks at text only, not frames or sound, and one
-        snapshot does not prove a trend.
-      </p>
+    <Section title="Ideas from TikTok captions">
       <form
-        className="vd-form"
         onSubmit={(e) => {
           e.preventDefault()
           act('run', () => getApiClient().runIdeaResearch(project.id, filled, days))
         }}
       >
-        {queries.map((q, i) => (
-          <Field key={i} label={`Query ${i + 1}`}>
-            <input value={q} maxLength={180} onChange={(e) => setQueries(queries.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i ? 'optional' : 'required'} />
-          </Field>
-        ))}
-        <fieldset className="vd-seg">
-          <legend>Window</legend>
-          {[7, 30].map((d) => (
-            <label key={d}>
-              <input type="radio" name="days" checked={days === d} onChange={() => setDays(d)} /> {d} days
-            </label>
-          ))}
-        </fieldset>
+        <details className="tool-options"><summary>Adjust search terms and dates</summary>
+          <div className="vd-form">
+            {queries.map((q, i) => (
+              <Field key={i} label={`Query ${i + 1}`}>
+                <input value={q} maxLength={180} onChange={(e) => setQueries(queries.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i ? 'optional' : 'required'} />
+              </Field>
+            ))}
+            <fieldset className="vd-seg">
+              <legend>Window</legend>
+              {[7, 30].map((d) => (
+                <label key={d}>
+                  <input type="radio" name="days" checked={days === d} onChange={() => setDays(d)} /> {d} days
+                </label>
+              ))}
+            </fieldset>
+          </div>
+        </details>
         <div className="dr-bar">
           <span className="cr-small">
-            {dupes ? 'Queries must be different.' : `Up to ${filled.length} credits (1 per query); fresh cached pages cost nothing.`}
+            {dupes ? 'Queries must be different.' : `Up to ${filled.length} ${filled.length === 1 ? 'credit' : 'credits'}`}
           </span>
           <button type="submit" className="btn-primary cr-btn" disabled={!!busy || !filled.length || dupes}>
-            <Search size={14} /> {busy === 'run' ? 'Researching…' : 'Research'}
+            <Search size={14} /> {busy === 'run' ? 'Searching…' : 'Find ideas'}
           </button>
         </div>
       </form>
 
       <ErrorText>{error}</ErrorText>
 
-      {!run ? (
-        <Empty title="No research yet">Check the queries and press Research.</Empty>
-      ) : (
+      {run && (
         <Run project={project} run={run} busy={busy} setRunId={setRunId} onUse={onUse} onRegroup={() => act('regroup', () => getApiClient().regroupIdeaResearch(project.id, run.id))} />
       )}
     </Section>
