@@ -1,0 +1,41 @@
+name: web-gateway
+
+services:
+  gateway:
+    image: nginx@sha256:f0727776f9401cbf050049551a438f4a5343b007220b14c9432af54a0bb9a849
+    container_name: web-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ./acme-www:/var/www/letsencrypt:ro
+      - /etc/letsencrypt/live/tiktok.akva.club:/etc/letsencrypt/live/tiktok.akva.club:ro
+      - /etc/letsencrypt/archive/tiktok.akva.club:/etc/letsencrypt/archive/tiktok.akva.club:ro
+      - /etc/letsencrypt/live/api-go.akva.club:/etc/letsencrypt/live/api-go.akva.club:ro
+      - /etc/letsencrypt/archive/api-go.akva.club:/etc/letsencrypt/archive/api-go.akva.club:ro
+    networks: [default, application]
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header='Host: tiktok.akva.club' http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  application:
+    external: true
+    name: akva-club_default
