@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
-import { EMPTY_BRIEF, countryName, parseBrief } from './briefForm'
+import { EMPTY_BRIEF, countryName, parseBrief, type BriefForm } from './briefForm'
 import { load, save, signedIn, type Msg } from '../sessions/persist'
 import { INTAKE_MESSAGE_CHARS, intakeWindow } from '../intake/intake'
 import { ConversationFacts } from '../intake/ConversationFacts'
@@ -91,10 +91,20 @@ const Flag = ({ code }: { code: string }) =>
   ) : null
 
 
-// Hover tooltip on the send time: "Dec 12, 2026, 4:46 PM".
+/** Whether a draft form holds exactly the fields of a stored brief revision. */
+function sameBrief(form: BriefForm, brief: BriefRevision): boolean {
+  const input = parseBrief(form).input
+  return !!input && JSON.stringify(input) === JSON.stringify({
+    freeText: brief.freeText, genre: brief.genre, keywords: brief.keywords, languages: brief.languages,
+    targetCountries: brief.targetCountries, targetRegion: brief.targetRegion, budgetMinor: brief.budgetMinor,
+    reserveBps: brief.reserveBps, startDate: brief.startDate,
+  })
+}
+
 /** A brief message as a conversation turn. */
 const turn = (m: Msg): IntakeMessage => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text })
 
+// Hover tooltip on the send time: "Dec 12, 2026, 4:46 PM".
 const SENT_AT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536e6], ['month', 2592e6], ['week', 6048e5], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]]
@@ -116,6 +126,8 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved] = useState(() => load().brief)
+  // A saved brief is known from the draft at once; its revision details arrive with the project.
+  const [revisionId, setRevisionId] = useState(saved?.revisionId ?? null)
   const [guest] = useState(() => !signedIn())
   const [local, setLocal] = useState(saved?.local ?? false)
   const [msgs, setMsgs] = useState<Msg[]>(() => saved?.msgs ?? [])
@@ -154,7 +166,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
     const dy = from.top - to.top + (el!.scrollHeight - el!.clientHeight - el!.scrollTop)
     li.animate([{ transform: `translate(${from.left - to.left}px,${dy}px)`, opacity: 1 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: EASE_UI })
   }, [msgs, typing])
-  useEffect(() => save({ brief: { msgs, form, text, revisionId: revision?.id ?? null, local: local || undefined } }), [msgs, form, text, revision, local])
+  useEffect(() => save({ brief: { msgs, form, text, revisionId, local: local || undefined } }), [msgs, form, text, revisionId, local])
   useEffect(() => {
     if (!release.projectId) return
     let active = true
@@ -162,8 +174,10 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
       if (!active) return
       setTitle(project.title)
       setArtist(project.artist)
-      if (project.brief && saved?.revisionId) {
+      // A draft whose form matches the stored brief is that brief, even if an earlier visit lost its revision id.
+      if (project.brief && (saved?.revisionId || sameBrief(saved?.form ?? EMPTY_BRIEF, project.brief))) {
         setRevision(project.brief)
+        setRevisionId(project.brief.id)
         const brief = project.brief
         setForm({ freeText: brief.freeText, genre: brief.genre, keywords: brief.keywords.join(', '),
           languages: brief.languages.join(', '), countries: brief.targetCountries.join(', '),
@@ -202,6 +216,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
       }
       const saved = await api.saveBrief(id, input)
       setRevision(saved)
+      setRevisionId(saved.id)
       save({ brief: { msgs, form, text, revisionId: saved.id } })
       onDone()
     } catch (failure: unknown) {
@@ -220,6 +235,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
   /** Reopen the chat without altering any saved server revision. */
   function editBrief(): void {
     setRevision(null)
+    setRevisionId(null)
     setLocal(false)
     setSaveError('')
     setForm(EMPTY_BRIEF)
@@ -352,7 +368,7 @@ export default function Brief({ release, onDone }: { release: Release; onDone():
               <dd>{input.startDate}</dd>
             </dl>
             <div className="brief-save">
-            {revision ? <p className="label" role="status">Saved · revision {revision.version}</p>
+            {revisionId ? <p className="label" role="status">Saved{revision && ` · revision ${revision.version}`}</p>
               : local ? <p className="label" role="status">Kept in this browser</p>
               : guest ? <button type="button" className="btn-primary" onClick={continueAsGuest}>Continue to board</button> : <>
               <div className="brief-fields">
