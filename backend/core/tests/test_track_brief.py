@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.core.briefs.proposals import BriefChanges, ReleaseBrief
@@ -70,6 +70,38 @@ def proposal() -> ReleaseBrief:
             },
         }
     )
+
+
+class ProposalSchemaTests(SimpleTestCase):
+    def test_country_generation_uses_bounded_syntax_and_validates_actual_markets(self) -> None:
+        """Keep constrained decoding small and normalize the common UK label to ISO GB."""
+        items = ReleaseBrief.model_json_schema()["$defs"]["Country"]
+        self.assertNotIn("enum", items)
+        self.assertEqual(items["pattern"], "^[A-Z]{2}$")
+        data = proposal().model_dump(mode="json", by_alias=True)
+        data["targetCountries"] = ["UK", "US"]
+        self.assertEqual(ReleaseBrief.model_validate(data).target_countries, ["GB", "US"])
+
+    def test_model_schema_requires_a_complete_bounded_proposal(self) -> None:
+        """Reject missing actions, invalid dates, fabricated codes, and noninteger money."""
+        for values in (
+            {"actions": {}},
+            {"actions": {**proposal().actions.model_dump(), "creators": "2"}},
+            {"actions": {**proposal().actions.model_dump(), "budget": "1200000000000"}},
+            {"budgetMinor": True},
+            {"budgetMinor": None},
+            {"budgetMinor": 1.5},
+            {"budgetMinor": -1},
+            {"reserveBps": 10001},
+            {"targetCountries": ["EU"]},
+            {"targetCountries": ["XX"]},
+            {"targetCountries": ["us", "uk"]},
+            {"startDate": "2027-02-30"},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                ReleaseBrief.model_validate(
+                    {**proposal().model_dump(mode="json", by_alias=True), **values}
+                )
 
 
 class TrackBriefTests(TestCase):
@@ -222,27 +254,6 @@ class TrackBriefTests(TestCase):
                 )
         self.reader.inspect.assert_not_called()
         self.generator.generate.assert_not_called()
-
-    def test_model_schema_requires_a_complete_bounded_proposal(self) -> None:
-        """Reject missing actions, invalid dates, fabricated codes, and noninteger money."""
-        for values in (
-            {"actions": {}},
-            {"actions": {**proposal().actions.model_dump(), "creators": "2"}},
-            {"actions": {**proposal().actions.model_dump(), "budget": "1200000000000"}},
-            {"budgetMinor": True},
-            {"budgetMinor": None},
-            {"budgetMinor": 1.5},
-            {"budgetMinor": -1},
-            {"reserveBps": 10001},
-            {"targetCountries": ["EU"]},
-            {"targetCountries": ["XX"]},
-            {"targetCountries": ["us", "uk"]},
-            {"startDate": "2027-02-30"},
-        ):
-            with self.subTest(values=values), self.assertRaises(ValidationError):
-                ReleaseBrief.model_validate(
-                    {**proposal().model_dump(mode="json", by_alias=True), **values}
-                )
 
     def test_tiktok_sound_and_video_urls_use_bounded_explicit_routes(self) -> None:
         """Resolve full platform links and reject unsafe, short, or malformed source URLs."""

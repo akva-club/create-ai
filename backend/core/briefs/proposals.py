@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic.alias_generators import to_camel
 
-from backend.core.briefs.countries import ISO_COUNTRIES, valid_country_code
+from backend.core.briefs.countries import valid_country_code
 from backend.core.common.validation import MAX_MONEY
 
 type Section = Literal["creators", "plan", "budget", "video", "marketing"]
@@ -16,7 +16,7 @@ type Action = Annotated[
 type Topic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 type Keywords = Annotated[list[Topic], Field(min_length=1, max_length=8)]
 type Languages = Annotated[list[Topic], Field(min_length=1, max_length=5)]
-type Country = Annotated[str, Field(json_schema_extra={"enum": sorted(ISO_COUNTRIES)})]
+type Country = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 type Countries = Annotated[list[Country], Field(min_length=1, max_length=5)]
 type Money = Annotated[int, Field(ge=0, le=MAX_MONEY, strict=True)]
 type Reserve = Annotated[int, Field(ge=0, le=10000, strict=True)]
@@ -62,6 +62,7 @@ class ReleaseBrief(BaseModel):
     @classmethod
     def country_codes(cls, values: list[str]) -> list[str]:
         """Accept only actual campaign markets, excluding regions and unknown codes."""
+        values = ["GB" if value == "UK" else value for value in values]
         if any(not valid_country_code(value) for value in values):
             raise ValueError("Countries must use uppercase ISO alpha-2 codes.")
         return values

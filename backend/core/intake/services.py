@@ -75,6 +75,25 @@ class IntakeService:
                 )
         return self.sources.inspect(target)
 
+    @staticmethod
+    def track_facts(source: SourceObservation) -> JsonObject:
+        """Keep recording evidence in the prompt and leave transport metadata out."""
+        return source.model_dump(
+            mode="json",
+            by_alias=True,
+            include={
+                "title",
+                "provider",
+                "artist",
+                "artist_role",
+                "genre",
+                "album",
+                "description",
+                "duration_ms",
+                "release_date",
+            },
+        )
+
     def _propose(
         self,
         actor: Actor,
@@ -86,24 +105,18 @@ class IntakeService:
         if not source.title or len(source.title) > 200 or len(source.url) > 2000:
             raise DomainError("SOURCE_UNAVAILABLE", "The track identity is missing or too long.")
         context: JsonObject = {
-            "messages": [message.model_dump() for message in messages],
             "today": today.isoformat(),
-            "source": source.model_dump(mode="json", by_alias=True),
+            "source": self.track_facts(source),
         }
+        if len(messages) > 1 or messages[0].content != source.url:
+            context["messages"] = [message.model_dump() for message in messages]
         context["instructions"] = (
-            GROUNDING + "Plan a small release pilot now. No questions or confirmations. "
-            "In freeText pitch a concrete visual idea inspired by the track title. Write a "
-            "proposal, never a claim about a remix, past success, audio or popularity. "
-            "Keep observed genre if present, otherwise suggest a direction. Suggest keywords, "
-            "languages and test markets as hypotheses. Use uppercase ISO codes (GB, US) and "
-            "a startDate on or after today in YYYY-MM-DD. Estimate budgetMinor in EUR cents "
-            "(EUR 400 = 40000) and reserveBps in basis points (10% = 1000). "
-            "Write each field inside actions as one distinct English sentence of 10 to 20 words. "
-            "Begin each with an action verb. Never output counts or amounts as actions. "
-            "creators: describe who to recruit and why they fit. plan: say what to post first "
-            "and next. budget: describe what the pilot funds and how many posts to commission. "
-            "video: describe the opening shot and a transition. marketing: name a channel "
-            "and a metric to compare. Tailor all recommendations to this specific title. "
+            GROUNDING + "Propose a pilot without asking questions. Pitch one visual idea based "
+            "on the title in freeText. Suggest genre, keywords, languages and ISO test markets "
+            "(GB, US). Use today's date for startDate. Estimate budgetMinor in EUR cents "
+            "(400 EUR = 40000) and reserveBps (10% = 1000). Each action is a distinct "
+            "English sentence of 6-12 words starting with a verb. Cover creator fit, post "
+            "sequence, funded posts, opening shot and a channel test with a metric. "
             + self.rules.plain_text_instruction(QUOTABLE)
         )
         result = self.generator.generate(
@@ -151,7 +164,7 @@ class IntakeService:
             raise DomainError("SOURCE_CHANGED", "Start a new release to use another track.")
         context: JsonObject = {
             "messages": [message.model_dump() for message in messages],
-            "source": release.source.model_dump(mode="json", by_alias=True),
+            "source": self.track_facts(release.source),
             "brief": release.brief.model_dump(mode="json", by_alias=True),
             "memory": memory,
             "section": section,

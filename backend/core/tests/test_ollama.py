@@ -46,7 +46,7 @@ class OllamaClientTests(SimpleTestCase):
         self.assertFalse(payload["think"])
         self.assertIn("English", payload["messages"][0]["content"])
         self.assertEqual(
-            payload["options"], {"temperature": 0, "num_ctx": 6144, "num_predict": 900}
+            payload["options"], {"temperature": 0, "num_ctx": 4096, "num_predict": 900}
         )
 
     def test_larger_prompts_retain_the_full_context_window(self) -> None:
