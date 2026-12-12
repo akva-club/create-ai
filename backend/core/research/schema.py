@@ -17,7 +17,7 @@ class ResearchQuery:
     ) -> IdeaResearchPlan:
         """Estimate research credits; with no queries, suggest them from the latest brief."""
         plan = idea_research().plan(info.context.request.user, project_id, queries, days)
-        return to_api(IdeaResearchPlan, plan)
+        return to_api(IdeaResearchPlan, plan.payload())
 
 
 @strawberry.type

@@ -24,6 +24,7 @@ from backend.core.integrations.scrapecreators.ledger import CreditLedger
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.integrations.scrapecreators.quota import QuotaCalculator
 from backend.core.integrations.scrapecreators.snapshots import SnapshotStore
+from backend.core.research.ideas import IdeaWriter
 from backend.core.research.planning import MAX_QUERIES
 from backend.core.research.runs import ResearchRunRecorder
 from backend.core.research.services import IdeaResearch
@@ -119,6 +120,6 @@ def idea_research() -> IdeaResearch:
         provider_gateway(),
         credit_ledger(),
         ResearchRunRecorder(credit_ledger()),
-        copy_generator(),
+        IdeaWriter(copy_generator()),
         ThreadedRunner(MAX_QUERIES),
     )

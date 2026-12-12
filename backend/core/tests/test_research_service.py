@@ -19,7 +19,8 @@ from backend.core.integrations.models import ApiCall
 from backend.core.integrations.ollama import GenerationResult
 from backend.core.projects.models import Project
 from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
-from backend.core.research.inspiration import Inspiration
+from backend.core.research.ideas import IdeaWriter
+from backend.core.research.inspiration import pinned_inspiration
 from backend.core.research.models import IdeaResearchRun
 from backend.core.research.runs import ResearchRunRecorder
 from backend.core.research.services import GENERATION_TIMEOUT_SECONDS, IdeaResearch
@@ -116,7 +117,7 @@ class ResearchSetup:
             self.provider.gateway,
             self.provider.ledger,
             ResearchRunRecorder(self.provider.ledger),
-            self.generator,
+            IdeaWriter(self.generator),
             runner or InlineRunner(),
             timer=timer or Timer(0.1),
         )
@@ -257,15 +258,15 @@ class PlanTests(ResearchTestCase):
         """Return the estimate and spendable credits of the given queries."""
         calls = len(self.vendor.log)
         plan = self.research.plan(self.user, self.project.pk, ["indie pop", "lofi"], 30)
-        self.assertEqual(plan["queries"], ["indie pop", "lofi"])
-        self.assertEqual((plan["estimatedCredits"], plan["availableToSpend"]), (2, 80))
+        self.assertEqual(plan.queries, ["indie pop", "lofi"])
+        self.assertEqual((plan.estimated_credits, plan.available_to_spend), (2, 80))
         self.assertEqual(len(self.vendor.log), calls)
 
     def test_empty_queries_are_suggested_from_the_brief(self) -> None:
         """Suggest keyword, keyword + genre and POV queries."""
         plan = self.research.plan(self.user, self.project.pk, [], 7)
-        self.assertEqual(plan["queries"], ["music", "music indie", "music POV"])
-        self.assertEqual(plan["estimatedCredits"], 3)
+        self.assertEqual(plan.queries, ["music", "music indie", "music POV"])
+        self.assertEqual(plan.estimated_credits, 3)
 
 
 class RegroupTests(ResearchTestCase):
@@ -311,7 +312,7 @@ class InspirationTests(ResearchTestCase):
     def test_pinned_idea_payload(self) -> None:
         """Return the template inspiration of a generated idea."""
         run = self.start_research()
-        inspiration = Inspiration.pinned(self.project, run.pk, "I1")
+        inspiration = pinned_inspiration(self.project, run.pk, "I1")
         payload = inspiration.payload()
         self.assertEqual(
             {key: payload[key] for key in ("researchRunId", "ideaId", "days", "generationMode")},
@@ -333,7 +334,7 @@ class InspirationTests(ResearchTestCase):
             (other, run.pk, "I1"),
         ]:
             with self.subTest(idea=idea_id), self.assertRaises(DomainError) as raised:
-                Inspiration.pinned(project, run_id, idea_id)
+                pinned_inspiration(project, run_id, idea_id)
             self.assertEqual(raised.exception.code, "VALIDATION_ERROR")
 
 

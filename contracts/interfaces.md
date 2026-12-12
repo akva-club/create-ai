@@ -63,7 +63,7 @@ A run whose every page failed is saved `FAILED` and raises the first page error.
 brief, and statistics, a parent reference, and new ideas. It charges no credits and
 makes no provider or balance calls.
 
-`Inspiration.pinned(project, researchRunId, ideaId)` returns a generated idea of the
+`pinned_inspiration(project, researchRunId, ideaId)` returns a generated idea of the
 project's research for a video template; `payload()` is the template `inspiration`.
 
 ## Storage and reads
