@@ -57,7 +57,6 @@ class ResearchPlan:
 
     queries: list[str]
     estimated_credits: int
-    available_to_spend: int
     max_queries: int = MAX_QUERIES
     max_videos: int = MAX_SAMPLE
 
@@ -68,7 +67,6 @@ class ResearchPlan:
             "maxQueries": self.max_queries,
             "estimatedCredits": self.estimated_credits,
             "maxVideos": self.max_videos,
-            "availableToSpend": self.available_to_spend,
         }
 
 
@@ -90,12 +88,11 @@ class QueryPlanner:
         return list(unique.values())[:MAX_QUERIES]
 
     @staticmethod
-    def plan(request: ResearchRequest, available_to_spend: int) -> ResearchPlan:
+    def plan(request: ResearchRequest) -> ResearchPlan:
         """Return the plan of a validated request with its upper credit estimate."""
         return ResearchPlan(
             queries=list(request.queries),
             estimated_credits=request.credit_bound,
-            available_to_spend=available_to_spend,
         )
 
     @staticmethod

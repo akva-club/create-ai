@@ -8,7 +8,7 @@ import { Badge, Empty, Button, ErrorText, Notices, Select, Stats } from '../comm
 import { humanize, notice, type Notice } from '../common/notices'
 import Draft from '../outreach/Draft'
 import AudienceCountries from './AudienceCountries'
-import { refreshQuota } from '../integrations/quota'
+import { refreshQuota, useQuotaError } from '../integrations/quota'
 import SearchSteps from './SearchSteps'
 
 const DAY = 86_400_000
@@ -29,6 +29,7 @@ export default function Creators({ project, reload }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [savedOnly, setSavedOnly] = useState(false)
   const [api] = useState(getApiClient)
+  const quotaError = useQuotaError()
   const [progress, setProgress] = useState<SearchProgress | null>(null)
   // A search started elsewhere (another tab, or before a page reload) is followed until it ends.
   const [watching, setWatching] = useState(false)
@@ -105,8 +106,9 @@ export default function Creators({ project, reload }: Props) {
   return (
     <div className="cr">
       <section className="cr-search" aria-label="Creator search">
+        {brief.actions?.creators && <p>{brief.actions.creators}</p>}
         <p className="muted">
-          Searches TikTok creators by your query, then reads their recent videos and scores how well they fit brief v{brief.version}. Nothing runs until you press Find.
+          Find TikTok creators and rank their recent videos against brief v{brief.version} using keyword coverage and engagement. Search starts when you press Find.
         </p>
         <div className="cr-filters" aria-label="Brief filters">
           <span>Genre: {brief.genre}</span>
@@ -125,10 +127,11 @@ export default function Creators({ project, reload }: Props) {
             Search query
           </label>
           <input id="cr-q" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. ukrainian indie singer" />
-          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || watching || !query.trim()}>
+          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || watching || !query.trim() || quotaError?.code === 'PROVIDER_NOT_CONFIGURED'}>
             <Search size={15} /> {searching ? 'Searching…' : 'Find'}
           </button>
         </form>
+        {quotaError && <Notices items={[quotaError]} />}
         <p className="cr-cost">
           Up to {COST.search} credits per search; fresh cached provider data costs less.
         </p>
@@ -138,7 +141,7 @@ export default function Creators({ project, reload }: Props) {
       <ErrorText>{error}</ErrorText>
 
       {!run ? (
-        <Empty title="No searches yet">Adjust the query and press Find.</Empty>
+        <Empty title="No searches yet">{!quotaError && 'Adjust the query and press Find.'}</Empty>
       ) : (
         <>
           <section className="cr-run" aria-label="Search run">

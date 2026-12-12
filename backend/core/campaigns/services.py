@@ -21,8 +21,10 @@ class CampaignService:
         """Reuse the supplied generator across operations within its configured lifetime."""
         self.generator = generator
 
-    def generate(self, user: Actor, project_id: Identifier, search_id: Identifier) -> CampaignRun:
-        """Persist one generated campaign or record failure and raise its domain error."""
+    def generate(
+        self, user: Actor, project_id: Identifier, search_id: Identifier | None = None
+    ) -> CampaignRun:
+        """Plan from the current brief and optional selected evidence, recording failed runs."""
         project = owned(user, project_id)
         with operation(project):
             context = retrieve_context(project, search_id)

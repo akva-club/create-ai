@@ -14,7 +14,7 @@ class CampaignsMutation:
     @strawberry.mutation
     @domain_resolver
     def generate_campaign(
-        self, info: Info, project_id: strawberry.ID, search_run_id: strawberry.ID
+        self, info: Info, project_id: strawberry.ID, search_run_id: strawberry.ID | None = None
     ) -> dto.CampaignRun:
         """Generate an authorized campaign and map its persisted record to the public DTO."""
         run = campaign_service().generate(info.context.request.user, project_id, search_run_id)

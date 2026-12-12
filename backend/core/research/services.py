@@ -65,24 +65,24 @@ class IdeaResearch:
         self.runs = runs
         self.writer = writer
         self.runner = runner
-        self.planner = QueryPlanner()
         self.merger = PageMerger()
         self._clock = clock
         self._timer = timer
 
+    @classmethod
     def plan(
-        self, user: Actor, project_id: Identifier, queries: object, days: object
+        cls, user: Actor, project_id: Identifier, queries: object, days: object
     ) -> ResearchPlan:
-        """Return the cost estimate; with no queries, suggest them from the brief."""
+        """Plan from the current brief without constructing a provider or a model client."""
         project = owned(user, project_id)
-        brief = self._latest_brief(project)
+        brief = cls._latest_brief(project)
         if queries == []:
             data = brief.data
-            queries = self.planner.suggest("", data["keywords"], data["genre"])
+            queries = QueryPlanner().suggest("", data["keywords"], data["genre"])
             if not queries:
                 invalid("Add brief keywords or enter a query.")
         request = ResearchRequest.validated(queries, days)
-        return self.planner.plan(request, self.quota.status().available_to_spend)
+        return QueryPlanner.plan(request)
 
     def run(
         self, user: Actor, project_id: Identifier, queries: object, days: object

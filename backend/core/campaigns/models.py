@@ -5,7 +5,7 @@ from backend.core.common.models import Record
 
 class CampaignRun(Record):
     project = models.ForeignKey("core.Project", related_name="campaigns", on_delete=models.CASCADE)
-    search = models.ForeignKey("core.SearchRun", on_delete=models.PROTECT)
+    search = models.ForeignKey("core.SearchRun", on_delete=models.PROTECT, null=True)
     brief = models.ForeignKey("core.BriefRevision", on_delete=models.PROTECT)
     context = models.JSONField(default=dict)
     result = models.JSONField(null=True)

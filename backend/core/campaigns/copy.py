@@ -15,7 +15,13 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
         context.evidence_ids
     ):
         raise DomainError("LLM_UNAVAILABLE", "Model cited evidence outside the selected context.")
-    texts = [copy.strategy, *copy.hooks, *copy.captions, copy.invitation]
+    if bool(context.creators) != (copy.invitation is not None):
+        raise DomainError(
+            "LLM_UNAVAILABLE", "The invitation does not match the recipient selection."
+        )
+    texts = [copy.strategy, *copy.hooks, *copy.captions]
+    if copy.invitation is not None:
+        texts.append(copy.invitation)
     for text in texts:
         violations = CAMPAIGN_RULES.violations([text])
         if NON_ENGLISH in violations:
@@ -29,7 +35,7 @@ def validate_copy(copy: CampaignCopy, context: ContextBundle) -> CampaignCopy:
             for creator in context.creators
         ):
             raise DomainError("LLM_UNAVAILABLE", "Creator handles must be inserted by code.")
-    if re.match(r"\s*(?:hello|hi\b|dear\b)", copy.invitation, re.I):
+    if copy.invitation and re.match(r"\s*(?:hello|hi\b|dear\b)", copy.invitation, re.I):
         raise DomainError("LLM_UNAVAILABLE", "The model must omit the greeting.")
     source_captions = [
         caption for snapshot in context.snapshots for caption in captions(snapshot.data)

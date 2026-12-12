@@ -17,11 +17,11 @@ export interface VideoScript {
 
 export interface CampaignResult {
   briefRevisionId: string;
-  searchRunId: string;
+  searchRunId: string | null;
   strategy: string;
   planItems: Array<PlanItem>;
   videoScripts: Array<VideoScript>;
-  invitationBody: string;
+  invitationBody: string | null;
   invitationCreatorId: string | null;
   evidenceIds: Array<string>;
   assumptions: Array<string>;

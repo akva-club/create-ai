@@ -45,8 +45,16 @@ null. `providerQuota` reads the local credit ledger and never calls the provider
 
 ## Campaign lifecycle
 
-`CampaignService.generate` accepts the actor, project identifier, and saved search
-identifier. It owns a single persistent operation lock and returns a persisted
+`generateCampaign(projectId: ID!, searchRunId: ID)` uses the project's current
+saved brief. With an omitted or null `searchRunId`, the result's `searchRunId` is
+null. A supplied search must belong to this project and revision, be complete
+and retain its saved evidence. Only shortlisted matches from that search can
+receive assignments. Without a recipient, every `planItems[].creatorId`,
+`invitationCreatorId` and `invitationBody` is null.
+
+Migration `0007_campaign_optional_search` allows a null search relationship on
+new plans and preserves the protected search references on existing runs.
+`CampaignService.generate` owns a single persistent operation lock and returns a persisted
 `CampaignRun`. Its injected `CopyGenerator` returns a typed `GenerationResult` or
 raises a domain error. No transaction spans model I/O.
 
@@ -57,8 +65,9 @@ remain recorded even if a newer brief is saved during inference.
 ## Idea research lifecycle
 
 `IdeaResearch.plan` validates 1-3 queries and a 7- or 30-day window and returns the
-upper credit estimate with `availableToSpend`; an empty query list is replaced by
-suggestions from the latest brief. It makes no provider calls.
+upper credit estimate. An empty query list requests suggestions from the latest
+brief. Suggestions and estimates require no provider or model configuration.
+Only the GraphQL field `availableToSpend` reads the configured credit ledger.
 
 `IdeaResearch.run` holds the project operation lock, requires one spendable credit
 per query, fetches the query pages in parallel, and saves one `IdeaResearchRun`

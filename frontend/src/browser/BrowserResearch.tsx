@@ -7,7 +7,7 @@ import { notice } from '../common/notices'
 import { STATUS_LABEL } from '../common/format'
 
 /** Observe actual Chromium work and submit durable guidance without treating frames as HTML. */
-export function BrowserResearch({ target }: { target: string }): ReactNode {
+export function BrowserResearch({ target, projectId }: { target: string; projectId: string }): ReactNode {
   const [api] = useState(getApiClient)
   const [job, setJob] = useState<BrowserJob | null>(null)
   const [open, setOpen] = useState(false)
@@ -17,6 +17,7 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
   const [error, setError] = useState('')
   const [connected, setConnected] = useState(false)
   const [pending, setPending] = useState(false)
+  const [restoring, setRestoring] = useState(true)
   const [attempt, setAttempt] = useState(0)
   const [activity, setActivity] = useState('')
   const [results, setResults] = useState<{ title: string; url: string }[]>([])
@@ -29,16 +30,18 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
   useEffect(() => {
     let live = true
     api.session().then(async (session) => {
-      if (!session.user) return
-      storageKey.current = `browser-session:${session.user.id}`
+      if (!live || !session.user) return
+      storageKey.current = `browser-session:${session.user.id}:${projectId}`
       const saved = sessionStorage.getItem(storageKey.current)
-      if (saved && live) {
+      if (saved) {
         const restored = await api.browserJob(saved)
         if (live) setJob(restored)
       }
-    }).catch((failure: unknown) => { if (live) setError(failure instanceof Error ? failure.message : 'Browser state could not be restored.') })
+    }).catch((failure: unknown) => {
+      if (live) setError(failure instanceof Error ? failure.message : 'Browser state could not be restored.')
+    }).finally(() => { if (live) setRestoring(false) })
     return () => { live = false }
-  }, [api])
+  }, [api, projectId])
 
   useEffect(() => {
     if (!open || !job || TERMINAL_BROWSER_STATES.has(job.status)) return
@@ -128,13 +131,20 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
     } finally { setPending(false) }
   }
 
-  return createPortal(<>{!open ? <button type="button" className="btn-primary browser-launcher" disabled={pending || !job && !target.trim()} onClick={() => { setOpen(true); if (!job) void start() }}>{job ? 'View Chromium research' : 'Research sources in Chromium'}</button> : <section className="browser-research" aria-label="Source research">
+  if (!open) return <>
+    {error && <p className="err" role="alert">{error}</p>}
+    <button type="button" className="btn-primary cr-btn browser-launcher" disabled={restoring || pending || !job && !target.trim()}
+      onClick={() => { setOpen(true); if (!job) void start() }}>
+      {job ? 'View Chromium research' : 'Research sources in Chromium'}
+    </button>
+  </>
+  return createPortal(<section className="browser-research" aria-label="Source research">
     <button type="button" className="btn-ghost browser-hide" aria-label="Hide browser panel" onClick={() => setOpen(false)}>Hide</button>
     <div className="browser-toolbar">
       <button type="button" className="btn-ghost" disabled={pending || active || !target.trim()} onClick={start}>Research sources in Chromium</button>
       {job && <span role="status">{STATUS_LABEL[job.status] ?? job.status.replaceAll('_', ' ')} · {connected ? 'Live' : 'Disconnected'}</span>}
     </div>
-    <p className="muted small">Uses the task input above. Sign in to browse public sources. Guidance can provide a revised search or an HTTPS reference.</p>
+    <p className="muted small">Use the marketing query to start research. Guide an active session with a revised search or a public HTTPS reference.</p>
     {job && <>
       <p className="small">{activity}</p>
       {image && <div className="browser-viewport">
@@ -168,5 +178,5 @@ export function BrowserResearch({ target }: { target: string }): ReactNode {
       {!active && <button type="button" className="btn-ghost" onClick={() => { retryKey.current = null; setJob(null); if (storageKey.current) sessionStorage.removeItem(storageKey.current) }}>New research</button>}
     </>}
     {error && <p className="err" role="alert">{error}</p>}
-  </section>}</>, document.body)
+  </section>, document.body)
 }

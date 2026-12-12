@@ -531,7 +531,7 @@ export default function Board() {
         {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} chat={chat} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} project={project} brief={brief} projectId={release?.projectId} />}
       </div>
     </div>
   )

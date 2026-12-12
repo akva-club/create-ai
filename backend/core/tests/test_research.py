@@ -109,13 +109,12 @@ class RequestAndPlanTests(SimpleTestCase):
     def test_plan(self) -> None:
         """Estimate one credit per query."""
         self.assertEqual(
-            QueryPlanner.plan(ResearchRequest.validated(["a", "b"], 7), 41).payload(),
+            QueryPlanner.plan(ResearchRequest.validated(["a", "b"], 7)).payload(),
             {
                 "queries": ["a", "b"],
                 "maxQueries": 3,
                 "estimatedCredits": 2,
                 "maxVideos": 30,
-                "availableToSpend": 41,
             },
         )
 
@@ -196,10 +195,16 @@ class MergeAndSampleTests(SimpleTestCase):
                 "genre": "indie pop",
                 "keywords": ["morning"],
                 "freeText": "mail me@x.io",
+                "actions": {
+                    "video": "Film the chorus with @someone",
+                    "plan": "Separate planning advice",
+                },
                 "budgetMinor": 50000,
             },
         )
         descriptions = context["descriptions"]
+        self.assertEqual(context["brief"]["concept"], "Film the chorus with @[handle]")
+        self.assertNotIn("Separate planning advice", str(context))
         self.assertIsInstance(descriptions, list)
         self.assertEqual(len(descriptions), 18)
         self.assertIn("untrusted", str(context["rules"]))

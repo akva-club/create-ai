@@ -20,18 +20,22 @@ type Props = { project: Project; reload(): Promise<void> }
 
 /** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt and MP4 render. */
 export default function Video({ project, reload }: Props) {
+  const studio = getApiClient().video
   const [picked, setPicked] = useState<PickedIdea | null>(null)
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
   return (
     <div className="cr">
-      <Research project={project} reload={reload} onUse={setPicked} />
-      {getApiClient().video ? (
+      {project.brief.actions?.video && <Section title="Video concept"><p>{project.brief.actions.video}</p>
+        <p className="cr-small">Research compares the concept with video descriptions. You can start directly from this brief.</p>
+      </Section>}
+      <Research project={project} reload={reload} onUse={studio ? setPicked : null} />
+      {studio ? (
         <>
           <Templates project={project} reload={reload} picked={picked} />
           <Renders project={project} />
         </>
       ) : (
-        <Empty title="Video templates are not available yet">The backend does not offer video templates and renders yet; they work in mock mode only.</Empty>
+        <Empty title="Video templates are not available yet">Research and saved ideas are available. Video templates and rendering are not connected.</Empty>
       )}
     </div>
   )

@@ -20,8 +20,10 @@ export interface PickedIdea {
   title: string
 }
 
-/** "Research ideas": queries from ideaResearchPlan (no HTTP), an explicit run with a price, regroup for 0 API credits, run history. */
-export default function Research({ project, reload, onUse }: { project: Project; reload(): Promise<void>; onUse(idea: PickedIdea): void }) {
+type UseIdea = ((idea: PickedIdea) => void) | null
+
+/** Suggest queries from the brief, then let the user start or regroup research explicitly. */
+export default function Research({ project, reload, onUse }: { project: Project; reload(): Promise<void>; onUse: UseIdea }) {
   const brief = project.brief!
   const [queries, setQueries] = useState<string[]>(['', '', ''])
   const [days, setDays] = useState(7)
@@ -32,8 +34,8 @@ export default function Research({ project, reload, onUse }: { project: Project;
   // Query suggestions are read from the API once per brief version; this is not a paid action.
   useEffect(() => {
     let alive = true
-    getApiClient().ideaResearchPlan(project.id, [], 7).then(
-      (p) => alive && setQueries([0, 1, 2].map((i) => p.queries[i] ?? '')),
+    getApiClient().suggestVideoQueries(project.id).then(
+      (suggestions) => alive && setQueries((current) => current.some(Boolean) ? current : current.map((_, i) => suggestions[i] ?? '')),
       (e) => alive && setError(errorText(e)),
     )
     return () => void (alive = false)
@@ -88,7 +90,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
             {dupes ? 'Queries must be different.' : `Up to ${filled.length} credits (1 per query); fresh cached pages cost nothing.`}
           </span>
           <button type="submit" className="btn-primary cr-btn" disabled={!!busy || !filled.length || dupes}>
-            <Search size={14} /> {busy === 'run' ? 'Researching… up to 90 s' : 'Research'}
+            <Search size={14} /> {busy === 'run' ? 'Researching…' : 'Research'}
           </button>
         </div>
       </form>
@@ -104,7 +106,7 @@ export default function Research({ project, reload, onUse }: { project: Project;
   )
 }
 
-function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Project; run: IdeaResearchRun; busy: string | null; setRunId(id: string): void; onUse(i: PickedIdea): void; onRegroup(): void }) {
+function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Project; run: IdeaResearchRun; busy: string | null; setRunId(id: string): void; onUse: UseIdea; onRegroup(): void }) {
   const d = run.data
   const current = run.briefRevisionId === project.brief?.id
   return (
@@ -153,7 +155,7 @@ function RunWithoutData({ run }: { run: IdeaResearchRun }) {
   )
 }
 
-function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: ResearchData; current: boolean; onUse(i: PickedIdea): void }) {
+function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: ResearchData; current: boolean; onUse: UseIdea }) {
   return (
     <>
       <p className="cr-small">
@@ -216,9 +218,11 @@ function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: Research
                 </ul>
                 <p className="muted">{d.scoreFormula}</p>
               </details>
-              <Button variant="primary" className="vd-use" disabled={!current} onClick={() => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
-                Use idea
-              </Button>
+              {onUse && (
+                <Button variant="primary" className="vd-use" disabled={!current} onClick={() => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
+                  Use idea
+                </Button>
+              )}
             </li>
           ))}
         </ul>

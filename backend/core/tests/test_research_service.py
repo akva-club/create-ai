@@ -274,16 +274,16 @@ class RunTests(ResearchTestCase):
 
 class PlanTests(ResearchTestCase):
     def test_plan_estimates_without_provider_calls(self) -> None:
-        """Return the estimate and spendable credits of the given queries."""
+        """Return a cost estimate independent of the configured provider and balance."""
         calls = len(self.vendor.log)
-        plan = self.research.plan(self.user, self.project.pk, ["indie pop", "lofi"], 30)
+        plan = IdeaResearch.plan(self.user, self.project.pk, ["indie pop", "lofi"], 30)
         self.assertEqual(plan.queries, ["indie pop", "lofi"])
-        self.assertEqual((plan.estimated_credits, plan.available_to_spend), (2, 80))
+        self.assertEqual(plan.estimated_credits, 2)
         self.assertEqual(len(self.vendor.log), calls)
 
     def test_empty_queries_are_suggested_from_the_brief(self) -> None:
         """Suggest keyword, keyword + genre and POV queries."""
-        plan = self.research.plan(self.user, self.project.pk, [], 7)
+        plan = IdeaResearch.plan(self.user, self.project.pk, [], 7)
         self.assertEqual(plan.queries, ["music", "music indie", "music POV"])
         self.assertEqual(plan.estimated_credits, 3)
 
@@ -385,11 +385,36 @@ class GraphQLTests(ResearchTestCase):
         " { status creditsCharged data } }"
     )
 
+    def test_video_suggestions_do_not_require_provider_or_model_configuration(self) -> None:
+        """An authorized brief can suggest searches without constructing paid services."""
+        client = Client(HTTP_HOST="127.0.0.1")
+        client.force_login(self.user)
+        query = self.PLAN.replace(" availableToSpend", "")
+        variables = {"p": str(self.project.pk), "q": [], "d": 7}
+        with (
+            patch("backend.core.research.schema.idea_research") as research,
+            patch("backend.core.research.types.credit_ledger") as ledger,
+        ):
+            response = client.post(
+                "/api/graphql/",
+                data={"query": query, "variables": variables},
+                content_type="application/json",
+            ).json()
+        research.assert_not_called()
+        ledger.assert_not_called()
+        self.assertNotIn("errors", response)
+        self.assertEqual(
+            response["data"]["ideaResearchPlan"]["queries"], ["music", "music indie", "music POV"]
+        )
+        self.assertFalse(IdeaResearchRun.objects.exists())
+
     def test_operations_return_public_records(self) -> None:
         """Expose plan, run and regroup through the published contract."""
         project = str(self.project.pk)
-        plan = self.execute(self.PLAN, {"p": project, "q": [], "d": 7})
+        with patch("backend.core.research.types.credit_ledger", return_value=self.provider.ledger):
+            plan = self.execute(self.PLAN, {"p": project, "q": [], "d": 7})
         self.assertEqual(plan["data"]["ideaResearchPlan"]["estimatedCredits"], 3)
+        self.assertEqual(plan["data"]["ideaResearchPlan"]["availableToSpend"], 80)
         run = self.execute(self.RUN, {"p": project, "q": ["indie pop"], "d": 7})
         self.assertNotIn("errors", run)
         saved = run["data"]["runIdeaResearch"]

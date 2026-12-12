@@ -1,84 +1,53 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Sparkles } from 'lucide-react'
 import { getApiClient } from '../api/client'
-import type { CampaignRun, Project, VideoSnapshot } from '../api/types'
+import type { CampaignRun, PlanItem, Project } from '../api/types'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Field, Section } from '../common/ui'
+import { planSources } from './planning'
+import { Badge, Empty, Button, ErrorText, Section, Select, Loading } from '../common/ui'
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** Distinguish saved searches and plan versions by date and local time. */
+const when = (iso: string): string => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+/** Parse a saved date at midnight UTC for consistent calendar labels. */
+const utcDate = (date: string): Date => new Date(`${date}T00:00:00Z`)
+/** Identify a script within the page without changing board navigation. */
+const scriptAnchor = (id: string): string => `plan-script-${id}`
 
-type CalendarDay = { date: string; task: string; handle: string; scriptId: string | null }
-
-// shortcut: fixed mock days for the calendar layout, replace with r.planItems once the design is settled.
-const MOCK_PLAN_DAYS: CalendarDay[] = [
-  { date: '2026-12-12', task: 'Agree on rights, the track excerpt, and the campaign objective.', handle: '@tungnguyen.com02', scriptId: null },
-  { date: '2026-12-13', task: 'Review the shortlist, saved audience evidence, and confirmed rates.', handle: '@tungnguyen.com02', scriptId: null },
-  { date: '2026-12-14', task: 'Edit the invitation and agree on collaboration outside the application.', handle: '@tungnguyen.com02', scriptId: null },
-  { date: '2026-12-15', task: 'Prepare and discuss the first script.', handle: '@tungnguyen.com02', scriptId: 'S1' },
-  { date: '2026-12-16', task: 'Prepare a second creative direction.', handle: '@tungnguyen.com02', scriptId: 'S2' },
-  { date: '2026-12-17', task: 'Agree on copy, collaboration disclosure, and publication timing.', handle: '@tungnguyen.com02', scriptId: null },
-  { date: '2026-12-18', task: 'Record observations and formulate the next hypothesis.', handle: '@tungnguyen.com02', scriptId: null },
-]
-
-const utcDate = (date: string) => new Date(`${date}T00:00:00Z`)
-const isoDate = (d: Date) => d.toISOString().slice(0, 10)
-const monthTitle = (d: Date) => d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const DAY_MS = 86_400_000
-const weekdayName = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })
-
-/** DOM id of a script card; the app routes by URL hash, so badges scroll with JS instead of #anchors. */
-const scriptAnchor = (id: string) => `plan-script-${id}`
-
-/** Scrolls the script card with this id into view; does nothing when the script is not rendered. */
+/** Scroll to the selected saved script when it is available on this page. */
 function scrollToScript(id: string): void {
   document.getElementById(scriptAnchor(id))?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-const MIN_PLAN_DAYS = 7
-const MAX_PLAN_DAYS = 365
-
-/** Day count typed by the person, clamped to MIN_PLAN_DAYS..MAX_PLAN_DAYS; anything unparsable counts as the minimum. */
-const planDayCount = (text: string) => Math.min(MAX_PLAN_DAYS, Math.max(MIN_PLAN_DAYS, Number.parseInt(text, 10) || MIN_PLAN_DAYS))
-
-/** Calendar of the plan that starts on the first post day: `days` consecutive cells, plan days carry their task, creator and script. */
-function PlanCalendar({ items, days }: { items: CalendarDay[]; days: number }) {
-  if (!items.length) return null
-  const today = isoDate(new Date())
-  const start = utcDate(items[0].date).getTime()
-  const dates = Array.from({ length: days }, (_, i) => isoDate(new Date(start + i * DAY_MS)))
-  const byDate = new Map(items.map((it) => [it.date, it]))
-  const months = [...new Set(dates.map((date) => monthTitle(utcDate(date))))]
+/** Display only persisted plan dates, tasks and recipient assignments. */
+function PlanCalendar({ items, handle }: { items: PlanItem[]; handle(id: string): string }): ReactNode {
+  const months = [...new Set(items.map((item) => utcDate(item.date).toLocaleDateString('en-GB', {
+    month: 'long', year: 'numeric', timeZone: 'UTC',
+  })))]
+  const today = new Date().toLocaleDateString('en-CA')
   return (
     <div className="pl-cal">
       <p className="pl-cal-month">{months.join(' – ')}</p>
       <ol className="pl-cal-grid" aria-label="Plan calendar">
-        {dates.map((date, i) => {
-          const d = utcDate(date)
-          const it = byDate.get(date)
+        {items.map((item) => {
+          const date = utcDate(item.date)
+          const scriptId = item.scriptId
+          const recipient = item.creatorId ? handle(item.creatorId) : null
           return (
-            <li key={date} className={`pl-cal-cell${it ? '' : ' is-free'}${date === today ? ' is-today' : ''}`}>
+            <li key={item.dayOffset} className={`pl-cal-cell${item.date === today ? ' is-today' : ''}`}>
               <div className="pl-cal-head">
-                <span className="pl-cal-wd">{weekdayName(d)}</span>
-                <span className="pl-date">Day {i + 1}</span>
+                <span className="pl-cal-wd">{date.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</span>
+                <span className="pl-date">Day {item.dayOffset + 1}</span>
               </div>
               <div className="pl-cal-head">
-                <span className="pl-cal-num">{d.getUTCDate()}</span>
-                {it?.scriptId && (
-                  <button type="button" className="pl-script-link" aria-label={`Go to script ${it.scriptId}`} onClick={() => scrollToScript(it.scriptId!)}>
-                    <Badge>{it.scriptId}</Badge>
+                <time className="pl-cal-num" dateTime={item.date}>{date.getUTCDate()}</time>
+                {scriptId && (
+                  <button type="button" className="pl-script-link" aria-label={`Go to script ${scriptId}`} onClick={() => scrollToScript(scriptId)}>
+                    <Badge>{scriptId}</Badge>
                   </button>
                 )}
               </div>
-              {it ? (
-                <>
-                  <p className="pl-cal-task">{it.task}</p>
-                  <span className="pl-who" title={it.handle}>
-                    {it.handle}
-                  </span>
-                </>
-              ) : (
-                <p className="pl-cal-task muted">No post planned.</p>
-              )}
+              <p className="pl-cal-task">{item.task}</p>
+              {recipient && <span className="pl-who" title={recipient}>{recipient}</span>}
             </li>
           )
         })}
@@ -87,34 +56,25 @@ function PlanCalendar({ items, days }: { items: CalendarDay[]; days: number }) {
   )
 }
 
-/** What generateCampaign is missing: a brief, a search for the current brief version, and at least one creator from it in the shortlist. */
-function readiness(project: Project) {
-  const brief = project.brief
-  const search = brief ? (project.searches.find((s) => s.briefRevisionId === brief.id) ?? null) : null
-  const crew = search ? project.shortlist.filter((x) => search.matches.some((m) => m.creatorId === x.creatorId)) : []
-  const missing = !brief ? 'a finished brief' : !search ? `a creator search for brief v${brief.version}` : !crew.length ? 'a shortlisted creator from the latest search' : null
-  return { search, crew, missing }
-}
-
-/** Content plan: strategy, a calendar of a chosen number of days, two scripts. Generation is an explicit action, without TikTok credits. */
-export default function Plan({ project, reload }: { project: Project; reload(): Promise<void> }) {
+/** Content plan: strategy, 7 days, two scripts. Generation is an explicit action, without TikTok credits. */
+export default function Plan({ project, reload }: { project: Project; reload(): Promise<void> }): ReactNode {
   const [runId, setRunId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [daysText, setDaysText] = useState(String(MIN_PLAN_DAYS))
-  const days = planDayCount(daysText)
-  // shortcut: the calendar length is kept in page state, the API does not take or return it yet.
-  const [planDays, setPlanDays] = useState(MIN_PLAN_DAYS)
-  const { search, crew, missing } = readiness(project)
+  const [searchId, setSearchId] = useState<string | null>(null)
+  const sources = planSources(project)
+  const selected = sources.find(({ search }) => search.id === searchId)
+  const missing = !project.brief ? 'A saved brief is required.'
+    : searchId && !selected ? 'The selected evidence is unavailable for this brief. Choose another source.' : null
   const run = project.campaigns.find((c) => c.id === runId) ?? project.campaigns[0] ?? null
 
-  const generate = async () => {
-    if (busy || !search) return
+  /** Request a new version with exactly the selected source and refresh the run history. */
+  const generate = async (): Promise<void> => {
+    if (busy || missing) return
     setBusy(true)
     setError(null)
     try {
-      setRunId((await getApiClient().generateCampaign(project.id, search.id)).id)
-      setPlanDays(days)
+      setRunId((await getApiClient().generateCampaign(project.id, searchId)).id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -126,21 +86,26 @@ export default function Plan({ project, reload }: { project: Project; reload(): 
   return (
     <div className="cr">
       <section className="cr-search" aria-label="Generate the plan">
+        {project.brief?.actions?.plan && <Section title="Proposed sequence"><p>{project.brief.actions.plan}</p></Section>}
         <p className="muted">
-          Builds a strategy, a calendar of the chosen length from the brief start date and two short scripts from the latest search and your shortlist. Runs on the local model; it spends no TikTok credits.
+          Build a seven-day posting calendar and two scripts from the release brief.
         </p>
-        {missing ? (
-          <p className="pl-missing">Missing: {missing}.</p>
-        ) : (
-          <p className="cr-small">
-            Uses the search “{search!.query}” ({when(search!.createdAt)}) and {crew.map((x) => `@${x.handle}`).join(', ')}.
-          </p>
+        {(sources.length > 0 || searchId) && (
+          <Select aria-label="Planning context" value={searchId ?? ''} disabled={busy}
+            placeholder="Unavailable search" onChange={(value): void => setSearchId(value || null)}
+            options={[
+              { value: '', label: 'Release brief' },
+              ...sources.map(({ search }) => ({ value: search.id, label: `Brief and search “${search.query}” · ${when(search.createdAt)}` })),
+            ]} />
         )}
-        <Field label="Plan length, days" narrow>
-          <input type="number" min={MIN_PLAN_DAYS} max={MAX_PLAN_DAYS} value={daysText} onChange={(e) => setDaysText(e.target.value)} onBlur={() => setDaysText(String(days))} />
-        </Field>
+        {missing ? <p className="pl-missing" role="alert">{missing}</p> : selected ? (
+          <p className="cr-small">
+            {selected.search.references.length === 1 ? 'One saved reference.' : `${selected.search.references.length} saved references.`}{' '}
+            {selected.recipients.length ? `Assign posts to ${selected.recipients.map((item) => `@${item.handle}`).join(', ')}.` : 'Creator assignments remain open.'}
+          </p>
+        ) : <p className="cr-small">Uses brief v{project.brief?.version}. No creator search or shortlist is required.</p>}
         <div>
-          <Button variant="primary" className="pl-go" icon={<Sparkles size={15} />} busy={busy && 'Generating… up to a minute'} disabled={!!missing} onClick={generate}>
+          <Button variant="primary" className="pl-go" icon={<Sparkles size={15} />} busy={busy && 'Generating the plan…'} disabled={!!missing} onClick={generate}>
             {run ? 'Generate a new version' : 'Generate the plan'}
           </Button>
         </div>
@@ -148,40 +113,36 @@ export default function Plan({ project, reload }: { project: Project; reload(): 
 
       <ErrorText>{error}</ErrorText>
 
-      {!run ? <Empty title="No plan yet">{missing ? 'Complete the missing step above first.' : 'Press Generate the plan.'}</Empty> : <Campaign project={project} run={run} days={planDays} />}
+      {!run ? <Empty title="No plan yet">{!missing && 'Press Generate the plan.'}</Empty> : <Campaign project={project} run={run} setRunId={setRunId} />}
     </div>
   )
 }
 
-function Campaign({ project, run, days }: { project: Project; run: CampaignRun; days: number }) {
+/** Render a saved version with citations restricted to that version's selected search. */
+function Campaign({ project, run, setRunId }: { project: Project; run: CampaignRun; setRunId(id: string): void }): ReactNode {
   const r = run.result
-  // Evidence links: videos from this project's saved searches.
-  const videos = new Map<string, VideoSnapshot>()
-  for (const s of project.searches) for (const v of [...s.references, ...s.matches.flatMap((m) => m.videos)]) videos.set(v.providerVideoId, v)
-  const handle = (id: string | null) => {
-    if (!id) return null
-    for (const s of project.searches) {
-      const m = s.matches.find((x) => x.creatorId === id)
-      if (m) return `@${m.profile.handle}`
-    }
-    return 'unknown creator'
+  const latest = run === project.campaigns[0]
+  const source = project.searches.find((search) => search.id === r?.searchRunId)
+  const videos = source ? [...source.references, ...source.matches.flatMap((match) => match.videos)] : []
+  /** Resolve the recipient within the search used by this version. */
+  const handle = (id: string): string => {
+    const match = source?.matches.find((item) => item.creatorId === id)
+    return match ? `@${match.profile.handle}` : 'unknown creator'
   }
-  const evidence = (ids: string[]) =>
+  /** A snapshot can cover several videos. Team playbooks have no external video. */
+  const evidence = (ids: string[]): ReactNode =>
     ids.length > 0 && (
       <p className="cr-small pl-ev">
         Evidence:{' '}
         {ids.map((id, i) => {
-          const v = videos.get(id)
+          const cited = videos.filter((video) => video.provenance?.snapshotId === id)
           return (
             <span key={id}>
               {i > 0 && ', '}
-              {v ? (
-                <a href={v.url} target="_blank" rel="noreferrer">
-                  video {id.slice(-6)}
-                </a>
-              ) : (
-                `snapshot ${id.slice(-6)}`
-              )}
+              {id.startsWith('PB-') ? `playbook ${id.slice(3)}` : `snapshot ${id.slice(-6)}`}
+              {cited.map((video) => (
+                <a key={video.providerVideoId} href={video.url} target="_blank" rel="noreferrer"> · video {video.providerVideoId.slice(-6)}</a>
+              ))}
             </span>
           )
         })}
@@ -190,11 +151,22 @@ function Campaign({ project, run, days }: { project: Project; run: CampaignRun; 
 
   return (
     <>
-      {run.status === 'TEMPLATE_FALLBACK' && <p className="cr-small">Template copy, not model output{run.error ? `: ${run.error}` : '.'}</p>}
+      <section className="cr-run" aria-label="Plan version">
+        <Select aria-label="Plan history" value={run.id} onChange={setRunId}
+          options={project.campaigns.map((campaign, index) => ({
+            value: campaign.id,
+            label: `${index ? 'Previous version · ' : ''}${when(campaign.createdAt)} · ${campaign.status === 'RUNNING' ? 'Loading' : campaign.status}`,
+          }))} />
+        {run.status === 'RUNNING' ? <Loading label="Generating the plan" lines={1} /> : <Badge status={run.status} />}
+        {run.model && <span className="cr-small">{run.model}</span>}
+        {!latest && <Badge tone="warn">Previous version</Badge>}
+        {r && r.briefRevisionId !== project.brief?.id && <Badge tone="warn">Older brief</Badge>}
+      </section>
       {run.status === 'FAILED' && <ErrorText>{run.error || 'Generation failed.'}</ErrorText>}
 
       {r && (
         <>
+          <p className="cr-small">{source ? `Context includes the search “${source.query}” from ${when(source.createdAt)}.` : r.searchRunId ? 'The saved search is unavailable.' : 'Context uses the release brief. Creator assignments are open.'}</p>
           <section className="pl-ai" aria-label="Strategy">
             <p className="pl-ai-head">
               <Sparkles size={14} aria-hidden /> Strategy <span className="pl-ai-src">AI-generated</span>
@@ -202,8 +174,8 @@ function Campaign({ project, run, days }: { project: Project; run: CampaignRun; 
             <p className="pl-strategy">{r.strategy}</p>
           </section>
 
-          <Section title={`${days} days`} className="">
-            <PlanCalendar items={MOCK_PLAN_DAYS} days={days} />
+          <Section title="7 days" className="">
+            <PlanCalendar items={r.planItems} handle={handle} />
           </Section>
 
           <Section title="Scripts" className="">

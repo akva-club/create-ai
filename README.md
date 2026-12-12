@@ -83,14 +83,20 @@ Mutations: `createProject`, `saveBrief`, `setShortlist`, `setCreatorRate`,
 `saveOutreachDraft`, `generateCampaign`, `searchCreators`, `verifyAudience`,
 `refreshCreatorMetrics`, `runIdeaResearch`, and `regroupIdeaResearch`.
 
-Campaign generation requires an available Ollama model configured through
+Each card works from the saved brief. `generateCampaign(projectId: ID!, searchRunId: ID)`
+builds the content plan without a creator search or shortlist. A selected search
+adds its references and any matching shortlisted creators from the current brief.
+Without a recipient, the plan leaves assignments and invitation fields empty.
+See [campaign integration](docs/campaign-integration.md) for the evidence rules.
+
+Ollama campaign generation requires an available model configured through
 `OLLAMA_BASE_URL` and `OLLAMA_MODEL`. For Ollama running on the host, use
 `http://host.docker.internal:11434`. Model installation is an explicit operator action;
 startup and health checks never download a model or run inference.
 Set `LLM_PROVIDER=claude` with `ANTHROPIC_API_KEY` to generate with Claude instead;
 `ANTHROPIC_MODEL` defaults to `claude-haiku-5-5`. `LLM_PROVIDER=ollama` switches back.
 
-The generator makes one structured `/api/chat` request. Invalid output, timeouts,
+The generator makes one structured request per plan. Invalid output, timeouts,
 and unavailable dependencies fail explicitly and leave a `FAILED` run without a
 fabricated result. Successful results retain the selected brief and evidence even
 when a new brief is saved during inference.

@@ -8,7 +8,11 @@ def campaign_payload(run: CampaignRun) -> JsonObject:
     result = (
         None
         if run.result is None
-        else {**run.result, "briefRevisionId": str(run.brief_id), "searchRunId": str(run.search_id)}
+        else {
+            **run.result,
+            "briefRevisionId": str(run.brief_id),
+            "searchRunId": str(run.search_id) if run.search_id else None,
+        }
     )
     return public(
         "CampaignRun",

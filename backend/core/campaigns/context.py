@@ -1,12 +1,15 @@
 import re
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from pydantic import JsonValue
 
+from backend.core.briefs.models import BriefRevision
 from backend.core.campaigns.contracts import ContextBundle, EvidenceSnapshot, SelectedCreator
 from backend.core.common.types import Identifier
 from backend.core.common.validation import identifier, invalid
+from backend.core.creators.matches import SearchStatus
 from backend.core.creators.models import DataSnapshot, SearchRun
 from backend.core.errors import DomainError
 from backend.core.projects.models import Project
@@ -19,29 +22,32 @@ def _snapshot_id(provenance: JsonValue) -> str:
     return str(identifier(provenance["snapshotId"]))
 
 
-def retrieve_context(project: Project, search_id: Identifier) -> ContextBundle:
-    """Retrieve exactly this search and its shortlist intersection; never another candidate."""
-    search = (
-        SearchRun.objects.select_related("brief")
-        .filter(
-            pk=identifier(search_id),
-            project=project,
-        )
-        .first()
-    )
+@dataclass(frozen=True)
+class CampaignEvidence:
+    """Explicit optional evidence kept separate from the plan's required brief."""
+
+    search: SearchRun | None
+    creators: list[SelectedCreator]
+    references: list[dict[str, JsonValue]]
+    snapshots: list[EvidenceSnapshot]
+
+
+def retrieve_context(project: Project, search_id: Identifier | None = None) -> ContextBundle:
+    """Freeze the current brief and, when selected, strictly validated saved search evidence."""
     brief = project.briefs.order_by("-version").first()
-    if search is None or brief is None or search.brief.project_id != project.pk:
-        invalid("A saved search and confirmed brief from this project are required.")
-    if search.brief_id != brief.pk:
-        invalid("The search belongs to a previous brief; run a new search first.")
-    if search.status in {"RUNNING", "FAILED"}:
-        raise DomainError("INSUFFICIENT_DATA", "A completed search with saved matches is required.")
-    result = search.result
-    if not isinstance(result, dict) or not isinstance(result.get("matches"), list):
-        invalid("Invalid saved search result.")
+    if brief is None:
+        invalid("A saved brief from this project is required.")
     data = brief.data
     if (
         not isinstance(data, dict)
+        or (
+            "actions" in data
+            and (
+                not isinstance(data["actions"], dict)
+                or not isinstance(data["actions"].get("plan"), str)
+                or not data["actions"]["plan"].strip()
+            )
+        )
         or any(
             not isinstance(data.get(key), list)
             or not data[key]
@@ -51,6 +57,61 @@ def retrieve_context(project: Project, search_id: Identifier) -> ContextBundle:
         or any(not isinstance(data.get(key), str) for key in ("genre", "targetRegion", "startDate"))
     ):
         invalid("The saved brief is missing confirmed campaign fields.")
+    selected = (
+        search_evidence(project, brief, search_id)
+        if search_id is not None
+        else CampaignEvidence(None, [], [], [])
+    )
+    search = selected.search
+    try:
+        start = date.fromisoformat(brief.data["startDate"])
+        start + timedelta(days=6)
+        return ContextBundle(
+            project_id=str(project.pk),
+            brief_revision_id=str(brief.pk),
+            brief_version=brief.version,
+            search_run_id=str(search.pk) if search else None,
+            track={
+                "title": project.title,
+                "artist": project.artist,
+                "tags": deepcopy(project.tags),
+            },
+            brief=deepcopy(brief.data),
+            creators=selected.creators,
+            references=selected.references,
+            snapshots=selected.snapshots,
+        )
+    except (KeyError, TypeError, ValueError, OverflowError):
+        invalid("The saved brief cannot form a campaign context.")
+
+
+def search_evidence(
+    project: Project, brief: BriefRevision, search_id: Identifier
+) -> CampaignEvidence:
+    """Validate the requested search and bind its shortlisted creators and exact sources."""
+    search = (
+        SearchRun.objects.select_related("brief")
+        .filter(
+            pk=identifier(search_id),
+            project=project,
+        )
+        .first()
+    )
+    if search is None or search.brief.project_id != project.pk:
+        invalid("Select a completed search from this project.")
+    if search.brief_id != brief.pk:
+        invalid("The search belongs to a previous brief; run a new search first.")
+    if search.status not in {
+        SearchStatus.LIVE,
+        SearchStatus.CACHED,
+        SearchStatus.MIXED,
+        SearchStatus.PARTIAL,
+        SearchStatus.EMPTY,
+    }:
+        raise DomainError("INSUFFICIENT_DATA", "The selected search has no completed result.")
+    result = search.result
+    if not isinstance(result, dict) or not isinstance(result.get("matches"), list):
+        invalid("Invalid saved search result.")
     for key, expected in (
         ("id", str(search.pk)),
         ("briefRevisionId", str(brief.pk)),
@@ -74,8 +135,6 @@ def retrieve_context(project: Project, search_id: Identifier) -> ContextBundle:
         )
         if str(item.creator_id) in matches
     ]
-    if not selected:
-        raise DomainError("INSUFFICIENT_DATA", "Shortlist has no creator from the selected search.")
     if len(selected) > 3:
         invalid("Shortlist exceeds the supported number of creators.")
     selected_creators = {str(item.creator_id): item.creator for item in selected}
@@ -176,23 +235,4 @@ def retrieve_context(project: Project, search_id: Identifier) -> ContextBundle:
                 provenance=deepcopy(snapshot.provenance),
             )
         )
-    try:
-        start = date.fromisoformat(brief.data["startDate"])
-        start + timedelta(days=6)
-        return ContextBundle(
-            project_id=str(project.pk),
-            brief_revision_id=str(brief.pk),
-            brief_version=brief.version,
-            search_run_id=str(search.pk),
-            track={
-                "title": project.title,
-                "artist": project.artist,
-                "tags": deepcopy(project.tags),
-            },
-            brief=deepcopy(brief.data),
-            creators=creators,
-            references=deepcopy(references),
-            snapshots=evidence,
-        )
-    except (KeyError, TypeError, ValueError, OverflowError):
-        invalid("The saved brief cannot form a campaign context.")
+    return CampaignEvidence(search, creators, deepcopy(references), evidence)

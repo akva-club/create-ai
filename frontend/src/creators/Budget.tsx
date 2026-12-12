@@ -28,10 +28,11 @@ export default function Budget({ project, reload }: { project: Project; reload()
         {b.unknownRates > 0 && <span className="cr-small">Remaining ignores {b.unknownRates === 1 ? 'one creator' : `${b.unknownRates} creators`} without a rate.</span>}
       </p>
 
-      <Section title="Rates" className="">
+      {project.brief.actions?.budget && <Section title="Proposed allocation"><p>{project.brief.actions.budget}</p></Section>}
+      <Section title="Optional creator costs" className="">
         <p className="cr-small">EUR per creator. Leave empty when the rate is unknown; 0 means free.</p>
         {project.shortlist.length === 0 ? (
-          <Empty title="No creators on the shortlist">Add creators in the Creators section.</Empty>
+          <Empty title="No creators on the shortlist">The brief budget is ready to use. Saved creator rates can refine the estimate when available.</Empty>
         ) : (
           <ul className="bu-rows">
             {project.shortlist.map((x) => (

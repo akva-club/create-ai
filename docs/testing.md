@@ -43,6 +43,7 @@ Model output comes from scripted generators.
 | Cache, refresh, partial results, private accounts, deadlines | `test_provider_gateway`, `test_discovery`, `test_research_service` |
 | Engagement rate, `content-v1` and `idea-v1` scores | `test_scoring`, `test_research` |
 | Copy rules, copied captions, borrowed names, invalid model output | `test_copy`, `test_campaign`, `test_research`, `test_ollama` |
+| Brief-only plans, optional search evidence, stale revisions and recipient identity | `test_campaign`, `npm --prefix frontend run check:summary` |
 | Research: window, deduplication, sample, regroup without HTTP | `test_research`, `test_research_service` |
 | Ownership, sessions, CSRF, concurrent edits and operation locks | `test_sessions`, `test_shared`, `test_shortlist_history` |
 | Public GraphQL contract | `test_contract` |
@@ -100,7 +101,7 @@ are denied, then walks two new projects through the product flow and signs out.
 | 12 | `setCreatorRate` and the budget | 0 |
 | 13 | `verifyAudience` of the first creator | 26 unless saved |
 | 14 | `refreshCreatorMetrics` of the first creator | up to 2 |
-| 15 | `generateCampaign` | model call |
+| 15 | `generateCampaign` with the saved search selected | model call |
 | 16 | `saveOutreachDraft` | 0 |
 | 17 | `ideaResearchPlan` | 0 |
 | 18 | `runIdeaResearch` | 1 per query, model call |

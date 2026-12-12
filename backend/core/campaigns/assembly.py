@@ -14,8 +14,8 @@ from backend.core.outreach.services import greeting
 
 CALENDAR = (
     ("Agree on rights, the track excerpt, and the campaign objective.", None, "PB-COLLAB"),
-    ("Review the shortlist, saved audience evidence, and confirmed rates.", None, "PB-COLLAB"),
-    ("Edit the invitation and agree on collaboration outside the application.", None, "PB-COLLAB"),
+    ("Choose the posting formats, channels, and production resources.", None, "PB-COLLAB"),
+    ("Prepare the release assets and confirm the production responsibilities.", None, "PB-COLLAB"),
     ("Prepare and discuss the first script.", "S1", "PB-HOOK"),
     ("Prepare a second creative direction.", "S2", "PB-HOOK"),
     ("Agree on copy, collaboration disclosure, and publication timing.", None, "PB-COLLAB"),
@@ -38,12 +38,14 @@ STORYBOARDS = (
 def assemble(context: ContextBundle, copy: CampaignCopy, *, stale: bool = False) -> CampaignResult:
     """Build a seven-day plan and two scripts; preserve the input brief revision."""
     start = date.fromisoformat(context.brief["startDate"])
-    recipient = context.creators[0]
+    recipient = context.creators[0] if context.creators else None
     plan = [
         PlanItem(
             dayOffset=day,
             date=(start + timedelta(days=day)).isoformat(),
-            creatorId=context.creators[day % len(context.creators)].creator_id,
+            creatorId=context.creators[day % len(context.creators)].creator_id
+            if context.creators
+            else None,
             task=task,
             scriptId=script,
             evidenceIds=[playbook],
@@ -64,7 +66,9 @@ def assemble(context: ContextBundle, copy: CampaignCopy, *, stale: bool = False)
         "Playbooks are team recommendations, not measured market facts.",
         "Target countries do not establish audience geography or demographics.",
         "Rates, rights, and publication timing require agreement; results are not guaranteed.",
-        "Only shortlisted creators in the selected search and their saved evidence are used.",
+        "Creator assignments are limited to shortlisted matches from the selected search."
+        if context.search_run_id
+        else "This plan uses the brief alone. Creator assignments remain open.",
     ]
     if stale:
         assumptions.append(
@@ -76,8 +80,8 @@ def assemble(context: ContextBundle, copy: CampaignCopy, *, stale: bool = False)
         strategy=copy.strategy,
         planItems=plan,
         videoScripts=scripts,
-        invitationBody=f"{greeting(recipient)}\n\n{copy.invitation}",
-        invitationCreatorId=recipient.creator_id,
+        invitationBody=f"{greeting(recipient)}\n\n{copy.invitation}" if recipient else None,
+        invitationCreatorId=recipient.creator_id if recipient else None,
         evidenceIds=list(dict.fromkeys([*context.evidence_ids, *copy.evidence_ids])),
         assumptions=assumptions,
         generationMode="OLLAMA",

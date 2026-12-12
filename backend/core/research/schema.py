@@ -5,6 +5,7 @@ from backend.core.api.graphql import domain_resolver, to_api
 from backend.core.api.serialization import presentation
 from backend.core.application import idea_research
 from backend.core.research.serialization import research_payload
+from backend.core.research.services import IdeaResearch
 from backend.core.research.types import IdeaResearchPlan, IdeaResearchRun
 
 
@@ -16,7 +17,7 @@ class ResearchQuery:
         self, info: Info, project_id: strawberry.ID, queries: list[str], days: int
     ) -> IdeaResearchPlan:
         """Estimate research credits; with no queries, suggest them from the latest brief."""
-        plan = idea_research().plan(info.context.request.user, project_id, queries, days)
+        plan = IdeaResearch.plan(info.context.request.user, project_id, queries, days)
         return to_api(IdeaResearchPlan, plan.payload())
 
 

@@ -81,10 +81,10 @@ export interface ProjectApi {
   verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot>
   setShortlist(projectId: string, creatorIds: string[]): Promise<Project>
   setCreatorRate(projectId: string, creatorId: string, rateMinor: number | null): Promise<Project>
-  generateCampaign(projectId: string, searchRunId: string): Promise<CampaignRun>
+  generateCampaign(projectId: string, searchRunId?: string | null): Promise<CampaignRun>
   saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision>
-  /** With no queries the backend suggests them from the brief. */
-  ideaResearchPlan(projectId: string, queries: string[], days: number): Promise<IdeaResearchPlan>
+  /** Read keyword suggestions for this brief independently of the provider balance. */
+  suggestVideoQueries(projectId: string): Promise<string[]>
   runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun>
   regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun>
 }
@@ -273,9 +273,9 @@ export class ApiClient implements ProjectApi {
     return (await this.graphql<{ setCreatorRate: Project }>(`mutation($id:ID!,$c:ID!,$rate:Int){setCreatorRate(projectId:$id,creatorId:$c,rateMinor:$rate){${PROJECT}}}`, { id: projectId, c: creatorId, rate: rateMinor })).setCreatorRate
   }
 
-  /** Generate a new campaign version from a search of the current brief. */
-  async generateCampaign(projectId: string, searchRunId: string): Promise<CampaignRun> {
-    return (await this.graphql<{ generateCampaign: CampaignRun }>(`mutation($id:ID!,$run:ID!){generateCampaign(projectId:$id,searchRunId:$run){${CAMPAIGN}}}`, { id: projectId, run: searchRunId }, 90000)).generateCampaign
+  /** Generate from the current brief and any explicitly selected search evidence. */
+  async generateCampaign(projectId: string, searchRunId: string | null = null): Promise<CampaignRun> {
+    return (await this.graphql<{ generateCampaign: CampaignRun }>(`mutation($id:ID!,$run:ID){generateCampaign(projectId:$id,searchRunId:$run){${CAMPAIGN}}}`, { id: projectId, run: searchRunId }, 90000)).generateCampaign
   }
 
   /** Save a new invitation revision for one creator; nothing is sent. */
@@ -283,9 +283,12 @@ export class ApiClient implements ProjectApi {
     return (await this.graphql<{ saveOutreachDraft: DraftRevision }>(`mutation($id:ID!,$c:ID!,$body:String!){saveOutreachDraft(projectId:$id,creatorId:$c,body:$body){id creatorId body createdAt}}`, { id: projectId, c: creatorId, body })).saveOutreachDraft
   }
 
-  /** Estimate research cost; with no queries, suggest them from the brief. */
-  async ideaResearchPlan(projectId: string, queries: string[], days: number): Promise<IdeaResearchPlan> {
-    return (await this.graphql<{ ideaResearchPlan: IdeaResearchPlan }>(`query($id:ID!,$q:[String!]!,$d:Int!){ideaResearchPlan(projectId:$id,queries:$q,days:$d){queries maxQueries estimatedCredits maxVideos availableToSpend}}`, { id: projectId, q: queries, d: days })).ideaResearchPlan
+  /** Request only the suggestions derived from the latest brief. */
+  async suggestVideoQueries(projectId: string): Promise<string[]> {
+    const data = await this.graphql<{ ideaResearchPlan: Pick<IdeaResearchPlan, 'queries'> }>(
+      'query($id:ID!){ideaResearchPlan(projectId:$id,queries:[],days:7){queries}}', { id: projectId },
+    )
+    return data.ideaResearchPlan.queries
   }
 
   /** Research ideas for the latest brief; spends one credit per query. */

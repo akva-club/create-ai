@@ -23,7 +23,7 @@ export interface ReleaseChatState {
   send(text: string): Promise<boolean>
 }
 
-/** Share one conversation across the board and its cards, including navigation during a reply. */
+/** Keep the release discussion on the brief while the user navigates between cards. */
 export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
   const [conversation, setConversation] = useState<ReleaseConversation | null>(() => load().intake ?? null)
   const [account, setAccount] = useState(() => load().conversation)

@@ -23,11 +23,11 @@ class VideoScript:
 @strawberry.type
 class CampaignResult:
     brief_revision_id: str
-    search_run_id: str
+    search_run_id: str | None
     strategy: str
     plan_items: list[PlanItem]
     video_scripts: list[VideoScript]
-    invitation_body: str
+    invitation_body: str | None
     invitation_creator_id: str | None
     evidence_ids: list[str]
     assumptions: list[str]

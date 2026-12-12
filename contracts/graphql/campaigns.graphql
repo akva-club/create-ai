@@ -17,11 +17,11 @@ type VideoScript {
 
 type CampaignResult {
   briefRevisionId: String!
-  searchRunId: String!
+  searchRunId: String
   strategy: String!
   planItems: [PlanItem!]!
   videoScripts: [VideoScript!]!
-  invitationBody: String!
+  invitationBody: String
   invitationCreatorId: String
   evidenceIds: [String!]!
   assumptions: [String!]!
@@ -39,5 +39,5 @@ type CampaignRun {
 }
 
 extend type Mutation {
-  generateCampaign(projectId: ID!, searchRunId: ID!): CampaignRun!
+  generateCampaign(projectId: ID!, searchRunId: ID): CampaignRun!
 }

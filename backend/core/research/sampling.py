@@ -196,6 +196,8 @@ class ResearchSample:
     ) -> JsonObject:
         """Return track, brief and redacted descriptions; no handles, URLs, IDs or counters."""
         keywords = brief.get("keywords")
+        actions = brief.get("actions")
+        video_concept = actions.get("video") if isinstance(actions, dict) else None
         # Rules lead the context: after a long description list the model echoes templates.
         return {
             "rules": MODEL_RULES,
@@ -204,6 +206,7 @@ class ResearchSample:
                 "genre": brief.get("genre", ""),
                 "keywords": list(keywords) if isinstance(keywords, list) else [],
                 "notes": redact(str(brief.get("freeText", ""))),
+                **({"concept": redact(video_concept)} if isinstance(video_concept, str) else {}),
             },
             "descriptions": [
                 {

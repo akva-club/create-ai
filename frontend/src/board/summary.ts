@@ -36,7 +36,7 @@ export function plan(p: Project | null, brief?: ReleaseBrief | BriefRevision | n
   const days = new Set(result?.planItems.map((i) => i.dayOffset)).size
   return {
     tiles: [['Days', `${days}/${PLAN_DAYS}`], ['Posts', String(result?.planItems.length ?? 0)], ['Scripts', `${result?.videoScripts.length ?? 0}/${PLAN_SCRIPTS}`]],
-    peek: !run && brief?.actions && !p?.searches.length ? ['Proposed sequence', brief.actions.plan] : !run ? ['No content plan yet', !p?.brief && !brief ? 'missing: brief' : p?.searches.length ? 'ready to generate' : 'missing: creator search'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
+    peek: !run && brief?.actions ? ['Proposed sequence', brief.actions.plan] : !run ? ['No content plan yet', !p?.brief && !brief ? 'missing: brief' : 'ready to generate from the brief'] : [result ? 'Plan generated' : STATUS_LABEL[run.status] ?? run.status, shortDate(run.createdAt)],
   }
 }
 
@@ -53,18 +53,23 @@ export function budget(p: Project | null, brief?: ReleaseBrief | BriefRevision |
   }
 }
 
-/** Video: research runs, templates and renders. */
+/** Show the latest research sample and ideas, or the release's saved production history. */
 export function video(p: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary {
   const research = p?.ideaResearchRuns.length ?? 0
   const templates = p?.videoTemplates.length ?? 0
   const render = p?.videoRenders[0]
-  if (!render && !templates && !research && brief?.actions) return {
-    tiles: [['Research', '0'], ['Templates', '0'], ['Renders', '0']],
-    peek: ['Video concept', brief.actions.video],
+  if (!render && !templates) {
+    const last = p?.ideaResearchRuns[0]
+    const sample = last?.data
+    return {
+      tiles: [['Research', String(research)], ['Videos', String(sample?.stats.sampleSize ?? 0)], ['Ideas', String(sample?.ideas.length ?? 0)]],
+      peek: last ? [STATUS_LABEL[last.status] ?? last.status, shortDate(last.createdAt)]
+        : brief?.actions ? ['Video concept', brief.actions.video] : ['No research yet', 'start with the brief'],
+    }
   }
   return {
     tiles: [['Research', String(research)], ['Templates', String(templates)], ['Renders', String(p?.videoRenders.length ?? 0)]],
-    peek: render ? [`Render ${STATUS_LABEL[render.status] ?? render.status}`, shortDate(render.createdAt)] : templates ? [`${templates} template${templates === 1 ? '' : 's'}`, 'no render yet'] : ['No template yet', research ? 'pick an idea' : 'start with idea research'],
+    peek: render ? [`Render ${STATUS_LABEL[render.status] ?? render.status}`, shortDate(render.createdAt)] : [`${templates} template${templates === 1 ? '' : 's'}`, 'no render yet'],
   }
 }
 

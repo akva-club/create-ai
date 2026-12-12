@@ -1,6 +1,6 @@
-/* Live browser evidence stays inside the home task workspace. */
+/* Keep the launch action next to its query and show the live browser above the board. */
 .browser-research { position: fixed; z-index: 200; right: 20px; bottom: 20px; width: min(calc(100vw - 40px), 850px); max-height: calc(100dvh - 100px); overflow: auto; padding: 18px; border: 1px solid #ffffff24; border-radius: 12px; background: #101015f5; color: #eee; box-shadow: 0 16px 70px #0009; }
-.browser-launcher { position: fixed; z-index: 200; right: 20px; bottom: 20px; }
+.browser-launcher { justify-self: start; }
 .browser-hide { float: right; }
 .browser-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 10px; }
 .browser-toolbar input { flex: 1; min-width: 180px; padding: 10px; border: 1px solid #ffffff30; border-radius: 6px; background: #ffffff08; color: inherit; }

@@ -23,20 +23,28 @@ account menu and never replace the board. An expired session switches to guest d
 until the server confirms the current identity; protected server actions still
 require authentication.
 
-The start screen accepts a single track link. Submitting it to `POST /api/intake/`
+The start screen accepts a single track link. The `POST /api/intake/draft/` sequence
 opens a proposed campaign, its estimated EUR budget and all five cards. TikTok
 requires sign-in and displays the lookup price on the submit button. An error
 keeps the submitted link available for a deliberate retry.
 
-Guests keep signed proposals locally. Signed-in users receive a project ID,
+Guests keep signed proposals locally and can read each card's recommendation
+before signing in. Signed-in users receive a project ID,
 brief revision ID and conversation ID from that one submission. Signing in moves
 guest conversations to the account using the signed source and latest proposal.
 The board chat keeps the conversation history and supports optional questions and
 edits. Opening a card never sends a message. See [intake](../docs/intake.md).
 
-Account tools include creator search, metrics, audience checks, shortlists and
-invitation drafts, campaign planning, creator rates, video idea research and
-Chromium research in Marketing. Paid actions show the estimated credit cost.
+Each account card opens directly from a saved brief. Opening a card never starts
+generation, paid discovery or a Chromium job. Paid actions show their credit cost.
+
+| Card | Starting point and optional data |
+| --- | --- |
+| Creators | The creator recommendation and keyword query lead to scored matches, audience checks, a shortlist and invitation drafts. |
+| Content plan | Generate a seven-day calendar and two scripts from the brief. Select a saved search to include its references and matching shortlisted creators. |
+| Budget | The proposed allocation, reserve and available funds use integer EUR cents. Known creator rates refine the remaining balance. |
+| Video | Explore the proposed concept and research video descriptions. Templates and rendering are unavailable. |
+| Marketing | Edit a query based on the track, genre, keywords and target markets. The browser remembers the last Chromium job per account and project in this tab. |
 
 | Module | Responsibility |
 | --- | --- |
@@ -53,7 +61,8 @@ Chromium research in Marketing. Paid actions show the estimated credit cost.
 | `src/briefs/Brief.tsx` | Displays observations, proposed actions, markets and budget |
 | `src/creators/Creators.tsx`, `src/outreach/Draft.tsx` | Creator search, audience, shortlist, and invitation draft |
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and creator rates |
-| `src/research/Research.tsx`, `src/videos/Video.tsx` | Idea research and the video template studio |
+| `src/research/Research.tsx`, `src/videos/Video.tsx` | Video concept and idea research |
+| `src/research/Marketing.tsx` | Channel tests and public source research |
 | `src/uploads/musicLink.ts` | Music link parsing |
 | `src/integrations/costs.ts` | Provider credit cost estimates |
 | `src/common/` | UI primitives (`ui.tsx`), formatting (`format.ts`), base styles |

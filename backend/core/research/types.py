@@ -1,6 +1,9 @@
 import strawberry
 from strawberry.scalars import JSON
 
+from backend.core.api.graphql import domain_resolver
+from backend.core.application import credit_ledger
+
 
 @strawberry.type
 class IdeaResearchRun:
@@ -26,4 +29,9 @@ class IdeaResearchPlan:
     max_queries: int
     estimated_credits: int
     max_videos: int
-    available_to_spend: int
+
+    @strawberry.field
+    @domain_resolver
+    def available_to_spend(self) -> int:
+        """Read the ledger only when the caller requests the spendable balance."""
+        return credit_ledger().status().available_to_spend

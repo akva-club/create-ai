@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import type { BriefRevision, CreatorMatch, IdeaResearchRun, Project, Provenance, VideoTemplate } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
+import { planSources } from '../src/campaigns/planning.ts'
 
 const at = '2027-01-10T10:00:00Z'
 const value = (tiles: [string, string][], key: string): string | undefined => tiles.find(([label]) => label === key)?.[1]
@@ -38,7 +39,7 @@ let project: Project = {
 assert.deepEqual(creators(null), { tiles: [['Searches', '0'], ['Latest', '—'], ['Shortlist', '0/3']], peek: ['No searches yet', 'a brief comes first'] })
 assert.deepEqual(plan(null).peek, ['No content plan yet', 'missing: brief'])
 assert.deepEqual(budget(null).tiles, [['Budget', '—'], ['Remaining', '—'], ['Unknown rates', '0']])
-assert.deepEqual(video(null).peek, ['No template yet', 'start with idea research'])
+assert.deepEqual(video(null).peek, ['No research yet', 'start with the brief'])
 assert.deepEqual(marketing(), { tiles: [['Channels', '0'], ['Scheduled', '0'], ['Results', '—']], peek: ['Nothing planned yet', 'it starts from the brief'] })
 assert.deepEqual(creators(project).peek, ['No searches yet', 'a brief comes first'])
 assert.deepEqual(plan(project).peek, ['No content plan yet', 'missing: brief'])
@@ -48,7 +49,17 @@ project = { ...project, brief, briefs: [brief], budget: {
   remainingMinor: 90_000, unknownRates: 0, withinKnownBudget: true,
 } }
 assert.deepEqual(creators(project).peek, ['No searches yet', 'run the first search'])
-assert.deepEqual(plan(project).peek, ['No content plan yet', 'missing: creator search'])
+assert.deepEqual(plan(project).peek, ['No content plan yet', 'ready to generate from the brief'])
+assert.deepEqual(planSources(project), [])
+const proposal = { ...brief, actions: {
+  creators: 'Find live performers.', plan: 'Start with the chorus.', budget: 'Reserve editing costs.',
+  video: 'Film a live take.', marketing: 'Reach independent music blogs.',
+} }
+assert.equal(creators(project, proposal).peek[1], proposal.actions.creators)
+assert.equal(plan(project, proposal).peek[1], proposal.actions.plan)
+assert.equal(budget(project, proposal).peek[1], proposal.actions.budget)
+assert.equal(video(project, proposal).peek[1], proposal.actions.video)
+assert.equal(marketing(project, proposal).peek[1], proposal.actions.marketing)
 assert.deepEqual(budget(project).tiles, [['Budget', '1,000.00 EUR'], ['Remaining', '900.00 EUR'], ['Unknown rates', '0']])
 assert.deepEqual(budget(project).peek, ['Within budget', 'reserve 100.00 EUR'])
 
@@ -67,7 +78,25 @@ assert.equal(value(cards.tiles, 'Shortlist'), '2/3')
 assert.equal(cards.peek[0], '“indie”')
 assert.equal(value(budget(project).tiles, 'Remaining'), '600.00 EUR')
 assert.equal(value(budget(project).tiles, 'Unknown rates'), '1')
-assert.deepEqual(plan(project).peek, ['No content plan yet', 'ready to generate'])
+assert.deepEqual(plan(project).peek, ['No content plan yet', 'ready to generate from the brief'])
+const search = project.searches[0]
+const history = [
+  { ...search, id: 'old', briefRevisionId: 'earlier-brief' },
+  { ...search, id: 'running', status: 'RUNNING' },
+  { ...search, id: 'failed', status: 'FAILED' },
+  { ...search, id: 'unverified', provenance: null },
+  search, { ...search, id: 'cached', status: 'CACHED' },
+]
+const sources = planSources({ ...project, searches: history })
+assert.deepEqual(sources.map(({ search }) => search.id), ['search-1', 'cached'])
+assert.deepEqual(sources[0].recipients, project.shortlist)
+assert.deepEqual(planSources({ ...project, searches: history, shortlist: [] }), [])
+const references = [{ providerVideoId: 'ref', creatorId: null, url: 'https://example.com/ref',
+  caption: 'An outdoor performance.', publishedAt: at, views: null, likes: null, comments: null, shares: null, provenance }]
+const referenceOnly = { ...search, references, matches: [], status: 'EMPTY' }
+assert.deepEqual(planSources({ ...project, searches: [referenceOnly] }), [{ search: referenceOnly, recipients: [] }])
+assert.deepEqual(planSources({ ...project, brief: null }), [])
+assert.equal(history.length, 6)
 
 project = { ...project, campaigns: [{
   id: 'campaign-1', createdAt: at, status: 'READY', model: 'fixture-model', error: '', result: {
@@ -76,7 +105,7 @@ project = { ...project, campaigns: [{
       date: `2027-01-${10 + dayOffset}`, creatorId: 'creator-1', task: 'Fixture task.',
       scriptId: 'script-1', evidenceIds: [], })),
     videoScripts: ['script-1', 'script-2'].map((id) => ({ id, hook: 'Fixture hook.', shots: [], caption: '', evidenceIds: [] })),
-    invitationBody: '', invitationCreatorId: null, evidenceIds: [], assumptions: [],
+    invitationBody: null, invitationCreatorId: null, evidenceIds: [], assumptions: [],
     generationMode: 'OLLAMA', generationError: '',
   },
 }] }
@@ -103,7 +132,7 @@ const research: IdeaResearchRun = {
   },
 }
 project = { ...project, ideaResearchRuns: [research] }
-assert.deepEqual(video(project).peek, ['No template yet', 'pick an idea'])
+assert.deepEqual(video(project).tiles, [['Research', '1'], ['Videos', '0'], ['Ideas', '0']])
 const template: VideoTemplate = {
   id: 'template-1', createdAt: at, briefRevisionId: brief.id, generationMode: 'NOT_RUN', model: '', error: '',
   data: { name: 'Historical template fixture', durationSeconds: 15, width: 1080, height: 1920,

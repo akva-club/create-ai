@@ -188,15 +188,18 @@ All rounding is exact half-up.
 
 ## Research
 
-`ideaResearchPlan(projectId, queries, days)` returns the upper credit estimate and
-`availableToSpend` without provider calls; an empty query list is replaced by up to
-three suggestions from the latest brief (keywords, keywords + genre, keywords + POV).
+`ideaResearchPlan(projectId, queries, days)` estimates the credit cost without
+provider or model configuration. An empty query list requests up to three
+suggestions from the latest brief (keywords, keywords + genre, keywords + POV).
+Selecting `availableToSpend` additionally requires the configured credit ledger.
+The Video card requests only `queries` when opened.
 
 `runIdeaResearch(projectId, queries, days)` takes 1-3 unique queries over 7 or 30
 days (one credit each) and requires that many spendable credits. The pages are
 fetched in parallel; none starts after 55 seconds. Pages are merged across queries,
 restricted to the exact window, scored, and the best 30 videos get aliases V01-V30.
-The model sees the rules first, then the first 18 descriptions, each cut to 140
+The model sees the rules, track, brief notes and video concept when present.
+It receives the first 18 descriptions, each cut to 140
 characters, with URLs, emails, handles and phone numbers redacted; with the rules
 after the descriptions it echoed template text. It writes one `ResearchIdeaCopy` per
 call, up to three calls of at most 60 seconds each, within the rest of the

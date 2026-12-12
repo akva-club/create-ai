@@ -271,19 +271,167 @@ class CampaignTests(TestCase):
         self.assertEqual(run.context["search_run_id"], str(saved.search.pk))
         self.assertFalse(OperationLock.objects.exists())
 
-    @patch("backend.core.integrations.ollama.OllamaClient.generate", return_value=model_response())
-    def test_shortlist_intersection_uses_no_substitute(self, generate: Mock) -> None:
-        """Verify shortlist intersection uses no substitute."""
+    def test_brief_alone_can_generate_without_any_other_block(self) -> None:
+        """Produce an unassigned plan while leaving other domains and brief revisions unchanged."""
+        saved = self.saved
+        sequence = "Introduce the release before the second clip."
+        saved.brief.data["actions"] = {
+            "plan": sequence,
+            "video": "A portrait of the artist.",
+            "marketing": "Explore local music blogs.",
+            "budget": "Reserve funds for editing.",
+            "creators": "Look for live performers.",
+        }
+        saved.brief.save(update_fields=["data"])
+        saved.project.shortlist.all().delete()
+        saved.search.delete()
+        saved.project.snapshots.all().delete()
+        copy = valid_copy().model_copy(update={"invitation": None})
+        generator = Mock()
+        generator.generate.return_value = GenerationResult(copy, "fixture-model", 5)
+        run = CampaignService(generator).generate(saved.user, saved.project.pk)
+        self.assertIsNone(run.search_id)
+        self.assertEqual(run.brief_id, saved.brief.pk)
+        self.assertEqual(run.status, "OLLAMA")
+        self.assertIsNone(run.result["searchRunId"])
+        self.assertIsNone(run.result["invitationCreatorId"])
+        self.assertIsNone(run.result["invitationBody"])
+        self.assertEqual({item["creatorId"] for item in run.result["planItems"]}, {None})
+        self.assertEqual(len(run.result["planItems"]), 7)
+        self.assertEqual(len(run.result["videoScripts"]), 2)
+        self.assertEqual(run.context["creators"], [])
+        self.assertEqual(run.context["snapshots"], [])
+        self.assertEqual(saved.project.briefs.count(), 1)
+        self.assertFalse(saved.project.searches.exists())
+        self.assertFalse(saved.project.idea_research_runs.exists())
+        generator.generate.assert_called_once()
+        prompt = generator.generate.call_args.args[0]
+        self.assertEqual(prompt["brief"]["freeText"], BRIEF["freeText"])
+        self.assertEqual(prompt["brief"]["proposedSequence"], sequence)
+        self.assertNotIn("A portrait of the artist.", json.dumps(prompt))
+        self.assertEqual(prompt["creator_count"], 0)
+        self.assertFalse(OperationLock.objects.exists())
+
+    def test_invitation_must_match_the_selected_recipients(self) -> None:
+        """Reject an invented invitation or a missing one without persisting partial copy."""
+        generator = Mock()
+        service = CampaignService(generator)
+        generator.generate.side_effect = [
+            model_response(),
+            GenerationResult(valid_copy().model_copy(update={"invitation": None}), "fixture", 5),
+        ]
+        for search in (None, self.saved.search.pk):
+            self.error(
+                "LLM_UNAVAILABLE", service.generate, self.saved.user, self.saved.project.pk, search
+            )
+        failed = CampaignRun.objects.filter(status="FAILED", result__isnull=True)
+        self.assertEqual(failed.count(), 2)
+        self.assertFalse(OperationLock.objects.exists())
+
+    def test_existing_creators_are_not_used_without_selecting_evidence(self) -> None:
+        """A brief-only request ignores other blocks even when their data is available."""
+        copy = valid_copy().model_copy(update={"invitation": None})
+        generator = Mock()
+        generator.generate.return_value = GenerationResult(copy, "fixture-model", 5)
+        run = CampaignService(generator).generate(self.saved.user, self.saved.project.pk)
+        self.assertIsNone(run.search_id)
+        self.assertEqual(run.context["snapshots"], [])
+        self.assertNotIn(str(self.saved.creator.pk), json.dumps(run.context))
+        self.assertEqual(self.saved.project.shortlist.count(), 1)
+
+    def test_selected_references_inform_an_unassigned_plan(self) -> None:
+        """Include saved reference captions without pulling in unrelated creator profiles."""
         saved = self.saved
         other = Creator.objects.create(
             provider_id="outside", handle="other.creator", profile_url=""
         )
         saved.project.shortlist.all().delete()
         ShortlistItem.objects.create(project=saved.project, creator=other)
-        self.error("INSUFFICIENT_DATA", self.generate)
-        generate.assert_not_called()
-        self.assertEqual(CampaignRun.objects.count(), 0)
-        self.assertFalse(OperationLock.objects.exists())
+        source_id = str(uuid.uuid4())
+        provenance = {
+            **saved.search_source.provenance,
+            "snapshotId": source_id,
+            "endpoint": "REFERENCES",
+        }
+        video = {"caption": "An evening performance on the promenade"}
+        DataSnapshot.objects.create(
+            id=source_id,
+            project=saved.project,
+            kind="REFERENCES",
+            endpoint="REFERENCES",
+            cache_key=source_id,
+            data={"videos": [video]},
+            provenance=provenance,
+        )
+        saved.search.result["references"] = [{**video, "provenance": provenance}]
+        saved.search.save(update_fields=["result"])
+        generator = Mock()
+        generator.generate.return_value = GenerationResult(
+            valid_copy().model_copy(update={"invitation": None}), "fixture-model", 5
+        )
+        run = CampaignService(generator).generate(saved.user, saved.project.pk, saved.search.pk)
+        self.assertEqual(run.search_id, saved.search.pk)
+        self.assertEqual(run.context["creators"], [])
+        self.assertEqual(
+            {item["snapshot_id"] for item in run.context["snapshots"]},
+            {str(saved.search_source.pk), source_id},
+        )
+        prompt = generator.generate.call_args.args[0]
+        self.assertIn(
+            {"evidence_id": source_id, "kind": "REFERENCES", "captions": [video["caption"]]},
+            prompt["sources"],
+        )
+        self.assertIsNone(run.result["invitationCreatorId"])
+        self.assertIsNone(run.result["invitationBody"])
+        self.assertEqual({item["creatorId"] for item in run.result["planItems"]}, {None})
+
+    def test_selected_invalid_evidence_never_becomes_a_brief_only_success(self) -> None:
+        """An explicit bad, foreign, unfinished or failed source fails before generation."""
+        generator = Mock()
+        service = CampaignService(generator)
+        self.error(
+            "VALIDATION_ERROR",
+            service.generate,
+            self.saved.user,
+            self.saved.project.pk,
+            uuid.uuid4(),
+        )
+        for status in ("RUNNING", "FAILED"):
+            self.saved.search.status = status
+            self.saved.search.save(update_fields=["status"])
+            self.error(
+                "INSUFFICIENT_DATA",
+                service.generate,
+                self.saved.user,
+                self.saved.project.pk,
+                self.saved.search.pk,
+            )
+        generator.generate.assert_not_called()
+        self.assertFalse(CampaignRun.objects.exists())
+
+    def test_graphql_accepts_a_brief_without_a_search_argument(self) -> None:
+        """The public operation supports independent planning with null evidence identities."""
+        query = """mutation($project: ID!) {
+          generateCampaign(projectId: $project) {
+            id result { briefRevisionId searchRunId invitationBody invitationCreatorId
+              planItems { creatorId } }
+          }
+        }"""
+        copy = valid_copy().model_copy(update={"invitation": None})
+        with patch(
+            "backend.core.integrations.ollama.OllamaClient.generate",
+            return_value=GenerationResult(copy, "fixture-model", 5),
+        ):
+            result = schema.execute_sync(
+                query,
+                variable_values={"project": str(self.saved.project.pk)},
+                context_value=SimpleNamespace(request=SimpleNamespace(user=self.saved.user)),
+            )
+        self.assertIsNone(result.errors)
+        generated = result.data["generateCampaign"]["result"]
+        self.assertIsNone(generated["searchRunId"])
+        self.assertIsNone(generated["invitationBody"])
+        self.assertEqual(generated["briefRevisionId"], str(self.saved.brief.pk))
 
     @patch("backend.core.integrations.ollama.OllamaClient.generate", return_value=model_response())
     def test_intersection_does_not_add_an_unselected_search_match(self, generate: Mock) -> None:
