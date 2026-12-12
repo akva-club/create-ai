@@ -4,6 +4,14 @@ These rules apply to the entire repository, including existing implementation,
 tests, fixtures, scripts, contracts, and documentation. Existing violations do not
 establish acceptable patterns. Apply the same rules when reviewing or refactoring code.
 
+## Mandatory Git synchronization
+
+- Run `git pull` on the working branch before starting any edits and again after
+  finishing the edits, before handing off the work.
+- Resolve all conflicts from either pull. Preserve unrelated local changes and
+  the intent of both sides. Complete the integration, run the relevant checks,
+  and verify with `git status` that no conflicts remain.
+
 ## Language
 
 - English is the only language for project content: identifiers, error messages,
