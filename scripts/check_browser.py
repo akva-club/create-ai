@@ -207,17 +207,23 @@ def verify(worker_pid: int) -> None:
         open_timeout=3,
     ) as socket:
         frame_received = False
+        positions: set[tuple[float, float]] = set()
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
             message = socket.recv(timeout=5)
             if isinstance(message, bytes):
                 assert message.startswith(b"\xff\xd8"), "Chromium did not produce a JPEG frame."
                 frame_received = True
+            else:
+                data = json.loads(message)
+                if data.get("type") == "state" and data["job"]["status"] == "FAILED":
+                    raise RuntimeError(f"Real browser failed: {data['job']['code']}")
+                if data.get("kind") == "pointer":
+                    positions.add((data["data"]["x"], data["data"]["y"]))
+            if frame_received and len(positions) >= 2:
                 break
-            data = json.loads(message)
-            if data.get("type") == "state" and data["job"]["status"] == "FAILED":
-                raise RuntimeError(f"Real browser failed: {data['job']['code']}")
         assert frame_received, "No real Chromium frame arrived."
+        assert len(positions) >= 2, "The agent did not move to the page content."
         state = wait_state(owner, identifier, "WAITING_FOR_USER")
         assert state["captures"] and state["captures"][0]["title"] == "Example Domain"
         assert state["captures"][0]["text"], "The source returned no extractable text."
@@ -288,7 +294,7 @@ def verify(worker_pid: int) -> None:
     assert proxy.getresponse().status == 403
     proxy.close()
     print(
-        "Real browser acceptance passed: HTTP/CSRF, ownership, search, capture, JPEG stream, "
+        "Real browser acceptance passed: HTTP/CSRF, ownership, search, capture, JPEGs, pointer, "
         "guidance, pause/resume, cancel, origin checks, and egress rejection."
     )
 

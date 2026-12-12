@@ -6,6 +6,13 @@ const UNITS: [bigint, string][] = [
   [1_000n, 'K'],
 ]
 
+const REGIONS = new Intl.DisplayNames(['en'], { type: 'region' })
+
+/** Display the English region name or the supplied country code if it is unknown. */
+export function countryName(code: string): string {
+  return /^[A-Z]{2}$/.test(code) ? REGIONS.of(code) ?? code : code
+}
+
 /** "1900000" → "1.9M"; null → "—". */
 export function compact(v: string | null): string {
   if (v == null) return '—'
@@ -68,3 +75,8 @@ export function hue(s: string): number {
 }
 
 export const initials = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')
+
+/** Format a moment as the YYYY-MM-DD date of the browser's time zone. */
+export function localDate(moment: Date): string {
+  return [moment.getFullYear(), moment.getMonth() + 1, moment.getDate()].map((part, index) => String(part).padStart(index ? 2 : 4, '0')).join('-')
+}

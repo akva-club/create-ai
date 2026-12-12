@@ -15,6 +15,7 @@ from backend.core.marketing.contracts import (
     DailyResult,
     Disable,
     Discover,
+    FindTrends,
     Generate,
     MarketingAction,
     Publish,
@@ -22,6 +23,7 @@ from backend.core.marketing.contracts import (
     TrackPlacement,
 )
 from backend.core.marketing.discovery import discover, research, save_placement
+from backend.core.marketing.evidence import TrendEvidence, example_digest
 from backend.core.marketing.links import publish
 from backend.core.marketing.models import (
     ListeningPage,
@@ -30,6 +32,7 @@ from backend.core.marketing.models import (
     MarketingSearch,
 )
 from backend.core.marketing.strategy import current, generate
+from backend.core.marketing.trends import TrendSource, find_trends
 from backend.core.projects.services import owned
 
 
@@ -39,8 +42,12 @@ def apply_action(
     brief_id: UUID,
     request: MarketingAction,
     generator: Callable[[], CopyGenerator],
+    source: Callable[[], TrendSource],
 ) -> None:
-    """Authorize writes on the latest revision and keep model I/O outside transactions."""
+    """Authorize writes on the latest revision and keep external I/O outside transactions."""
+    if isinstance(request, FindTrends):
+        find_trends(actor, owned(actor, project_id), brief_id, request.search, source)
+        return
     if isinstance(request, Generate):
         project = owned(actor, project_id)
         generate(actor, project, current(project, brief_id), generator)
@@ -81,7 +88,7 @@ def progress(actor: Actor, project_id: UUID, brief_id: UUID, job_id: UUID) -> Js
     return {"status": status}
 
 
-def present_plan(plan: MarketingPlan | None) -> JsonObject | None:
+def present_plan(plan: MarketingPlan | None, trends: TrendEvidence) -> JsonObject | None:
     """Expose only contracted strategy fields, keeping corrupted plans out of the UI."""
     if not plan:
         return None
@@ -89,8 +96,10 @@ def present_plan(plan: MarketingPlan | None) -> JsonObject | None:
         copy = Strategy.model_validate(plan.content)
     except ValidationError as error:
         raise DomainError("INVALID_STORED_DATA", "Invalid saved marketing plan.") from error
+    digest = example_digest(trends.examples())
     return {
         "createdAt": plan.created_at.isoformat(),
+        "canUpdateFromTrends": bool(digest and plan.trend_digest != digest),
         "strategy": copy.model_dump(mode="json", by_alias=True),
     }
 
@@ -100,6 +109,7 @@ def workspace(actor: Actor, project_id: UUID, brief_id: UUID) -> JsonObject:
     project = owned(actor, project_id)
     brief = current(project, brief_id)
     plan = MarketingPlan.objects.filter(brief=brief).first()
+    trends = TrendEvidence.read(brief)
     records = MarketingResult.objects.filter(brief=brief)[:365]
     pages = (
         ListeningPage.objects.filter(brief__project=project, active=True)
@@ -108,7 +118,9 @@ def workspace(actor: Actor, project_id: UUID, brief_id: UUID) -> JsonObject:
     )
     return {
         "briefId": str(brief.pk),
-        "plan": present_plan(plan),
+        "plan": present_plan(plan, trends),
+        "trends": [sample.present() for sample in trends.samples],
+        "trendWarning": trends.damaged,
         **research(actor, project, brief),
         "results": [
             DailyResult.model_validate(

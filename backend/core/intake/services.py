@@ -65,7 +65,10 @@ OPEN_TAB = (
 )
 REFERENCE_LINKS = (
     "Links in messages are references you cannot open; never claim to have watched or read "
-    "them. To plan another campaign the user starts a new project. "
+    "them, and never guess their content from the address, handle or wording. When the user "
+    "asks to match a link without describing it, use intent clarify and ask what they like "
+    "about it, offering two or three options such as the hook, pacing or visual style. To "
+    "plan another campaign the user starts a new project. "
 )
 MEMORY_RULES = (
     "Respect the facts in memory and the preferences and constraints the user stated in "

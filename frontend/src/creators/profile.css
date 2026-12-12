@@ -14,14 +14,13 @@
   --surface: #2a2a2d;
   --surface-2: #38383c;
   --accent-hi: #fe2c55;
-  --line: #ffffff1f;
   container-type: inline-size;
   box-sizing: border-box;
   width: min(100%, 480px);
   min-width: 0;
-  background: #101011;
+  background: var(--card);
   border-radius: 14px;
-  border: 1px solid var(--line);
+  box-shadow: var(--rest-shadow);
   color: var(--text);
   font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--f-text);
 }
@@ -126,20 +125,11 @@
   text-align: center;
 }
 .cr-counts div {
-  position: relative;
   display: flex;
   flex-direction: column-reverse;
   justify-content: end;
   gap: 1px;
   overflow-wrap: anywhere;
-}
-.cr-counts div + div::before {
-  content: '';
-  position: absolute;
-  top: 26%;
-  left: 0;
-  height: 48%;
-  border-left: 1px solid var(--line);
 }
 .cr-counts dd {
   margin: 0;
@@ -212,7 +202,6 @@
 .cr-about button:hover, .cr-all:hover { color: var(--text); }
 .cr-profile-tabs {
   display: flex;
-  border-bottom: 1px solid var(--line);
   margin-top: 6px;
 }
 .cr-profile-tabs button {
@@ -294,7 +283,6 @@
 .cr-post-list .cr-post {
   min-height: 44px;
   padding: 6px 14px;
-  border-bottom: 1px solid var(--line);
 }
 .cr-post-list .cr-post:hover { background: var(--surface); }
 .cr-post-list .cr-caption { flex: 1; }
@@ -344,7 +332,6 @@
   font-size: 12px;
   font-weight: 500;
 }
-.cr-insights { border-top: 1px solid var(--line); }
 .cr-score { font-variant-numeric: tabular-nums; }
 .cr-score b { font-size: 13px; font-weight: 600; }
 .cr-fit {

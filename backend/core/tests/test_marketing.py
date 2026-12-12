@@ -5,12 +5,14 @@ import io
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from django.contrib.auth.models import User
 from django.http import HttpResponse
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from backend.core.briefs.models import BriefRevision
 from backend.core.browser.models import PageCapture
@@ -27,9 +29,14 @@ from backend.core.marketing.models import (
     ListeningDestination,
     MarketingPlan,
     MarketingResult,
+    MarketingTrend,
     Placement,
 )
 from backend.core.projects.models import Project
+from backend.core.tests.test_provider_gateway import BALANCE, KEYWORDS, Provider, Vendor, balance
+from backend.core.tests.test_scrapecreators import KEY_A
+
+FEED = "/v1/tiktok/get-trending-feed"
 
 
 def strategy() -> Strategy:
@@ -103,6 +110,225 @@ class MarketingTests(TestCase):
             )
             provider.assert_not_called()
 
+    def test_topic_and_feed_keep_distinct_cached_evidence(self) -> None:
+        """Check exact requests, window, privacy, deduplication and costs with a stub network."""
+        now = int(timezone.now().timestamp())
+        post = {
+            "aweme_id": "91",
+            "create_time": now - 60,
+            "desc": "#dance",
+            "author": {"unique_id": "music", "nickname": "private"},
+            "statistics": {"digg_count": 0, "play_count": 9007199254740993},
+        }
+        old = {**post, "aweme_id": "92", "create_time": now - 8 * 86400}
+        undated = {**post, "aweme_id": "93", "create_time": None}
+        paid = {"success": True, "credits_charged": 1}
+        keywords = {
+            **paid,
+            "search_item_list": [{"aweme_info": v} for v in (post, post, old, undated)],
+        }
+        feed = {**paid, "aweme_list": [old, post, post]}
+        provider = Provider.build(
+            Vendor({KEY_A: {BALANCE: balance(40), KEYWORDS: (200, keywords), FEED: (200, feed)}}),
+            (KEY_A,),
+        )
+        provider.account.refresh()
+        topic = {"action": "trends", "search": {"source": "topic", "topic": "dance", "days": 7}}
+        regional = {"action": "trends", "search": {"source": "feed", "region": "gb"}}
+        with (
+            patch("backend.core.marketing.views.provider_gateway", return_value=provider.gateway),
+            patch("backend.core.marketing.views.copy_generator") as generator,
+        ):
+            result = self.send(topic).json()["trends"][0]
+            self.assertEqual(result["creditsCharged"], 1)
+            self.assertFalse(result["cached"])
+            self.assertEqual(len(result["videos"]), 1)
+            video = result["videos"][0]
+            self.assertEqual(video["likes"], "0")
+            self.assertEqual(video["views"], "9007199254740993")
+            self.assertEqual(video["url"], "https://www.tiktok.com/@music/video/91")
+            self.assertNotIn("private", json.dumps(result))
+            self.assertEqual(
+                parse_qs(urlsplit(provider.client.opener.requests[-1].full_url).query),
+                {"query": ["dance"], "date_posted": ["this-week"], "sort_by": ["most-liked"]},
+            )
+            samples = self.send(regional).json()["trends"]
+            self.assertEqual(samples[1], result)
+            self.assertEqual([v["providerVideoId"] for v in samples[0]["videos"]], ["92", "91"])
+            self.assertEqual(
+                urlsplit(provider.client.opener.requests[-1].full_url).query, "region=GB"
+            )
+            for action in (topic, regional):
+                samples = self.send(action).json()["trends"]
+                self.assertEqual(len(samples), 2)
+                self.assertTrue(samples[0]["cached"])
+                self.assertEqual(samples[0]["creditsCharged"], 0)
+            self.assertEqual(self.client.get(self.url).json()["trends"], samples)
+            generator.assert_not_called()
+        self.assertEqual(provider.vendor.log, [(KEY_A, p) for p in (BALANCE, KEYWORDS, FEED)])
+
+    def test_bad_cache_does_not_replace_a_sample_or_break_marketing(self) -> None:
+        """Reject a broken cache hit and isolate an already damaged page from reads and writes."""
+        post = {
+            "aweme_id": "71",
+            "desc": "City reflections",
+            "create_time": int(timezone.now().timestamp()),
+        }
+        paid = {"success": True, "credits_charged": 1}
+        vendor = Vendor(
+            {
+                KEY_A: {
+                    BALANCE: balance(40),
+                    KEYWORDS: (200, {**paid, "search_item_list": [{"aweme_info": post}]}),
+                    FEED: (200, {**paid, "aweme_list": [post]}),
+                }
+            }
+        )
+        provider = Provider.build(vendor, (KEY_A,))
+        provider.account.refresh()
+        topic = {"action": "trends", "search": {"source": "topic", "topic": "lights", "days": 7}}
+        feed = {"action": "trends", "search": {"source": "feed", "region": "GB"}}
+        with patch("backend.core.marketing.views.provider_gateway", return_value=provider.gateway):
+            self.assertEqual(self.send(topic).status_code, 200)
+            first = self.send(feed).json()["trends"][0]
+            broken = MarketingTrend.objects.get(search__source="feed").snapshot
+            del broken.data["videos"][0]["likes"]
+            broken.save(update_fields=["data"])
+            other = self.send({**feed, "search": {"source": "feed", "region": "US"}}).json()
+            self.assertNotEqual(first["id"], other["trends"][0]["id"])
+            calls = list(vendor.log)
+            rejected = self.send(feed)
+            self.assertEqual(
+                (rejected.status_code, rejected.json()["code"]), (409, "INVALID_TREND")
+            )
+            self.assertEqual(vendor.log, calls)
+            broken.provenance = []
+            broken.save(update_fields=["provenance"])
+            self.assertEqual(self.send(feed).json()["code"], "INVALID_TREND")
+            self.assertEqual(MarketingTrend.objects.count(), 3)
+            self.assertEqual(self.client.get(self.url).json(), other)
+
+            current = MarketingTrend.objects.get(search__region="US").snapshot
+            current.data = []
+            current.save(update_fields=["data"])
+            partial = self.client.get(self.url).json()
+            self.assertTrue(partial["trendWarning"])
+            self.assertEqual(partial["trends"], [other["trends"][1]])
+            with patch("backend.core.marketing.views.copy_generator") as generator:
+                generator.return_value.generate.return_value = GenerationResult(
+                    strategy(), "local", 12
+                )
+                saved = self.send({"action": "generate"}).json()
+                self.assertTrue(saved["trendWarning"])
+                self.assertIsNotNone(saved["plan"])
+            self.assertEqual(vendor.log, calls)
+
+    def test_plan_refresh_uses_new_redacted_examples_only_on_request(self) -> None:
+        """Keep good copy until replacement passes validation and skip duplicate model requests."""
+        captions = [
+            "Night bus cut #neon @private_handle https://private.example.org",
+            "Late train shots name@example.org +44 7123456789",
+            "Window lights " + "x" * 800,
+            "Unselected caption",
+        ]
+        rows = [{"aweme_id": str(900 + i), "desc": caption} for i, caption in enumerate(captions)]
+        feed = {"success": True, "credits_charged": 1, "aweme_list": rows}
+        provider = Provider.build(
+            Vendor({KEY_A: {BALANCE: balance(40), FEED: (200, feed)}}), (KEY_A,)
+        )
+        provider.account.refresh()
+        action = {"action": "trends", "search": {"source": "feed", "region": "GB"}}
+        create = {"action": "generate"}
+        with (
+            patch("backend.core.marketing.views.provider_gateway", return_value=provider.gateway),
+            patch("backend.core.marketing.views.copy_generator") as generator,
+        ):
+            model = generator.return_value.generate
+            model.return_value = GenerationResult(strategy(), "local", 12)
+            original = self.send(create).json()["plan"]
+            self.assertNotIn("tiktok_examples", model.call_args.args[0])
+            self.assertFalse(original["canUpdateFromTrends"])
+            self.assertTrue(self.send(action).json()["plan"]["canUpdateFromTrends"])
+            model.assert_called_once()
+            copied = strategy().model_copy(update={"caption": "Night bus cut #neon"})
+            model.return_value = GenerationResult(copied, "local", 12)
+            self.assertEqual(self.send(create).json()["code"], "LLM_UNAVAILABLE")
+            self.assertEqual(
+                self.client.get(self.url).json()["plan"]["strategy"], original["strategy"]
+            )
+
+            updated = strategy().model_copy(update={"caption": "Follow this sound across town."})
+            model.return_value = GenerationResult(updated, "local", 12)
+            saved = self.send(create).json()["plan"]
+            self.assertFalse(saved["canUpdateFromTrends"])
+            self.assertEqual(saved["strategy"]["caption"], updated.caption)
+            examples = model.call_args.args[0]["tiktok_examples"]["captions"]
+            self.assertEqual(len(examples), 3)
+            self.assertIn("Night bus cut #neon", examples[0])
+            self.assertLessEqual(len(examples[2].encode()), 160)
+            for excluded in ("private", "example.org", "7123456789", "Unselected", "900"):
+                self.assertNotIn(excluded, json.dumps(examples))
+            self.assertTrue(self.send(action).json()["trends"][0]["cached"])
+            self.assertEqual(self.send(create).json()["plan"], saved)
+            self.assertEqual(model.call_count, 3)
+            self.assertEqual(MarketingPlan.objects.count(), 1)
+
+    def test_trend_access_validation_and_lock(self) -> None:
+        """Never attempt a paid request from a read, invalid action, stale brief or another user."""
+        action = {"action": "trends", "search": {"source": "feed", "region": "US"}}
+        with patch("backend.core.marketing.views.provider_gateway") as gateway:
+            self.assertEqual(self.client.get(self.url).json()["trends"], [])
+            for invalid in (
+                {"source": "topic", "topic": " ", "days": 7},
+                {"source": "topic", "topic": "a" * 181, "days": 7},
+                {"source": "topic", "topic": "a\x00b", "days": 7},
+                {"source": "topic", "topic": "dance", "days": 14},
+                {"source": "feed", "region": "ZZ"},
+                {"source": "feed", "region": "GB", "topic": "dance"},
+            ):
+                self.assertEqual(self.send({**action, "search": invalid}).status_code, 400)
+            with operation(self.project):
+                self.assertEqual(self.send(action).status_code, 409)
+            self.client.force_login(self.other)
+            self.assertEqual(self.send(action).status_code, 400)
+            self.client.force_login(self.owner)
+            BriefRevision.objects.create(project=self.project, version=2, data=self.brief.data)
+            self.assertEqual(self.send(action).status_code, 409)
+            gateway.assert_not_called()
+
+    def test_trend_request_interrupted_by_brief_revision(self) -> None:
+        """Never associate an in-flight response with a superseded brief or its successor."""
+
+        def revise(*args: object, **kwargs: object) -> Mock:
+            """Record a newer brief while the feed request is outstanding."""
+            BriefRevision.objects.create(project=self.project, version=2, data=self.brief.data)
+            return Mock()
+
+        with patch("backend.core.marketing.views.provider_gateway") as gateway:
+            gateway.return_value.trending_feed.side_effect = revise
+            action = {"action": "trends", "search": {"source": "feed", "region": "US"}}
+            self.assertEqual(self.send(action).json()["code"], "STALE_BRIEF")
+            gateway.return_value.trending_feed.assert_called_once()
+            self.assertFalse(MarketingTrend.objects.exists())
+
+    def test_trend_failures_and_empty_results(self) -> None:
+        """Distinguish a valid empty feed from quota failure and charged schema drift."""
+        action = {"action": "trends", "search": {"source": "feed", "region": "NL"}}
+        routes = {BALANCE: balance(40), FEED: (200, {"success": True, "credits_charged": 1})}
+        provider = Provider.build(Vendor({KEY_A: routes}), (KEY_A,))
+        with patch("backend.core.marketing.views.provider_gateway", return_value=provider.gateway):
+            self.assertEqual(self.send(action).json()["code"], "QUOTA_EXCEEDED")
+            provider.account.refresh()
+            self.assertEqual(self.send(action).json()["code"], "SCHEMA_CHANGED")
+            self.assertFalse(MarketingTrend.objects.exists())
+            routes[FEED] = 200, {"success": True, "credits_charged": 1, "aweme_list": []}
+            self.assertEqual(self.send(action).json()["trends"][0]["videos"], [])
+            latest = BriefRevision.objects.create(
+                project=self.project, version=2, data=self.brief.data
+            )
+            url = reverse("marketing", args=[self.project.pk, latest.pk])
+            self.assertEqual(self.client.get(url).json()["trends"], [])
+
     def test_one_generation_bounded_cached_and_versioned(self) -> None:
         """Enforce input, response and timeout budgets with no duplicate generation."""
         with patch("backend.core.marketing.views.copy_generator") as provider:
@@ -162,6 +388,8 @@ class MarketingTests(TestCase):
         self.assertEqual(self.send(search).status_code, 200)
         result = self.send(search).json()
         self.assertEqual(len(result["searches"]), 1)
+        self.assertEqual(result["searches"][0]["requestKey"], search["key"])
+        self.assertEqual(result["searches"][0]["captureIds"], [])
         self.assertEqual(self.send({**search, "channel": "Brand"}).status_code, 409)
         job = Job.objects.get()
         self.assertTrue(job.input["automatic"])
@@ -179,7 +407,9 @@ class MarketingTests(TestCase):
             )
             for url in ("https://www.bing.com/search?q=dance", "https://music.example.org/submit")
         ]
-        rows = self.client.get(self.url).json()["opportunities"]
+        workspace = self.client.get(self.url).json()
+        rows = workspace["opportunities"]
+        self.assertEqual(workspace["searches"][0]["captureIds"], [str(captures[1].pk)])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["score"], 4)
         self.assertEqual(rows[0]["contact"], "music@example.org")
@@ -197,6 +427,25 @@ class MarketingTests(TestCase):
         self.assertIsNone(self.send(edit).json()["opportunities"][0]["placement"]["costMinor"])
         self.assertEqual(self.send({**edit, "costMinor": 0}).status_code, 200)
         self.assertEqual(Placement.objects.get().cost_minor, 0)
+        second = self.send({**search, "key": str(uuid4()), "target": "other press"}).json()
+        self.assertEqual(second["searches"][0]["captureIds"], [])
+        self.assertEqual(second["searches"][1]["captureIds"], [edit["captureId"]])
+        retried = self.send(search).json()["searches"]
+        self.assertEqual(retried[1]["requestKey"], search["key"])
+        self.assertEqual(retried[1]["jobId"], str(job.pk))
+        PageCapture.objects.create(
+            job_id=second["searches"][0]["jobId"],
+            url=captures[1].url,
+            title="Music",
+            text="Updated submissions",
+            byte_size=80,
+            content_hash="b" * 64,
+            artifact_path="unused",
+        )
+        repeated = self.client.get(self.url).json()
+        self.assertEqual(len(repeated["opportunities"]), 1)
+        for row in repeated["searches"]:
+            self.assertEqual(row["captureIds"], [edit["captureId"]])
         new = BriefRevision.objects.create(project=self.project, version=2, data=self.brief.data)
         self.url = reverse("marketing", args=[self.project.pk, new.pk])
         self.assertEqual(self.send(edit).status_code, 400)

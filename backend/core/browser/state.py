@@ -87,7 +87,17 @@ class SessionState:
             job.save(update_fields=["navigation_count"])
             event(job, "navigation", {"url": url})
 
-    def capture(self, url: str, title: str, text: str, digest: str, path: str, size: int) -> None:
+    def capture(
+        self,
+        url: str,
+        title: str,
+        text: str,
+        digest: str,
+        path: str,
+        size: int,
+        *,
+        parser_version: str = "page-text-v1",
+    ) -> None:
         """Register verified immutable bytes only if this execution epoch remains current."""
         with transaction.atomic():
             job = Job.objects.select_for_update().get(pk=self.job_id)
@@ -102,6 +112,7 @@ class SessionState:
                     "text": text[:20000],
                     "artifact_path": path,
                     "byte_size": size,
+                    "parser_version": parser_version,
                 },
             )
             if created:

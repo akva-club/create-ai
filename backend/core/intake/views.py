@@ -1,5 +1,6 @@
 """CSRF-protected task analysis for guests and stored conversations for accounts."""
 
+from datetime import date
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -45,6 +46,25 @@ def failure(error: DomainError) -> JsonResponse:
     return http_error(error.code, error.message, STATUS.get(error.code, 503))
 
 
+def user_today(request: HttpRequest) -> date:
+    """Return the user's calendar date from ``X-Client-Date``, or the server date without it.
+
+    Time zones put a calendar date at most one day from the server's, so a malformed date
+    or one further away raises VALIDATION_ERROR.
+    """
+    server = timezone.localdate()
+    value = request.headers.get("X-Client-Date")
+    if value is None:
+        return server
+    try:
+        client = date.fromisoformat(value)
+    except ValueError:
+        raise DomainError("VALIDATION_ERROR", "X-Client-Date must use YYYY-MM-DD.") from None
+    if len(value) != 10 or abs((client - server).days) > 1:
+        raise DomainError("VALIDATION_ERROR", "X-Client-Date must be today's local date.")
+    return client
+
+
 def parsed[T: BaseModel](request: HttpRequest, contract: type[T], message: str) -> T:
     """Validate a JSON body against a contract; raise VALIDATION_ERROR with ``message``."""
     try:
@@ -63,7 +83,7 @@ def analyze(request: HttpRequest) -> JsonResponse:
             IntakeRequest,
             "Use alternating messages ending with user; limit 15 messages and 8000 characters.",
         )
-        result = intake_service().analyze(payload, request.user, today=timezone.localdate())
+        result = intake_service().analyze(payload, request.user, today=user_today(request))
     except DomainError as error:
         return failure(error)
     return private(result.model_dump(mode="json", by_alias=True))
@@ -79,7 +99,7 @@ def draft(request: HttpRequest) -> JsonResponse:
             DraftRequest,
             "Send the link messages to start, or the draft token to continue.",
         )
-        result = intake_service().draft(payload, request.user, today=timezone.localdate())
+        result = intake_service().draft(payload, request.user, today=user_today(request))
     except DomainError as error:
         return failure(error)
     # Only the unused top-level member is left out; nested nulls mean unknown values.
@@ -136,7 +156,7 @@ def messages(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
     try:
         turn = parsed(request, TurnRequest, "Send one message of 1-2000 characters.")
         result = conversation_service().send(
-            request.user, conversation_id, turn, today=timezone.localdate()
+            request.user, conversation_id, turn, today=user_today(request)
         )
         return private(conversation_payload(result))
     except DomainError as error:

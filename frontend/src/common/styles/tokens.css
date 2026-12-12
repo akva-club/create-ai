@@ -1,26 +1,24 @@
-/* Direction: a label catalog with a graphite "studio" background, narrow poster typography,
-   cards as physical vinyl sleeves: a stack, layered shadow, light edge, glare. */
+/* The chat, board cards and open sections share one dark surface. */
 :root {
   --bg: #0a0a09;
   --well: #0e0e0d;
-  --card: #151514;
+  --card: var(--well);
   --surface: #1c1c1a;
   --surface-2: #252522;
-  --page: #111110;
+  --page: var(--card);
   --text: #efebe3;
   --muted: #8d887e;
   --line: rgba(255, 255, 255, 0.07);
   --line-2: rgba(255, 255, 255, 0.14);
   --accent: #7a1626;
   --accent-hi: #941d30;
+  --rose: #ed7889;
   --on-accent: #f4ece6;
   --ok: #7fd6ae;
   --warn: #f2c46b;
   --err: #e5484d;
   --info: #a8d2f5;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* One neutral header tone for all sections. */
-  --tone: #1b1b19;
   /* Shadow layers of an "object on a table": contact, near, diffuse, far. */
   --lift-shadow:
     0 1px 1px rgba(0, 0, 0, 0.5),
@@ -35,11 +33,6 @@
     0 2px 3px rgba(0, 0, 0, 0.4),
     0 16px 30px -10px rgba(0, 0, 0, 0.7),
     0 34px 60px -24px rgba(0, 0, 0, 0.6);
-  /* Bevel of a thick sleeve: light top edge, hairline outline, dark bottom edge. */
-  --edge-light:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 0 0 1px var(--line),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
   /* Film grain tile: keeps large flat backgrounds from reading as an empty void. */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --f-head: 'Oswald', 'Arial Narrow', system-ui, sans-serif;

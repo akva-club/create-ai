@@ -74,8 +74,12 @@ the pane is collapsed. Guests generate from provider metadata only.
 
 The server uses public metadata to build a search query. It never includes private
 chat messages. When Spotify omits the artist, Chromium first checks the matching
-track embed for a credit. The search uses Bing and a direct Wikipedia reference
-when a name is available. The worker inspects up to three original pages. Browser
+track embed for a credit. The artist search target is a Google search URL.
+When a name is available, the worker also checks a direct Wikipedia reference.
+For a YouTube video without an artist clue, the search uses the main title
+without quoting the entire description. The direct reference is the canonical
+video URL. The worker can inspect it even when Google requires verification.
+The worker inspects up to three original pages. Browser
 results are matched to the recording or artist, with search snippets excluded.
 Names from video titles and channel credits remain clues. They cannot establish
 a verified performer. Ambiguous names can still match unrelated artists.

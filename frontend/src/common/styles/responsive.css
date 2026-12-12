@@ -8,18 +8,6 @@
     margin-bottom: -54px;
     padding: 12px 18px 12px 50px;
   }
-  /* right of the back button */
-  .sec-tabs {
-    left: 140px;
-    right: 0;
-    transform: none;
-    padding-bottom: 24px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .sec-tab {
-    min-width: 0;
-  }
   .tiles {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -34,6 +22,10 @@
 @container section (max-width: 979px) {
   .tiles > div { padding: 0 8px; min-width: 0; }
   .tiles dd { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@container tabs (max-width: 580px) {
+  .sec-tab { min-width: 0; padding-inline: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -67,8 +59,8 @@
     transform: none !important;
     min-width: 0;
   }
-  .has-brief .ask { grid-column: 1 / -1; padding: 16px; gap: 12px; }
-  .has-brief .bcard { background: var(--surface); border: 1px solid var(--line-2); }
+  .has-brief .ask { --chatZ: 1; grid-column: 1 / -1; padding: 16px; gap: 12px; }
+  .has-brief .bcard { background: var(--card); box-shadow: var(--rest-shadow); }
   .has-brief .bcard:last-child { grid-column: 1 / -1; }
   .has-brief .links, .has-brief .grid, .has-brief .tilt, .has-brief .bfloor { display: none; }
   .compact-card {

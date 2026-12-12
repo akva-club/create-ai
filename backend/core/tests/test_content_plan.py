@@ -19,7 +19,9 @@ from backend.core.campaigns.services import CampaignService, PlanVersion, refres
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import GenerationResult
+from backend.core.marketing.contracts import TopicSearch
 from backend.core.marketing.models import MarketingPlan
+from backend.core.marketing.trends import find_trends
 from backend.core.tests.test_campaign import seed, valid_copy
 from backend.core.tests.test_marketing import strategy
 from backend.core.tests.test_research_service import ResearchTestCase
@@ -376,6 +378,39 @@ class ContentPlanTests(TestCase):
 
 
 class CampaignResearchTests(ResearchTestCase):
+    def test_trends_inform_video_ideas_and_scripts_without_becoming_citations(self) -> None:
+        """Freeze examples for new plans and read new ones on explicit rewrites."""
+        generator = Mock()
+        generator.generate.return_value = GenerationResult(
+            valid_copy().model_copy(update={"invitation": None}), "fixture-model", 5
+        )
+        service = CampaignService(generator)
+        earlier = service.generate(self.user, self.project.pk)
+        self.assertNotIn("tiktok_examples", generator.generate.call_args.args[0])
+        find_trends(
+            self.user,
+            self.project,
+            self.brief.pk,
+            TopicSearch(source="topic", topic="indie pop", days=7),
+            lambda: self.provider.gateway,
+        )
+        self.start_research(["indie pop"])
+        examples = self.generator.calls[0][0]["tiktok_examples"]
+        self.assertEqual(examples["captions"], ["Indie music session 1 #indie"])
+        self.assertEqual(len(self.paid()), 1)
+        plan = service.generate(self.user, self.project.pk)
+        prompt = generator.generate.call_args.args[0]
+        self.assertEqual(prompt["tiktok_examples"], examples)
+        self.assertEqual(prompt["sources"], [])
+        self.assertEqual(plan.context["trend_examples"], examples["captions"])
+        generator.generate.return_value = next_posts("sunrise")
+        service.regenerate(self.user, version(earlier), "S1")
+        self.assertEqual(generator.generate.call_args.args[0]["tiktok_examples"], examples)
+        self.assertEqual(len(self.paid()), 1)
+        self.assertNotIn("tiktok_examples", retrieve_context(seed().project).copy_context())
+        self.project.briefs.create(version=2, data=self.brief.data)
+        self.assertNotIn("tiktok_examples", retrieve_context(self.project).copy_context())
+
     def test_saved_ideas_and_marketing_are_scoped_to_the_current_brief(self) -> None:
         """Use actual saved research structures, including regrouped evidence and budget rules."""
         research = self.start_research()

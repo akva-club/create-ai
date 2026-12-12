@@ -60,7 +60,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onPla
     const log = form.querySelector('.release-log')
     const anims = [
       ...(bg ? [bg.animate([{ opacity: 0 }, { opacity: 1 }], CHAT_MOVE)] : []),
-      ...morphRow(row, from, false, CHAT_MOVE),
+      ...morphRow(row, from, CHAT_MOVE),
       ...(log ? [log.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], CHAT_MOVE)] : []),
     ]
     // A chat that closes again before it is open (a stopped request) drops the slide.

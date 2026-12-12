@@ -262,6 +262,10 @@ class ResponseParser:
             raise DomainError(ACCOUNT_PRIVATE, "The creator's account is private.")
         return self._page(self._list(payload, "aweme_list"), handle)
 
+    def trending_feed(self, payload: Mapping[str, JsonValue]) -> VideoPage:
+        """Read the trending feed in provider order, retaining the actual author per post."""
+        return self._page(self._list(payload, "aweme_list"))
+
     def keyword_videos(self, payload: Mapping[str, JsonValue]) -> VideoPage:
         """Parse one page of keyword search results."""
         rows: list[JsonValue] = [

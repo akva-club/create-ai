@@ -8,6 +8,7 @@ import type {
   ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoRender, VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
+import { localDate } from '../common/format'
 
 export { DomainError } from './errors'
 export { COST } from '../integrations/costs'
@@ -111,7 +112,8 @@ export class ApiClient implements ProjectApi {
 
   /** Execute one bounded request without substituting a response after failure. */
   private async request<T>(path: string, method: string = 'GET', body?: object | FormData, timeoutMs: number = 15000, signal?: AbortSignal): Promise<T> {
-    const headers: Record<string, string> = {}
+    // Dates such as "today" and "next Friday" follow the user's calendar, not the server's.
+    const headers: Record<string, string> = { 'X-Client-Date': localDate(new Date()) }
     if (method !== 'GET') {
       const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]*)/)?.[1]
       if (!token) throw new DomainError('CSRF_REQUIRED', 'Establish a session before submitting changes.')
@@ -171,9 +173,16 @@ export class ApiClient implements ProjectApi {
   /** Read or update the current marketing workspace only while the release section is open. */
   async marketing(projectId: string, briefId: string, action?: MarketingAction, signal?: AbortSignal): Promise<MarketingWorkspace> {
     const path = `/marketing/${encodeURIComponent(projectId)}/${encodeURIComponent(briefId)}/`
-    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, action?.action === 'generate' ? RELEASE_TIMEOUT_MS : 15000, signal)
+    const external = action?.action === 'generate' || action?.action === 'trends'
+    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, external ? RELEASE_TIMEOUT_MS : 15000, signal)
     if (state.briefId !== briefId || !Array.isArray(state.searches) || !Array.isArray(state.results)
       || !Array.isArray(state.opportunities) || !Array.isArray(state.links)
+      || typeof state.trendWarning !== 'boolean' || (state.plan && typeof state.plan.canUpdateFromTrends !== 'boolean')
+      || !Array.isArray(state.trends) || state.trends.some(row => !Array.isArray(row.videos)
+        || row.videos.some(video => typeof video.caption !== 'string' || !/^https:\/\/www\.tiktok\.com\/@[\w.]*\/video\/\d+$/.test(video.url)
+          || [video.likes, video.views].some(count => count !== null && !/^\d+$/.test(count))))
+      || state.searches.some(row => typeof row.requestKey !== 'string' || !Array.isArray(row.captureIds)
+        || row.captureIds.some(id => !state.opportunities.some(item => item.captureId === id)))
       || state.opportunities.some(item => !/^https:\/\//i.test(item.url))
       || state.links.some(item => !/^\/api\/marketing\/listen\/[a-f0-9-]+\/$/.test(item.path))) {
       throw new DomainError('INVALID_RESPONSE', 'Invalid marketing workspace.')

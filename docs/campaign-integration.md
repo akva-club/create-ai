@@ -27,6 +27,10 @@ three shots, caption, call to action, hypothesis and target metric.
 - A saved marketing strategy for the current brief contributes positioning,
   organic creative ideas, participation and conversion tests. The applied
   budget contributes funded categories. Numeric prices stay outside the prompt.
+- [Saved TikTok trends](marketing.md#tiktok-trends) contribute redacted caption
+  excerpts from this brief. New plans freeze these examples for subsequent
+  batches. An explicit single-post rewrite reads the latest examples for the same
+  brief. These excerpts are creative context and carry no citation IDs.
 - Authors may select a current video research run with validated ideas. Its
   references must belong to the saved sample and have project-owned research
   snapshots. The selected idea ID and supporting evidence travel with each post.

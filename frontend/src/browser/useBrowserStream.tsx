@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Bot, MousePointer2 } from 'lucide-react'
 import type { BrowserJob } from '../api/types'
-import { browserObject, parseBrowserJob } from './contracts'
+import { browserObject, browserTarget, parseBrowserJob, pointerPosition, type PointerPosition } from './contracts'
 
 interface Stream {
   connected: boolean
   activity: string
+  searchBlocked: boolean
   results: { title: string; url: string }[]
   viewport: ReactNode
 }
 
 /** Follow one owned Chromium session. Ignore late events and release obsolete JPEGs. */
-export function useBrowserStream(jobId: string | null, attempt: number, setJob: (job: BrowserJob) => void, setError: (message: string) => void): Stream {
+export function useBrowserStream(jobId: string | null, attempt: number, setJob: (job: BrowserJob) => void,
+  setError: (message: string) => void, status: BrowserJob['status'] | undefined): Stream {
   const [image, setImage] = useState('')
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [cursor, setCursor] = useState<PointerPosition | null>(null)
+  const [searchBlocked, setSearchBlocked] = useState(false)
   const [connected, setConnected] = useState(false)
   const [activity, setActivity] = useState('')
   const [results, setResults] = useState<{ title: string; url: string }[]>([])
@@ -24,6 +28,7 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
     const socket = new WebSocket(`${protocol}//${location.host}/api/browser/${encodeURIComponent(jobId)}/stream/`)
     socket.binaryType = 'arraybuffer'
     let live = true
+    let target = ''
     socket.onopen = () => { if (live) { setConnected(true); setError('') } }
     socket.onmessage = (event: MessageEvent<unknown>) => {
       if (!live) return
@@ -42,8 +47,14 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
         if (payload.type === 'error') setError(String(payload.message))
         if (payload.type === 'event' && browserObject(payload.data)) {
           const data = payload.data
-          if (payload.kind === 'pointer' && typeof data.x === 'number' && typeof data.y === 'number') setCursor({ x: data.x, y: data.y })
-          if (payload.kind === 'navigation' && typeof data.url === 'string') setActivity(`Opening ${data.url}`)
+          if (payload.kind === 'pointer') setCursor(pointerPosition(data))
+          if (payload.kind === 'navigation' && typeof data.url === 'string') {
+            target = browserTarget(data.url)
+            setActivity(`Opening ${target}`)
+          }
+          if (payload.kind === 'scroll') setActivity(`Scrolling · ${target}`)
+          if (payload.kind === 'capture') setActivity(`Read · ${data.title || target}`)
+          if (payload.kind === 'source_error' && data.code === 'SEARCH_BLOCKED') setSearchBlocked(true)
           if (payload.kind === 'guidance_received') setActivity('Guidance received; waiting for a safe action boundary.')
           if (payload.kind === 'guidance_applied') setActivity('Guidance applied.')
           if (payload.kind === 'search_results' && Array.isArray(data.results)) {
@@ -68,9 +79,15 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
 
   useEffect(() => () => { if (frameUrl.current) URL.revokeObjectURL(frameUrl.current) }, [])
 
-  const viewport = image && <div className="browser-viewport">
-        <img src={image} alt="Live Chromium page" width={1280} height={800} />
-        {cursor && <span className="agent-pointer" style={{ left: `${cursor.x / 12.8}%`, top: `${cursor.y / 8}%` }}><svg width="18" height="22" viewBox="0 0 18 22" aria-hidden><path d="M1 1v17l5-5 4 8 3-2-4-7h7Z" fill="currentColor" stroke="white" /></svg><b>Agent</b></span>}
-      </div>
-  return { connected, activity, results, viewport }
+  const running = !!jobId && connected && status === 'RUNNING'
+  const viewport = (image || running) && <div className="browser-viewport">
+    {image && <img src={image} alt="Chromium page" width={1280} height={800} />}
+    {running && cursor && <span className="agent-pointer" aria-hidden
+      data-left={cursor.left > 60} data-above={cursor.top > 75}
+      style={{ left: `${cursor.left}%`, top: `${cursor.top}%` }}>
+      <MousePointer2 size={21} strokeWidth={1.5} fill="#121916" />
+      <b><Bot size={15} strokeWidth={2} />Agent</b>
+    </span>}
+  </div>
+  return { connected, activity, searchBlocked, results, viewport }
 }

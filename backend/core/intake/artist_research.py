@@ -10,7 +10,7 @@ from django.utils import timezone
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from backend.core.browser.contracts import BrowserControl, BrowserRequest
+from backend.core.browser.contracts import BrowserControl, BrowserRequest, google_search
 from backend.core.browser.results import original
 from backend.core.common.text import normalize_text
 from backend.core.common.types import Actor
@@ -61,13 +61,20 @@ def artist_hint(source: SourceObservation) -> str:
     return artist[:120].strip()
 
 
+def recording_terms(source: SourceObservation) -> str:
+    """Keep the main recording title for both Google and the result relevance check."""
+    title = source.title or ""
+    return search_terms(re.split(r"[([|]", title, maxsplit=1)[0]) or search_terms(title)
+
+
 def artist_query(source: SourceObservation) -> str:
     """Look up missing Spotify credits first. Search public names without user prompts."""
     if source.provider == "Spotify" and not source.artist:
         return source.url.replace("/track/", "/embed/track/", 1)
     hint = search_terms(artist_hint(source))
-    title = search_terms(re.split(r"\s*[([]", source.title or "", maxsplit=1)[0])
-    return f'"{hint or title}" music biography genre charts'
+    if hint:
+        return google_search(f'"{hint}" music biography genre charts')
+    return google_search(f"{recording_terms(source)} music")
 
 
 def spotify_credit(job: Job, source: SourceObservation) -> str | None:
@@ -94,6 +101,8 @@ def start_search(actor: Actor, source: SourceObservation, key: UUID) -> ArtistSe
     reference = None
     if name and search_terms(name):
         reference = "https://en.wikipedia.org/wiki/" + quote(name.replace(" ", "_"), safe="")
+    elif source.provider == "YouTube":
+        reference = source.url
     try:
         job = services.submit(
             actor,
@@ -101,7 +110,7 @@ def start_search(actor: Actor, source: SourceObservation, key: UUID) -> ArtistSe
             scope=scope(source),
             automatic=True,
             reference=reference,
-            subject=name or search_terms(source.title or ""),
+            subject=name or recording_terms(source),
         )
     except DomainError as error:
         if error.code != "CAPACITY_LIMIT":

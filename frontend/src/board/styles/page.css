@@ -30,8 +30,7 @@
 }
 .hero {
   position: relative;
-  /* The same lamp as over the board, from the top left of the header. */
-  background: radial-gradient(ellipse 60% 140% at 20% -40%, rgba(255, 255, 255, 0.07), transparent 70%), var(--tone);
+  background: var(--card);
 }
 .hero-body {
   position: relative;
@@ -46,6 +45,7 @@
   position: sticky;
   top: 0;
   z-index: 3;
+  background: var(--card);
   height: 58px;
   margin-bottom: -58px;
   box-sizing: border-box;
@@ -56,30 +56,41 @@
 }
 /* Section tabs: small cards hanging from the top edge, centred over the page content; the open one hangs lowest. */
 .sec-tabs {
+  container: tabs / inline-size;
+  --back-space: 144px;
+  --tab-gap: 8px;
   position: fixed;
   z-index: 41;
   top: 0;
-  /* Centred over the page column, which starts right of the chat (--pageLeft, Board.tsx). */
-  left: calc(var(--pageLeft, 0px) + (100vw - var(--pageLeft, 0px)) / 2);
-  transform: translateX(-50%);
+  /* The tabs sit outside the section container. Leave the Board button reachable at every pane width. */
+  left: calc(var(--pageLeft) + var(--back-space));
+  right: 0;
   display: flex;
+  justify-content: safe center;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--tab-gap);
+  padding-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* Balance the space reserved on the left until the tabs need the full remaining width. */
+.sec-tabs::after {
+  content: '';
+  flex: 0 1 calc(var(--back-space) - var(--tab-gap));
 }
 .sec-tab {
   flex: none;
   min-width: 104px;
   padding: 16px 14px 10px;
   color: var(--muted);
-  background: radial-gradient(ellipse 80% 120% at 20% -30%, rgba(255, 255, 255, 0.07), transparent 70%), var(--tone);
-  border: 1px solid var(--line-2);
-  border-top: 0;
+  background: var(--card);
   border-radius: 0 0 10px 10px;
   box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
   font: 500 11px var(--f-mono);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   transform: translateY(-10px);
   transition:
@@ -106,7 +117,7 @@
 }
 .sec-tab[aria-current='page'] {
   color: var(--text);
-  border-bottom: 2px solid var(--accent-hi);
+  font-weight: 700;
   transform: none;
   cursor: default;
 }
@@ -163,11 +174,9 @@
 }
 .tiles > div {
   padding: 0 24px;
-  border-left: 1px solid var(--line-2);
 }
 .tiles > div:first-child {
   padding-left: 0;
-  border-left: 0;
 }
 .tiles dt {
   font: 500 10.5px var(--f-mono);
@@ -181,7 +190,7 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
-/* Status line at the card bottom, under a hairline; sizes in card px via zoom 1/k (padding = CARD_INSET in engine.ts). */
+/* Status at the card bottom, sized in card px via zoom 1/k (padding = CARD_INSET in engine.ts). */
 .peek {
   position: absolute;
   left: 0;
@@ -196,12 +205,6 @@
   justify-content: flex-end;
   gap: 8px;
   overflow: hidden;
-}
-.peek::before {
-  content: '';
-  height: 1px;
-  margin-bottom: 14px;
-  background: var(--line-2);
 }
 .peek strong {
   font: 500 22px var(--f-head);
@@ -226,10 +229,6 @@
   background: var(--page);
   transform-origin: 0 0;
 }
-/* Grain only on the open page: inside a card in flight .page-main stays a solid color layer (see above). */
-.page .page-main {
-  background: var(--grain), var(--page);
-}
 .page-content {
   padding: 24px 48px 32px;
   animation: fade-up 0.35s var(--ease) both;
@@ -241,11 +240,17 @@
   }
 }
 
+.page-content :is(input, select, textarea) {
+  border: 0;
+}
+.page-content input:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
 .page-content .tool-select {
   width: min(100%, 290px);
   height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--line-2);
   border-radius: 10px;
   color: var(--text);
   background: var(--surface-2);

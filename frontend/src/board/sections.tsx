@@ -19,7 +19,7 @@ export interface Section {
   desc: string
   /** Derive the card figures from the saved project; null while it is not loaded. */
   summary(project: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary
-  Body: ComponentType<{ project: Project; reload(): Promise<void>; accept(project: Project): void }>
+  Body: ComponentType<{ project: Project; reload(): Promise<void>; accept(project: Project): void; navigate(id: BriefSection): void }>
 }
 
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
@@ -29,11 +29,11 @@ export const SECTIONS: Section[] = [
   { id: 'budget', title: 'Budget', desc: 'Manage your spending and compare creator fees.', summary: budget, Body: Budget },
   { id: 'video', title: 'Video', desc: 'Find video ideas for your next post.', summary: video, Body: Video },
   { id: 'marketing', title: 'Marketing', desc: 'Find places to share your work.', summary: marketing,
-    Body: ({ project }) => <Suspense fallback={<Loading label="Loading marketing tools" />}><Marketing project={project} /></Suspense> },
+    Body: ({ project, navigate }) => <Suspense fallback={<Loading label="Loading marketing tools" />}><Marketing project={project} navigate={navigate} /></Suspense> },
 ]
 
 /** The same page for the card (mini) and for the open section. */
-export function SectionPage({ sec, mini, landed, onBack, project, data, projectId, brief }: { sec: Section; mini?: boolean; landed?: boolean; onBack?: () => void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null }): ReactNode {
+export function SectionPage({ sec, mini, landed, onBack, navigate, project, data, projectId, brief }: { sec: Section; mini?: boolean; landed?: boolean; onBack?: () => void; navigate?(id: BriefSection): void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null }): ReactNode {
   const { tiles, peek } = sec.summary(data ?? project?.project ?? null, brief)
   return (
     <div className="sec">
@@ -67,12 +67,12 @@ export function SectionPage({ sec, mini, landed, onBack, project, data, projectI
         </div>
       </header>
       <main className="page-main">
-        {landed && project && (
+        {landed && project && navigate && (
           <div className="page-content">
             {project.project && project.project.id === projectId ? (
               <>
                 <CampaignBudget project={project.project} section={sec.id} />
-                <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} accept={project.accept} />
+                <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} accept={project.accept} navigate={navigate} />
               </>
             ) : project.error ? (
               <p className="err" role="alert">

@@ -56,11 +56,11 @@
   padding: 16px 18px;
   gap: 6px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(212, 66, 87, 0.28);
-  background: linear-gradient(120deg, #281618, #1a1414);
+  background: var(--card);
+  box-shadow: var(--rest-shadow);
 }
 .brief-budget p { grid-column: 1 / -1; }
-.estimate-lines { grid-column: 1 / -1; display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid var(--line-2); margin: 6px 0; }
+.estimate-lines { grid-column: 1 / -1; display: grid; gap: 4px; padding: 10px 0; margin: 6px 0; }
 .estimate-lines > div { display: flex; justify-content: space-between; gap: 12px; }
 .estimate-lines dd { margin: 0; flex: none; font-variant-numeric: tabular-nums; }
 .brief-source article { margin-top: 12px; }

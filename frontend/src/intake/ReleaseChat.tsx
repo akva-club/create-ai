@@ -201,8 +201,9 @@ export function ReleaseChat({ chat, label, section }: {
     <form className="ask-row" onSubmit={submit}>
       <input type="text" aria-label={label} placeholder={label} maxLength={2000}
         value={text} onChange={(event): void => setText(event.target.value)} disabled={chat.pending} />
-      {chat.pending ? <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={15} /></button>
-        : <button type="submit" className="btn-primary square" aria-label="Send message" disabled={chat.pending || !text.trim()}><ArrowUp size={18} /></button>}
+      {/* Keep the stop button from becoming a submit button during the same click. */}
+      {chat.pending ? <button key="stop" type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={15} /></button>
+        : <button key="send" type="submit" className="btn-primary square" aria-label="Send message" disabled={!text.trim()}><ArrowUp size={18} /></button>}
     </form>
   </div>
 }

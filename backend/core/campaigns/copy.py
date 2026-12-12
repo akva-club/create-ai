@@ -33,6 +33,7 @@ def validate_copy(
     source_captions += [str(video.get("caption") or "") for video in context.references]
     source_captions.extend(idea.hook for idea in context.ideas)
     source_captions.extend(context.research_captions)
+    source_captions.extend(context.trend_examples)
     sources = SourceCaptions(source_captions)
     hooks = (
         {normalize_text(h) for s in previous.videoScripts for h in (s.hook, s.alternateHook)}

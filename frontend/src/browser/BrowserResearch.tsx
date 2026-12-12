@@ -20,7 +20,7 @@ export function BrowserResearch({ jobId, automatic }: { jobId: string; automatic
   const commandRetry = useRef<{ id: string; payload: BrowserControl } | null>(null)
   const active = job !== null && !TERMINAL_BROWSER_STATES.has(job.status)
 
-  const { connected, activity, results, viewport } = useBrowserStream(open && active ? job.id : null, attempt, setJob, setError)
+  const { connected, activity, results, viewport } = useBrowserStream(open && active ? job.id : null, attempt, setJob, setError, job?.status)
 
   /** Fetch the saved job only on demand, including captures from completed sessions. */
   async function inspect(): Promise<void> {

@@ -19,6 +19,7 @@ from backend.core.creators.matches import SearchStatus
 from backend.core.creators.models import DataSnapshot, SearchRun
 from backend.core.errors import DomainError
 from backend.core.marketing.contracts import Strategy
+from backend.core.marketing.evidence import TrendEvidence
 from backend.core.marketing.models import MarketingPlan
 from backend.core.projects.models import Project
 from backend.core.research.contracts import MAX_IDEAS, MAX_VIDEOS_PER_IDEA
@@ -88,6 +89,7 @@ def retrieve_context(
             ideas=ideas,
             research_captions=research_captions,
             marketing=marketing_context(brief),
+            trend_examples=TrendEvidence.read(brief).examples(),
             learning=project_learning(project, options.goal),
             project_id=str(project.pk),
             brief_revision_id=str(brief.pk),

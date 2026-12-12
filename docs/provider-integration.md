@@ -51,6 +51,7 @@ Source: docs.scrapecreators.com (read 2026-12-12). Fixtures in
 | `GET /v1/tiktok/profile` | `handle` | 1 | `user`, `stats` | `user.id`, `uniqueId`, `nickname`, `signature`, `avatarMedium`/`avatarThumb`/`avatarLarger`, `stats.followerCount` |
 | `GET /v3/tiktok/profile/videos` | `handle`, `sort_by=latest`, `include_pinned=false` | 1 | `aweme_list`; private accounts: `account_private` only | `aweme_id`, `author.uid`, `create_time`, `desc`, `statistics.*` |
 | `GET /v1/tiktok/search/keyword` | `query`, `date_posted`, `sort_by` | 1 | `search_item_list[].aweme_info` | as profile videos |
+| `GET /v1/tiktok/get-trending-feed` | `region` (proxy country) | 1 | `aweme_list` | as profile videos |
 | `GET /v1/tiktok/user/audience` | `handle` | 26 | `audienceLocations[]` | `countryCode`, `percentage` |
 | `GET /v1/account/credit-balance` | none | 0 | `creditCount` | `creditCount` |
 
@@ -117,10 +118,14 @@ profile response creates or updates the `Creator` by provider ID. Snapshot data:
 | `VIDEOS` | `{"videos": [...], "returnedCount", "duplicateCount", "invalidCount"}` |
 | `REFERENCES` | as `VIDEOS` |
 | `RESEARCH` | as `VIDEOS` |
+| `TRENDING` | as `VIDEOS`, in feed order |
 | `AUDIENCE` | normalized estimate with `missingFields` |
 
 A paid response that cannot be parsed is still charged in the ledger and stores no
 snapshot.
+
+[Marketing](marketing.md#tiktok-trends) reuses the most-liked keyword cache for
+topic searches. Trending feed pages have separate cache keys per proxy country.
 
 ### Settings and balance check
 

@@ -13,7 +13,13 @@ from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from backend.core.browser.contracts import BrowserControl, BrowserRequest, navigation_url
+from backend.core.browser.contracts import (
+    BrowserControl,
+    BrowserRequest,
+    google_search,
+    navigation_url,
+)
+from backend.core.browser.results import destinations
 from backend.core.browser.runtime import BrowserSession
 from backend.core.browser.state import SessionState
 from backend.core.errors import DomainError
@@ -217,6 +223,61 @@ class BrowserJobTests(TransactionTestCase):
 class BrowserSessionTests(SimpleTestCase):
     """Verify action boundaries with an isolated browser dependency and no live navigation."""
 
+    def test_google_results_keep_only_original_public_destinations(self) -> None:
+        """Validate both Google link formats, deduplicating after unwrapping."""
+        self.assertEqual(
+            destinations(
+                [
+                    {"url": "https://www.google.com/url?q=https%3A%2F%2Fmusic.example%2Fbio"},
+                    {"url": "https://music.example/bio"},
+                    {"url": "https://www.google.com/url?url=https%3A%2F%2F127.0.0.1%2F"},
+                    {"url": "https://www.google.com/url?url=https%3A%2F%2Fartist.example%2F"},
+                    {"url": google_search("unrelated")},
+                ]
+            ),
+            ["https://music.example/bio", "https://artist.example/"],
+        )
+
+    async def test_google_challenge_reports_activity_without_capturing_it(self) -> None:
+        """Show the live pointer before results exist and reject verification pages."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.capture = AsyncMock()
+        page = AsyncMock(url="https://www.google.com/sorry/index")
+        page.goto.return_value.status = 200
+        with self.assertRaises(DomainError) as failure:
+            await session.navigate(page, google_search("Music research"))
+        self.assertEqual(failure.exception.code, "SEARCH_BLOCKED")
+        session.capture.assert_not_awaited()
+        session.state.emit.assert_called_once_with("pointer", session.cursor)
+        self.assertEqual(
+            page.mouse.move.await_args.args, (session.cursor["x"], session.cursor["y"])
+        )
+
+    async def test_google_search_points_to_rendered_headings_around_scroll(self) -> None:
+        """Positions and scroll events describe actions measured on the page."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.capture = AsyncMock()
+        page = AsyncMock(url=google_search("Music research"))
+        page.goto.return_value.status = 200
+        links = AsyncMock()
+        page.locator = Mock(return_value=links)
+        links.evaluate_all.side_effect = [
+            [230, 120],
+            [310, 540],
+            [{"title": "Music", "url": "https://music.example/"}],
+        ]
+        page.evaluate.side_effect = [[0, 420], 400]
+        self.assertEqual(await session.navigate(page, page.url), ["https://music.example/"])
+        self.assertIn("h3:visible", page.locator.call_args.args[0])
+        self.assertEqual(
+            [move.args for move in page.mouse.move.await_args_list[1:]], [(230, 120), (310, 540)]
+        )
+        page.mouse.wheel.assert_awaited_once_with(0, 420)
+        session.state.emit.assert_any_call("scroll", {"deltaY": 400})
+        session.state.emit.assert_any_call("pointer", {"x": 310, "y": 540})
+
     async def test_unwritable_storage_does_not_register_a_capture(self) -> None:
         """Report a storage failure with the original cause and no public filesystem details."""
         session = BrowserSession(uuid4(), 1)
@@ -233,11 +294,46 @@ class BrowserSessionTests(SimpleTestCase):
         self.assertNotIn("/private/path", failure.exception.message)
         session.state.capture.assert_not_called()
 
+    async def test_video_capture_excludes_the_rest_of_the_watch_page(self) -> None:
+        """Only the recording's own metadata may contribute evidence or consume storage."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.write_artifact = Mock()
+        page = AsyncMock(url="https://www.youtube.com/watch?v=abcdefghijk")
+        page.title.return_value = "An independent mix"
+        video = AsyncMock()
+        markup = '<meta name="description" content="Music"><section>The recording</section>'
+        video.evaluate.return_value = [markup, "The recording\nMusic"]
+        await session.capture(page, video=video)
+        page.content.assert_not_awaited()
+        self.assertEqual(session.write_artifact.call_args.args[1], markup.encode())
+        self.assertEqual(session.state.capture.call_args.args[2], "The recording\nMusic")
+        self.assertEqual(
+            session.state.capture.call_args.kwargs["parser_version"], "youtube-metadata-v1"
+        )
+
+    async def test_static_page_keeps_its_last_frame(self) -> None:
+        """A quick second paint must still replace an initial blank page in the viewer."""
+        session = BrowserSession(uuid4(), 1)
+        session.frames = AsyncMock()
+        cdp = AsyncMock()
+        task = asyncio.create_task(session.stream(cdp))
+        try:
+            async with asyncio.timeout(2):
+                for index, data in enumerate(("YQ==", "Yg=="), start=1):
+                    session.queue_frame({"sessionId": index, "data": data})
+                    while session.frames.put.await_count < index:
+                        await asyncio.sleep(0.01)
+            self.assertEqual(session.frames.put.await_args.args[2], b"b")
+            self.assertEqual(cdp.send.await_count, 2)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_hidden_results_cannot_be_captured_as_search_evidence(self) -> None:
         """Give the search page time to render before reading its links or saving HTML."""
         session = BrowserSession(uuid4(), 1)
-        session.state.status = Mock()
-        session.state.begin_navigation = Mock()
+        session.state = Mock()
         session.capture = AsyncMock()
         page = AsyncMock()
         page.goto.return_value.status = 200

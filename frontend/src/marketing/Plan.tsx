@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
+import type { TrendSearch } from '../api/types'
 import { isMusic } from '../briefs/promotion'
 import { compact, euro, pct, shortDate } from '../common/format'
 import { Button, Field, Section } from '../common/ui'
-import { CopyText, Generate, type WorkspaceProps } from './controls'
-import { sampleFor } from './insights'
+import { CopyText, Generate, ResearchLinks, type EvidenceNavigation, type WorkspaceProps } from './controls'
+import { postCount, repeatedTags, sampleFor, trendLabel } from './insights'
 import { SmartLinks } from './SmartLinks'
 
 /** Present independent recommendations without implying confirmed campaign activity. */
@@ -22,7 +23,8 @@ export function Strategy(props: WorkspaceProps): ReactNode {
       <span className="label">{plan ? 'Positioning' : 'Where to start'}</span>
       <p>{plan?.positioning ?? project.brief?.actions?.marketing ?? project.brief?.freeText}</p>
     </div>
-    {!plan ? <Generate {...props} /> : <>
+    {(!plan || data.plan?.canUpdateFromTrends) && <Generate {...props} />}
+    {plan && <>
       <Section title="What to post">
         <Steps rows={[['First post', plan.before], ['Launch', plan.launch], ['Follow-up', plan.followUp]]} />
       </Section>
@@ -39,7 +41,7 @@ export function Strategy(props: WorkspaceProps): ReactNode {
 }
 
 /** Separate proposed audiences from same-revision creator and video observations. */
-export function Audience(props: WorkspaceProps): ReactNode {
+export function Audience(props: WorkspaceProps & EvidenceNavigation & { openTrends(source: TrendSearch['source']): void }): ReactNode {
   const { project, data } = props
   const plan = data.plan?.strategy
   const brief = project.brief!
@@ -74,13 +76,32 @@ export function Audience(props: WorkspaceProps): ReactNode {
       </article>)}</div>
     </Section>}
     <Section title="Saved TikTok evidence">
-      {sample.size ? <>
-        <p className="cr-small">{sample.size} videos · {shortDate(sample.date!)} · Repeated tags in this sample do not establish a market trend.</p>
+      {data.trends.map(row => {
+        const tags = repeatedTags(row.videos).slice(0, 3)
+        return <div className="mk-create" key={row.id}>
+          <div>
+            <strong>{trendLabel(row.search)}</strong>
+            <p className="cr-small">{postCount(row.videos.length)} · {shortDate(row.retrievedAt)} · ScrapeCreators</p>
+            {!!tags.length && <p>{tags.map(([tag]) => tag).join(' ')}</p>}
+          </div>
+          <Button onClick={() => props.openTrends(row.search.source)}>
+            {row.search.source === 'feed' ? 'View feed' : 'View topic'}
+          </Button>
+        </div>
+      })}
+      {sample.size > 0 && <>
+        <p className="cr-small">Video and Creators · {sample.size} videos · {shortDate(sample.date!)} · Repeated tags in this sample do not establish a market trend.</p>
         <div className="cr-filters">{sample.tags.map(([tag, count]) => <span key={tag}>{tag} · {count} videos</span>)}</div>
         {sample.references.map(video => <a href={video.url} key={video.url} target="_blank" rel="noreferrer">
           {video.caption.slice(0, 110) || 'Reference video'} · {compact(video.views)} views
         </a>)}
-      </> : <p className="muted">No video sample for this brief. Saved searches from Video and Creators appear here.</p>}
+      </>}
+      {!sample.size && !data.trends.some(row => row.videos.length) &&
+        <p className="muted">No videos saved for this brief. Explore a topic or run a search in Video or Creators.</p>}
+      <div className="cr-run">
+        <Button variant="primary" onClick={() => props.openTrends('topic')}>Explore TikTok trends</Button>
+        <ResearchLinks navigate={props.navigate} />
+      </div>
       {observations.length > 0 && <>
         <p className="cr-small">Estimated country shares for matched creators. These describe creator audiences only.</p>
         {observations.map(row => <div key={row.creatorId} className="cr-run">
@@ -89,7 +110,6 @@ export function Audience(props: WorkspaceProps): ReactNode {
           <span className="cr-small">{shortDate(row.provenance.retrievedAt)}{row.provenance.isStale && ' · Stale'}</span>
         </div>)}
       </>}
-      <p className="cr-small">Use Similar artists or Trends in Opportunities to inspect current public examples.</p>
     </Section>
   </>
 }

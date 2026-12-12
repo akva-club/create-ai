@@ -8,6 +8,7 @@ from backend.core.common.models import Record
 class MarketingPlan(Record):
     brief = models.OneToOneField("core.BriefRevision", on_delete=models.CASCADE)
     content = models.JSONField()
+    trend_digest = models.CharField(max_length=64, blank=True, default="")
     model = models.CharField(max_length=200)
 
 
@@ -15,6 +16,16 @@ class MarketingSearch(Record):
     brief = models.ForeignKey("core.BriefRevision", on_delete=models.CASCADE)
     job = models.OneToOneField("core.Job", on_delete=models.CASCADE)
     channel = models.CharField(max_length=32)
+
+
+class MarketingTrend(Record):
+    """Keep the request and its cost on the brief while sharing cached project snapshots."""
+
+    brief = models.ForeignKey("core.BriefRevision", on_delete=models.CASCADE)
+    snapshot = models.ForeignKey("core.DataSnapshot", on_delete=models.CASCADE)
+    search = models.JSONField()
+    cached = models.BooleanField()
+    credits = models.PositiveIntegerField()
 
 
 class Placement(Record):

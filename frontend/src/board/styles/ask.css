@@ -54,21 +54,26 @@
   text-transform: none;
   transition: opacity 0.3s, transform 0.45s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
-/* Source URL and submit button share one input frame. */
-.ask.intake .ask-row {
+/* One animated frame for the start field, draft and chat. */
+.ask-row {
+  /* Keep the field and its controls at the same screen size as the board zooms. */
+  zoom: calc(1 / var(--chatZ));
+  position: relative;
+  display: flex;
+  gap: 10px;
   align-items: center;
+  min-width: 0;
   padding: 6px;
   background: var(--well);
   border-radius: 14px;
   border: 1px solid rgba(148, 29, 48, 0.7);
   box-shadow: 0 0 0 3px rgba(122, 22, 38, 0.2), var(--lift-shadow);
   transition: border-color 0.15s, box-shadow 0.15s;
-  position: relative;
 }
-.ask.intake .ask-row:hover {
+.ask-row:hover {
   border-color: #a8253a;
 }
-.ask.intake .ask-row:focus-within {
+.ask-row:focus-within {
   border-color: #c42a43;
   box-shadow: 0 0 0 3px rgba(148, 29, 48, 0.4), 0 0 22px rgba(196, 42, 67, 0.35), var(--lift-shadow);
 }
@@ -78,7 +83,7 @@
   inherits: false;
   initial-value: 0deg;
 }
-.ask.intake .ask-row::before {
+.ask-row::before {
   content: '';
   position: absolute;
   inset: -1px;
@@ -94,7 +99,9 @@
     --ring: 360deg;
   }
 }
-.ask.intake .ask-row input {
+.ask-row > input {
+  flex: 1;
+  min-width: 0;
   height: 40px;
   padding: 0 4px;
   font-size: 15px;
@@ -102,10 +109,21 @@
   border: 0;
   box-shadow: none;
 }
-.ask.intake .ask-row .square {
+.ask-row > input:placeholder-shown { text-overflow: ellipsis; }
+@media (max-width: 440px) {
+  .ask-row { gap: 6px; }
+  .ask-row > input::placeholder { font-size: 12px; }
+}
+@media (max-width: 374px) {
+  .ask.intake:not(.has-result) .ask-row { margin-inline: -16px; gap: 4px; }
+  .ask-row > input[type='url']::placeholder { font-size: 11px; }
+}
+.ask-row .square {
   width: 34px;
   height: 34px;
 }
+.ask-row button:disabled { cursor: default; }
+.ask-row .paid-link { display: flex; align-items: center; gap: 8px; padding: 0 14px; height: 40px; border-radius: 9px; }
 /* The file input covers the paperclip, so the whole icon opens the picker. */
 .ask-attach {
   position: relative;
@@ -134,6 +152,9 @@
 .ask-attach input {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
   opacity: 0;
   cursor: inherit;
 }
@@ -188,16 +209,6 @@
     repeating-radial-gradient(circle, #121211 0 1.5px, #1d1d1b 1.5px 3px);
   box-shadow: -4px 0 10px rgba(0, 0, 0, 0.6);
 }
-.ask-row {
-  display: flex;
-  gap: 10px;
-}
-.ask-row input {
-  flex: 1;
-  min-width: 0;
-  height: 64px;
-  font-size: 19px;
-}
 /* The block is viewed in a scaled-down overview (scale ≈ 0.85 on a Full HD laptop), so small text in it is larger than the base. */
 .ask .label {
   font-size: 13px;
@@ -205,10 +216,6 @@
 .ask .small,
 .ask .err {
   font-size: 14px;
-}
-.ask-row .square {
-  width: 64px;
-  height: 64px;
 }
 .ask-head .cover {
   /* the full height of the three header lines (title, label, URL) */

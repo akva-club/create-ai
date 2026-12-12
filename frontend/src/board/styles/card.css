@@ -56,8 +56,8 @@ body.flying .tilt {
   position: absolute;
   inset: 0;
   border-radius: 12px;
-  background: #1a1a18;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 18px rgba(0, 0, 0, 0.5);
+  background: var(--card);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
   transition: transform 0.35s var(--ease);
 }
 .bshadow::before {
@@ -73,16 +73,12 @@ body:not(.flying) .bcard:hover .bshadow::before {
 body:not(.flying) .bcard:hover .bshadow::after {
   transform: translate(9px, -9px) rotate(2deg) scale(0.98);
 }
-/* Light edge (bevel) and cursor glare over the cover. */
+/* Cursor glare over the cover. */
 .bedge {
   position: absolute;
   inset: 0;
   border-radius: 12px;
   pointer-events: none;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 .bedge::after {
   content: '';

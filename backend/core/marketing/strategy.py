@@ -1,21 +1,23 @@
-"""One brief-scoped generation for positioning, listener tests and reusable copy."""
+"""Brief-scoped generation for positioning, audience tests and reusable copy."""
 
 import re
 from collections.abc import Callable
 from uuid import UUID
 
 from django.db import transaction
+from django.utils import timezone
 
 from backend.core.briefs.contracts import BriefData
 from backend.core.briefs.models import BriefRevision
 from backend.core.briefs.promotion import Promotion
-from backend.core.common.copy import NON_ENGLISH, PLACEHOLDER, CopyRules
+from backend.core.common.copy import NON_ENGLISH, PLACEHOLDER, CopyRules, SourceCaptions
 from backend.core.common.operations import operation
 from backend.core.common.types import Actor, JsonObject
 from backend.core.creators.budget import allocation, funded_categories, latest_budget, spendable
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import CopyGenerator
-from backend.core.marketing.contracts import Strategy
+from backend.core.marketing.contracts import Strategy, trend_prompt
+from backend.core.marketing.evidence import TrendEvidence, example_digest
 from backend.core.marketing.models import MarketingPlan
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
@@ -32,7 +34,9 @@ def current(project: Project, brief_id: UUID) -> BriefRevision:
     return brief
 
 
-def prompt(project: Project, data: BriefData, focus: list[str] | None) -> JsonObject:
+def prompt(
+    project: Project, data: BriefData, focus: list[str] | None, examples: list[str]
+) -> JsonObject:
     """Bound each input by UTF-8 bytes and exclude chat, URLs, contacts and page contents."""
 
     def clip(text: str, limit: int) -> str:
@@ -58,6 +62,7 @@ def prompt(project: Project, data: BriefData, focus: list[str] | None) -> JsonOb
             "named outlets, promises, digits, prices, statistics, links or contacts. "
             + RULES.plain_text_instruction()
         ),
+        **trend_prompt(examples),
         "release": {
             "promotion": promotion,
             "title": clip(project.title, 90),
@@ -77,13 +82,15 @@ def prompt(project: Project, data: BriefData, focus: list[str] | None) -> JsonOb
     }
 
 
-def validate_strategy(strategy: Strategy) -> None:
+def validate_strategy(strategy: Strategy, examples: list[str]) -> None:
     """Reject duplicate listener groups, placeholders, invented figures and contact details."""
     texts = [value for value in strategy.model_dump().values() if isinstance(value, str)]
     for segment in strategy.audiences:
         texts.extend(segment.model_dump().values())
+    excerpts = SourceCaptions(examples)
     if (
-        len({segment.listeners.casefold() for segment in strategy.audiences}) < 2
+        any(excerpts.copied_by(text) for text in texts)
+        or len({segment.listeners.casefold() for segment in strategy.audiences}) < 2
         or strategy.organic.casefold() == strategy.paid.casefold()
         or strategy.audiences[0].hook.casefold() == strategy.audiences[1].hook.casefold()
         or {NON_ENGLISH, PLACEHOLDER}.intersection(RULES.violations(texts))
@@ -95,29 +102,35 @@ def validate_strategy(strategy: Strategy) -> None:
 def generate(
     actor: Actor, project: Project, brief: BriefRevision, generator: Callable[[], CopyGenerator]
 ) -> None:
-    """Reuse completed plans even across devices and serialize concurrent model requests."""
-    if MarketingPlan.objects.filter(brief=brief).exists():
-        return
+    """Refresh a saved plan only on an explicit request with new usable trend examples."""
     with operation(project):
         current(project, brief.pk)
-        if MarketingPlan.objects.filter(brief=brief).exists():
+        examples = TrendEvidence.read(brief).examples()
+        digest = example_digest(examples)
+        existing = MarketingPlan.objects.filter(brief=brief).first()
+        if existing and (not examples or existing.trend_digest == digest):
             return
         result = generator().generate(
             prompt(
                 project,
                 brief.data,
                 funded_categories(allocation(latest_budget(project)), brief.data),
+                examples,
             ),
             Strategy,
             task="campaign marketing",
             timeout_seconds=60,
             max_tokens=850,
         )
-        validate_strategy(result.copy)
+        validate_strategy(result.copy, examples)
         with transaction.atomic():
             current(owned(actor, project.pk, lock=True), brief.pk)
-            MarketingPlan.objects.create(
+            MarketingPlan.objects.update_or_create(
                 brief=brief,
-                model=result.model,
-                content=result.copy.model_dump(mode="json", by_alias=True),
+                defaults={
+                    "model": result.model,
+                    "content": result.copy.model_dump(mode="json", by_alias=True),
+                    "trend_digest": digest,
+                    "created_at": timezone.now(),
+                },
             )

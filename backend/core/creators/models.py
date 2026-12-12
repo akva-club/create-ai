@@ -17,6 +17,7 @@ class DataSnapshot(Record):
         REFERENCES = "REFERENCES"
         AUDIENCE = "AUDIENCE"
         RESEARCH = "RESEARCH"
+        TRENDING = "TRENDING"
 
     project = models.ForeignKey("core.Project", related_name="snapshots", on_delete=models.CASCADE)
     creator = models.ForeignKey("core.Creator", null=True, on_delete=models.PROTECT)

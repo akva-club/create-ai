@@ -112,6 +112,19 @@ class ProviderGateway:
             operation_id=operation_id,
         )
 
+    def trending_feed(
+        self, project: Project, region: str, *, operation_id: UUID
+    ) -> FetchedSnapshot:
+        """Reuse the project's fresh country feed or account for one new page."""
+        return self._fetch(
+            project,
+            ProviderRequest.trending_feed(region),
+            DataSnapshot.Kind.TRENDING,
+            lambda payload: ParsedPayload.video_page(self.parser.trending_feed(payload)),
+            refresh=False,
+            operation_id=operation_id,
+        )
+
     def audience(
         self, project: Project, creator: Creator, *, refresh: bool, operation_id: UUID
     ) -> FetchedSnapshot:

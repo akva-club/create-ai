@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { browserTarget, pointerPosition } from '../src/browser/contracts.ts'
 import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
+import { localDate } from '../src/common/format.ts'
 
 const answer = { task: 'clarification', reply: 'Share a track link.', model: 'fixture-model', source: null,
   sourceToken: null, brief: null, projectId: null, revisionId: null, conversationId: null }
@@ -32,7 +34,13 @@ for (const change of [{ kind: ['track'] }, { url: 'javascript:alert(1)' }, { cov
 const draft = { promotion: 'track', token: 'signed', source, research: null, steps: ['market', 'idea', 'launch', 'content'], next: 'idea',
   parts: { market: { genre: 'Indie', keywords: ['indie'], languages: ['English'], targetCountries: ['GB'], targetRegion: '' } } }
 assert.deepEqual(parseDraftResponse({ draft }), { draft })
-const research = { jobId: '37c38557-0b53-4d58-ae5a-e95bf49af3c7', target: 'Artist biography', code: '', message: '' }
+const research = { jobId: '37c38557-0b53-4d58-ae5a-e95bf49af3c7', target: 'https://www.google.com/search?q=Artist+biography&hl=en', code: '', message: '' }
+assert.equal(browserTarget(research.target), 'Google · Artist biography')
+assert.equal(browserTarget(source.url), source.url)
+assert.deepEqual(pointerPosition({ x: 320, y: 600 }), { left: 25, top: 75 })
+for (const position of [{ x: 1280, y: 0 }, { x: 1, y: -1 }, { x: NaN, y: 1 }, { x: 2, y: '3' }]) {
+  assert.equal(pointerPosition(position), null)
+}
 const collecting = { ...draft, next: 'market', parts: {}, research }
 assert.deepEqual(parseDraftResponse({ draft: collecting }), { draft: collecting })
 for (const [jobId, code] of [[research.jobId, 'WORKER_FAILURE'], [null, 'CAPACITY_LIMIT']]) {
@@ -113,3 +121,6 @@ for (const change of [
 assert.deepEqual(parseConversationList({ conversations: [{ id: 'c1', title: 'Plan', createdAt: conversation.createdAt, updatedAt: conversation.updatedAt, messageCount: 0 }] }).length, 1)
 assert.throws(() => parseConversationList({ conversations: [{ id: 'c1' }] }))
 console.log('conversation contract: ok')
+
+assert.equal(localDate(new Date(2026, 11, 13, 1, 30)), '2026-12-13')
+assert.equal(localDate(new Date(987, 0, 5)), '0987-01-05')
