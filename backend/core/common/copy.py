@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterable
 
-from backend.core.common.text import normalize_text, word_tokens
+from backend.core.common.text import WORD_TOKEN, normalize_text, word_tokens
 
 NON_ENGLISH = "NON_ENGLISH"
 UNSUPPORTED_CLAIM = "UNSUPPORTED_CLAIM"
@@ -67,17 +67,35 @@ class CopyRules:
             f"{', '.join(self.STEMS)}. " + self.plain_text_instruction()
         )
 
-    def plain_text_instruction(self) -> str:
-        """Return the language and placeholder part of the instruction, without the claims."""
+    def plain_text_instruction(self, quotable: str = "") -> str:
+        """Return the language and placeholder part of the instruction, without the claims.
+
+        ``quotable`` names the source fields the copy may quote verbatim; validation then
+        receives their values as ``quoted``.
+        """
+        exception = f", except names quoted exactly as written in {quotable}" if quotable else ""
         return (
             "Never write brackets, braces, angle brackets, or the words "
-            f"{', '.join(self.PLACEHOLDER_WORDS)}. Write only English with ASCII letters."
+            f"{', '.join(self.PLACEHOLDER_WORDS)}. Write only English with ASCII "
+            f"letters{exception}."
         )
 
-    def violations(self, texts: Iterable[str]) -> list[str]:
-        """Return NON_ENGLISH, UNSUPPORTED_CLAIM and PLACEHOLDER issues, in that order."""
+    def violations(self, texts: Iterable[str], quoted: Iterable[str] = ()) -> list[str]:
+        """Return NON_ENGLISH, UNSUPPORTED_CLAIM and PLACEHOLDER issues, in that order.
+
+        ``quoted`` holds observed source values the copy may repeat: each value and each
+        of its words are ignored, so a non-English title quoted whole or in part passes.
+        """
+        values = sorted({value for value in quoted if value.strip()}, key=len, reverse=True)
+        words = set().union(*(word_tokens(value) for value in values))
         found = set()
         for text in texts:
+            for value in values:
+                text = text.replace(value, " ")
+            text = WORD_TOKEN.sub(
+                lambda match: " " if normalize_text(match[0]).lstrip("#") in words else match[0],
+                text,
+            )
             if any(char.isalpha() and not char.isascii() for char in text):
                 found.add(NON_ENGLISH)
             if self.claims.search(text):

@@ -44,6 +44,20 @@ class CopyRulesTests(SimpleTestCase):
                 self.assertIn(term, instruction)
         self.assertEqual(rules.violations([instruction]), [UNSUPPORTED_CLAIM, PLACEHOLDER])
 
+    def test_quoted_source_values_may_repeat(self) -> None:
+        """Observed names pass whole or in part; other non-English text still fails."""
+        rules = CopyRules()
+        title, artist = "«Ágætis byrjun» - «Hoppípolla» HD", "Sigur Rós"
+        quoted = [title, artist, ""]
+        reply = f"You shared {title} by {artist}. Plan the Hoppípolla release?"
+        self.assertEqual(rules.violations([reply], quoted), [])
+        self.assertEqual(rules.violations([reply]), [NON_ENGLISH])
+        self.assertEqual(rules.violations(["Promote Hoppípollu now"], quoted), [NON_ENGLISH])
+        self.assertEqual(rules.violations(["Song [Live]"], ["Song [Live]"]), [])
+        self.assertEqual(rules.violations(["Song [Live] TODO"], ["Song [Live]"]), [PLACEHOLDER])
+        self.assertIn("except names quoted exactly", rules.plain_text_instruction("the title"))
+        self.assertNotIn("except", rules.plain_text_instruction())
+
     def test_placeholder_words_are_rejected(self) -> None:
         """Every placeholder word the instruction names is rejected in any case."""
         rules = CopyRules()

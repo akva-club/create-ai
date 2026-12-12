@@ -16,7 +16,7 @@ from backend.core.intake.contracts import (
     SourceObservation,
     TaskAnalysis,
 )
-from backend.core.intake.services import IntakeService
+from backend.core.intake.services import QUOTABLE, IntakeService
 from backend.core.intake.sources import source_target
 from backend.core.integrations.metadata import PublicSourceReader
 from backend.core.integrations.ollama import GenerationResult
@@ -89,6 +89,80 @@ class IntakeSourceTests(SimpleTestCase):
         self.assertEqual(transport.call_args.kwargs["timeout"], 10)
         providers.assert_not_called()
 
+    def test_clarifying_answer_keeps_the_earlier_source(self) -> None:
+        """A text answer after a track keeps that track; a newer link replaces it."""
+        generator, reader = Mock(), Mock()
+        reader.inspect.return_value = SourceObservation(
+            kind="track",
+            provider="Spotify",
+            url="https://open.spotify.com/track/abc123",
+            retrieved_at=datetime.now(UTC).isoformat(),
+            title="Night Drive",
+        )
+        generator.generate.return_value = GenerationResult(
+            TaskAnalysis(task="release_planning", reply="Thanks. Who is the audience?"),
+            "fixture-model",
+            5,
+        )
+        track = "https://open.spotify.com/track/abc123"
+        newer = "https://www.youtube.com/watch?v=Nj6aM9ljdQU"
+        conversation = [
+            {"role": "user", "content": f"Plan {track}"},
+            {"role": "assistant", "content": "What is your release goal?"},
+            {"role": "user", "content": "Launch it next month."},
+        ]
+        answer = IntakeService(generator, reader).analyze(
+            IntakeRequest.model_validate({"messages": conversation})
+        )
+        self.assertEqual(reader.inspect.call_args.args[0].url, track)
+        self.assertEqual(generator.generate.call_args.args[0]["source"]["title"], "Night Drive")
+        self.assertIsNotNone(answer.source)
+        conversation[2]["content"] = f"Use {newer} instead."
+        IntakeService(generator, reader).analyze(
+            IntakeRequest.model_validate({"messages": conversation})
+        )
+        self.assertEqual(reader.inspect.call_args.args[0].url, newer)
+        reader.reset_mock()
+        plain = [{"role": "user", "content": "Help me promote a single."}]
+        answer = IntakeService(generator, reader).analyze(
+            IntakeRequest.model_validate({"messages": plain})
+        )
+        reader.inspect.assert_not_called()
+        self.assertIsNone(answer.source)
+
+    def test_reply_may_quote_non_english_source_names(self) -> None:
+        """Observed non-English names pass verbatim; unobserved non-English text fails."""
+        generator, reader = Mock(), Mock()
+        title, artist = "«Ágætis byrjun» - «Hoppípolla» HD", "Sigur Rós"
+        reader.inspect.return_value = SourceObservation(
+            kind="track",
+            provider="YouTube",
+            url="https://www.youtube.com/watch?v=Nj6aM9ljdQU",
+            retrieved_at=datetime.now(UTC).isoformat(),
+            title=title,
+            artist=artist,
+        )
+        request = IntakeRequest.model_validate(
+            {
+                "messages": [
+                    {"role": "user", "content": "https://www.youtube.com/watch?v=Nj6aM9ljdQU"}
+                ]
+            }
+        )
+        for reply, accepted in [
+            (f"You shared {title} by {artist}. What is your release goal?", True),
+            ("You shared a track. Hvað næst?", False),
+        ]:
+            with self.subTest(accepted=accepted):
+                generator.generate.return_value = GenerationResult(
+                    TaskAnalysis(task="release_planning", reply=reply), "fixture-model", 5
+                )
+                if accepted:
+                    self.assertEqual(IntakeService(generator, reader).analyze(request).reply, reply)
+                else:
+                    with self.assertRaises(DomainError):
+                        IntakeService(generator, reader).analyze(request)
+
     def test_model_receives_observed_facts_and_returns_attributed_analysis(self) -> None:
         """Use isolated collaborators to verify orchestration without claiming live inference."""
         generator, reader = Mock(), Mock()
@@ -118,7 +192,7 @@ class IntakeSourceTests(SimpleTestCase):
         context = generator.generate.call_args.args[0]
         self.assertEqual(context["source"]["title"], "Night Drive")
         self.assertIsNone(context["source"]["artist"])
-        self.assertIn(CopyRules().plain_text_instruction(), context["instructions"])
+        self.assertIn(CopyRules().plain_text_instruction(QUOTABLE), context["instructions"])
         self.assertEqual(answer.model, "fixture-model")
         generator.generate.assert_called_once()
         generator.generate.return_value = GenerationResult(

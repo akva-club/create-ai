@@ -17,7 +17,7 @@ class IdeaResearchRun:
     model: str
     error: str
     credits_charged: int
-    data: JSON
+    data: JSON | None
 
 
 @strawberry.type

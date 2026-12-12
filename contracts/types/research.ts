@@ -15,7 +15,8 @@ export interface IdeaResearchRun {
   model: string;
   error: string;
   creditsCharged: number;
-  data: ResearchData;
+  /** Null while the run is RUNNING or after it FAILED: no sample was saved. */
+  data: ResearchData | null;
 }
 
 export interface IdeaResearchPlan {

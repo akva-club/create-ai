@@ -21,6 +21,8 @@ class RunStatus:
     RUNNING = "RUNNING"
     FAILED = "FAILED"
     SAVED_DATA = "SAVED_DATA"
+    # A run in these statuses saved no sample; its public data is null.
+    WITHOUT_DATA = frozenset({RUNNING, FAILED})
 
 
 class GenerationMode:
