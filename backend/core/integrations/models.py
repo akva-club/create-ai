@@ -17,3 +17,5 @@ class ApiCall(Record):
     )
     latency_ms = models.PositiveIntegerField(null=True)
     finished_at = models.DateTimeField(null=True)
+    key_id = models.CharField(max_length=12, blank=True, default="")
+    error_code = models.CharField(max_length=40, blank=True, default="")
