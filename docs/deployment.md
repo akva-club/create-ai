@@ -40,12 +40,6 @@ Optional repository variables:
 | `SERVER_DEPLOY_PATH` | Existing backend Compose working directory when detected, otherwise `$HOME/akva-club` |
 | `SERVER_KNOWN_HOSTS` | Public OpenSSH known-hosts entries; when unset, the runner obtains them with `ssh-keyscan` at first contact |
 
-Frontend delivery also requires `SERVER_INGRESS_CONTAINER`: the existing HTTPS
-Nginx container connected to `akva-club_default`. Its `/etc/nginx/conf.d` directory
-must be a host bind mount writable by the SSH user. Existing Let's Encrypt live
-and archive directories for `tiktok.akva.club` stay mounted at their original
-paths; certificate keys never enter the repository or deployment bundle.
-
 Set `SERVER_KNOWN_HOSTS` from independently verified host keys to pin the server
 identity. SSH always uses `StrictHostKeyChecking=yes`; verification is never disabled.
 An explicitly configured deployment directory must match the existing database
@@ -106,19 +100,18 @@ The frontend has a deployment-managed `frontend.env` generated from
 FRONTEND_PORT=18080
 ```
 
-Choose a dedicated loopback port that is not used by another service. The existing
-HTTPS ingress routes `tiktok.akva.club` to `frontend:8080` over the shared Docker
-network. Frontend Nginx serves the compiled SPA and forwards `/api/`, including
-WebSockets, to the backend. Both proxies preserve browser Origin and request URI;
-the TLS ingress overwrites the forwarded scheme. The host preview port remains on
-loopback. Public DNS, certificates, and OAuth registration are operator configuration.
+Choose a dedicated loopback port that is not used by another service. Frontend Nginx
+serves the compiled SPA and forwards `/api/`, including WebSockets, to the backend.
+The host preview port remains on loopback.
 
-Frontend delivery installs the versioned `frontend-ingress.conf` into the ingress
-bind mount as `tiktok.akva.club.conf`. It validates the candidate using the existing
-ingress image and certificate mounts before atomically replacing that file, checks
-the active configuration, then reloads Nginx. HTTP-to-HTTPS redirects and ACME
-challenges remain supported. Other vhosts, including `api-go.akva.club.conf`, are
-preserved. Invalid configuration fails deployment without replacing the active file.
+The public HTTPS ingress is not part of this repository's code or its deployments.
+It lives on the separate `web-gateway` branch, checked out on the server at
+`/opt/web-gateway`: one Nginx container terminates TLS, routes `tiktok.akva.club` to
+`frontend:8080` and `api-go.akva.club` to `web:8000` over `akva-club_default`, and
+overwrites the forwarded scheme. Its configuration, certificates and renewal are
+changed and applied from that branch. Frontend and backend delivery replace only
+their own containers and never modify the ingress. Public DNS, certificates, and
+OAuth registration are operator configuration.
 
 ## Build and delivery behavior
 

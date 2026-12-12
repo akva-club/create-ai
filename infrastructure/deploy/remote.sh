@@ -10,7 +10,6 @@ primary_image=$4
 browser_image=$5
 registry_user=$6
 frontend_port=$7
-ingress_container=$8
 bundle_root="$HOME/$bundle_name"
 [[ "$bundle_name" =~ ^\.akva-deploy-(frontend|backend)-[0-9]+-[0-9]+$ ]]
 case "$component" in frontend|backend) ;; *) exit 1 ;; esac
@@ -59,19 +58,6 @@ if [[ "$component" == frontend ]]; then
     --env-file "$deploy_root/frontend.env" --env-file "$deploy_root/frontend.images.env.pending" \
     -f "$deploy_root/compose.frontend.yaml" \
     up -d --wait --wait-timeout 90 --no-build --pull never --no-deps frontend
-  ingress_directory=$(docker inspect --format '{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "/etc/nginx/conf.d")}}{{println .Source}}{{end}}{{end}}' "$ingress_container")
-  [[ -n "$ingress_directory" && "$ingress_directory" != *$'\n'* && -d "$ingress_directory" ]]
-  ingress_image=$(docker inspect --format '{{.Config.Image}}' "$ingress_container")
-  candidate="$bundle_root/infrastructure/deploy/frontend-ingress.conf"
-  docker run --rm --network none --volumes-from "$ingress_container:ro" \
-    -v "$candidate:/etc/nginx/conf.d/tiktok.akva.club.conf:ro" \
-    --entrypoint nginx "$ingress_image" -t
-  ingress_pending=$(mktemp "$ingress_directory/.akva-frontend.XXXXXX")
-  cp "$candidate" "$ingress_pending"
-  chmod 644 "$ingress_pending"
-  mv "$ingress_pending" "$ingress_directory/tiktok.akva.club.conf"
-  docker exec "$ingress_container" nginx -t
-  docker exec "$ingress_container" nginx -s reload
   mv "$deploy_root/frontend.images.env.pending" "$deploy_root/frontend.images.env"
 else
   cp "$bundle_root/compose.yaml" "$deploy_root/compose.yaml"

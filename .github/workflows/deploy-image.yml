@@ -113,7 +113,6 @@ jobs:
           BROWSER_IMAGE: ${{ inputs.component == 'backend' && format('{0}@{1}', steps.images.outputs.browser, steps.browser.outputs.digest) || '' }}
           DEPLOY_PATH: ${{ vars.SERVER_DEPLOY_PATH }}
           FRONTEND_PORT: ${{ vars.SERVER_FRONTEND_PORT || '18080' }}
-          INGRESS_CONTAINER: ${{ vars.SERVER_INGRESS_CONTAINER }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: bash infrastructure/deploy/deliver.sh
