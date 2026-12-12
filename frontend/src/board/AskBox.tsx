@@ -92,17 +92,16 @@ export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk
         setDraft(step.draft)
         if (step.draft.promotion === null) return
         const search = step.draft.research
-        if (search || !step.draft.source.artistSources?.length) setBrowser(search)
-        if (search?.code) {
-          setError(search.message)
-          return
-        }
-        if (search) {
+        if (search || !step.draft.source.artistSources?.length) setBrowser(search?.code ? null : search)
+        if (search && !search.code) {
           // A disconnected or collapsed viewer must not stall the draft.
           await new Promise<void>((resolve) => window.setTimeout(resolve, 2000))
           if (controller.signal.aborted) return
         }
-        step = await api.draftBrief({ draftToken: step.draft.token }, controller.signal)
+        step = await api.draftBrief({
+          draftToken: step.draft.token,
+          ...(search?.code ? { researchAction: 'skip' } : {}),
+        }, controller.signal)
       }
       if (controller.signal.aborted) return
       setDraft(null)
@@ -189,7 +188,7 @@ export function AskBox({ release, project, chat, brief, onCreate, onPlan, onTalk
             if (draft && !request.current) void build({ draftToken: draft.token, promotion })
           }}
           onRetry={(): void => {
-            if (draft && !request.current) void build({ draftToken: draft.token, ...(draft.research?.code ? { researchAction: 'retry' } : {}) })
+            if (draft && !request.current) void build({ draftToken: draft.token })
           }} />
       </div>
       {error && !draft && <p className="err" role="alert">{error}</p>}

@@ -28,7 +28,7 @@ function text(value: unknown, limit: number): value is string {
 /** Validate bounded model assumptions before presenting a cost breakdown. */
 function validEstimate(value: unknown): boolean {
   if (value == null) return true
-  return object(value) && text(value.rationale, 400) && value.rationale.length >= 12 &&
+  return object(value) && text(value.rationale, 1200) && value.rationale.length >= 12 &&
     ['postsPerMarket', 'postCapMinor', 'productionMinor', 'promotionMinor'].every((field) => {
       const n = value[field]
       return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= (field === 'postsPerMarket' ? 100 : 100_000_000)

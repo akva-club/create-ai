@@ -11,6 +11,7 @@ from django.contrib.auth.models import AnonymousUser, User
 from django.db import connections
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
 from django.utils import timezone
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from backend.core.browser.contracts import BrowserControl, BrowserRequest, navigation_url
 from backend.core.browser.runtime import BrowserSession
@@ -213,8 +214,41 @@ class BrowserJobTests(TransactionTestCase):
         )
 
 
-class BrowserPauseTests(SimpleTestCase):
+class BrowserSessionTests(SimpleTestCase):
     """Verify action boundaries with an isolated browser dependency and no live navigation."""
+
+    async def test_unwritable_storage_does_not_register_a_capture(self) -> None:
+        """Report a storage failure with the original cause and no public filesystem details."""
+        session = BrowserSession(uuid4(), 1)
+        session.state.capture = Mock()
+        session.write_artifact = Mock(side_effect=PermissionError("/private/path"))
+        page = AsyncMock(url="https://music.example/")
+        page.content.return_value = "<body>Music</body>"
+        page.locator = Mock(return_value=AsyncMock())
+        page.locator.return_value.inner_text.return_value = "Music"
+        with self.assertRaises(DomainError) as failure:
+            await session.capture(page)
+        self.assertEqual(failure.exception.code, "CAPTURE_STORAGE_UNAVAILABLE")
+        self.assertIsInstance(failure.exception.__cause__, PermissionError)
+        self.assertNotIn("/private/path", failure.exception.message)
+        session.state.capture.assert_not_called()
+
+    async def test_hidden_results_cannot_be_captured_as_search_evidence(self) -> None:
+        """Give the search page time to render before reading its links or saving HTML."""
+        session = BrowserSession(uuid4(), 1)
+        session.state.status = Mock()
+        session.state.begin_navigation = Mock()
+        session.capture = AsyncMock()
+        page = AsyncMock()
+        page.goto.return_value.status = 200
+        links = Mock()
+        page.locator = Mock(return_value=links)
+        links.first.wait_for = AsyncMock(side_effect=PlaywrightTimeoutError("Results hidden"))
+        with self.assertRaises(DomainError) as failure:
+            await session.navigate(page, "Music research")
+        self.assertEqual(failure.exception.code, "SEARCH_BLOCKED")
+        session.capture.assert_not_called()
+        links.evaluate_all.assert_not_called()
 
     async def test_pause_before_delivery_prevents_initial_navigation(self) -> None:
         """Honor a queued pause before opening the first page, then continue on resume."""

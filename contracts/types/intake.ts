@@ -15,6 +15,7 @@ export interface ArtistSource {
 export interface ArtistSearch {
   jobId: string | null;
   target: string;
+  /** A nonempty code ends polling. Continue immediately with provider metadata. */
   code: string;
   message: string;
 }

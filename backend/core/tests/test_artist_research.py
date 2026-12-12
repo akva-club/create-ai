@@ -4,7 +4,8 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from django.contrib.auth.models import AnonymousUser, User
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 from pydantic import ValidationError
 
 from backend.core.briefs.proposals import BriefChanges
@@ -96,7 +97,7 @@ class ArtistResearchTests(TestCase):
         self.reader.inspect.assert_called_once()
 
     def test_retry_and_skip_never_repeat_the_lookup_or_accept_search_snippets(self) -> None:
-        """Empty evidence needs a choice and retrying an old token reuses the next job."""
+        """Empty evidence defaults to metadata and an explicit retry reuses the next job."""
         draft = self.start(track())
         job = Job.objects.get()
         capture(job, "https://www.bing.com/search?q=artist", "Test Artist topped music charts.")
@@ -104,6 +105,7 @@ class ArtistResearchTests(TestCase):
         job.save()
         failed = self.advance(draft).draft
         self.assertEqual(failed.research.code, "NO_ARTIST_SOURCES")
+        self.assertIsNone(self.advance(failed).draft.research)
         retry = self.advance(failed, "retry").draft
         self.assertNotEqual(job.id, retry.research.job_id)
         self.assertEqual(self.advance(failed, "retry").draft.research, retry.research)
@@ -114,6 +116,52 @@ class ArtistResearchTests(TestCase):
         self.generator.generate.assert_not_called()
         self.assertEqual(self.advance(skipped).draft.next, "idea")
         self.reader.inspect.assert_called_once()
+
+    def test_worker_failure_finishes_from_metadata_without_importing_partial_results(self) -> None:
+        """Continue all four steps without a user action, a second job or a paid reread."""
+        source = track()
+        draft = self.start(source)
+        job = Job.objects.get()
+        capture(job, "https://music.example/bio", "Test Artist released a platinum album.")
+        job.status = Job.Status.FAILED
+        job.error_code = "WORKER_FAILURE"
+        job.save()
+        failed = self.advance(draft).draft
+        self.assertEqual(failed.research.code, "WORKER_FAILURE")
+        step = self.advance(failed)
+        self.assertEqual(step.draft.next, "market")
+        self.assertIsNone(step.draft.research)
+        self.generator.generate.assert_not_called()
+        while step.draft:
+            step = self.advance(step.draft)
+        self.assertEqual(step.result.source, source)
+        self.assertEqual(self.generator.generate.call_count, 4)
+        for call in self.generator.generate.call_args_list:
+            self.assertNotIn("artistSources", call.args[0]["source"])
+            self.assertNotIn("platinum album", str(call.args[0]))
+        self.assertEqual(Job.objects.get().status, Job.Status.FAILED)
+        self.reader.inspect.assert_called_once()
+
+    @override_settings(BROWSER_MAX_PENDING=0)
+    def test_full_queue_continues_without_a_job(self) -> None:
+        """An unavailable browser slot cannot block a draft with inspected metadata."""
+        draft = self.start(track())
+        self.assertEqual(draft.research.code, "CAPACITY_LIMIT")
+        self.assertIsNone(self.advance(draft).draft.research)
+        self.assertFalse(Job.objects.exists())
+        self.reader.inspect.assert_called_once()
+
+    def test_deadline_and_cancellation_end_polling_without_user_input(self) -> None:
+        """Continue even before the dispatcher records a missed deadline."""
+        for status in (Job.Status.CANCELLED, Job.Status.EXPIRED, Job.Status.RUNNING):
+            with self.subTest(status=status):
+                draft = self.start(track())
+                Job.objects.filter(pk=draft.research.job_id).update(
+                    status=status, deadline=timezone.now()
+                )
+                failed = self.advance(draft).draft
+                self.assertTrue(failed.research.code)
+                self.assertIsNone(self.advance(failed).draft.research)
 
     def test_spotify_credit_is_checked_before_search_and_remains_a_hint(self) -> None:
         """Use the exact embed only, without guessing a same-title song or performer."""
@@ -142,10 +190,20 @@ class ArtistResearchTests(TestCase):
         job.save()
         next_draft = self.advance(draft).draft
         self.assertIn("Test Artist", next_draft.research.target)
-        self.assertEqual(next_draft.source.artist_role, "unknown")
-        self.assertEqual(next_draft.source.missing_fields, [])
+        self.assertEqual(next_draft.source, source)
         self.assertEqual(self.advance(draft).draft.research, next_draft.research)
         self.assertEqual(Job.objects.count(), 2)
+        second = Job.objects.get(pk=next_draft.research.job_id)
+        second.status = Job.Status.SUCCEEDED
+        second.save()
+        self.assertEqual(self.advance(next_draft, "skip").draft.source, source)
+        failed = self.advance(next_draft).draft
+        self.assertEqual(self.advance(failed).draft.source, source)
+        capture(second, "https://music.example/bio", "Test Artist released a platinum album.")
+        matched = self.advance(next_draft).draft.source
+        self.assertEqual(matched.artist, "Test Artist")
+        self.assertEqual(matched.artist_role, "unknown")
+        self.assertEqual(matched.missing_fields, [])
         self.generator.generate.assert_not_called()
 
     def test_video_research_connects_the_act_to_the_song_and_demand(self) -> None:
@@ -193,6 +251,17 @@ class ArtistResearchTests(TestCase):
 
 
 class EstimateTests(SimpleTestCase):
+    def test_budget_explanation_can_be_longer_than_a_card(self) -> None:
+        """Keep the complete explanation across generation and validated budget storage."""
+        data = parts()[IdeaPart].model_dump()
+        data["rationale"] = "One pilot tests whether listeners save the mix. " * 12
+        idea = IdeaPart.model_validate(data)
+        self.assertGreater(len(idea.rationale), 400)
+        self.assertEqual(idea.proposal(1)["estimate"]["rationale"], data["rationale"].strip())
+        for field, size in (("rationale", 1201), ("free_text", 401)):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                IdeaPart.model_validate({**data, field: "x" * size})
+
     def test_cost_scales_with_scope_and_reserve_rounding_preserves_the_plan(self) -> None:
         """The totals derive from creator slots and one set of campaign expenses."""
         idea = parts()[IdeaPart]

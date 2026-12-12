@@ -26,13 +26,15 @@ export function BriefProgress({ draft, pending, error, onRetry, onSkip, onChoose
     {error && <p className="err" role="alert">{error}</p>}
   </section>
 
-  const search = draft?.research
+  const search = draft?.research && !draft.research.code
+  const metadataOnly = draft?.promotion === 'track' && !search && !draft.source.artistSources?.length
   const label = !draft ? 'Reading your link' : search ? 'Researching the artist' : LABELS[draft.next]
   const progress = draft ? (1 + draft.steps.indexOf(draft.next)) / (draft.steps.length + 1) : 0.06
   return <section className="brief-progress" aria-label="Brief progress">
     {draft && <strong>{PROMOTIONS[draft.promotion]} · {draft.source.title}</strong>}
     <div className="brief-progress-bar" aria-hidden><i style={{ width: progress * 100 + '%' }} /></div>
     {pending && <p role="status"><Loader2 size={16} className="cr-spin" aria-hidden /> {label}</p>}
+    {metadataOnly && <p className="small muted">Using only {draft.source.provider} metadata for this brief.</p>}
     {draft?.parts.idea && <p>{draft.parts.idea.freeText}</p>}
     {error && <p className="err" role="alert">{error}</p>}
     <div className="brief-choices">

@@ -35,6 +35,10 @@ assert.deepEqual(parseDraftResponse({ draft }), { draft })
 const research = { jobId: '37c38557-0b53-4d58-ae5a-e95bf49af3c7', target: 'Artist biography', code: '', message: '' }
 const collecting = { ...draft, next: 'market', parts: {}, research }
 assert.deepEqual(parseDraftResponse({ draft: collecting }), { draft: collecting })
+for (const [jobId, code] of [[research.jobId, 'WORKER_FAILURE'], [null, 'CAPACITY_LIMIT']]) {
+  const failed = { ...collecting, research: { ...research, jobId, code, message: 'Research unavailable.' } }
+  assert.deepEqual(parseDraftResponse({ draft: failed }), { draft: failed })
+}
 const undecided = { ...collecting, source: { ...source, kind: 'video' }, promotion: null, research: null }
 assert.deepEqual(parseDraftResponse({ draft: undecided }), { draft: undecided })
 assert.throws(() => parseDraftResponse({ draft: { ...undecided, research } }))
@@ -53,6 +57,13 @@ const researched = { ...preview, source: { ...source, artistSources: [page] }, b
 assert.deepEqual(parseIntakeResponse(researched), researched)
 const priced = { ...draft, next: 'launch', parts: { ...draft.parts, idea: { freeText: brief.freeText, budgetMinor: 43000, reserveBps: 1000, estimate } } }
 assert.deepEqual(parseDraftResponse({ draft: priced }), { draft: priced })
+for (const length of [401, 1200, 1201]) {
+  const cost = { ...estimate, rationale: 'x'.repeat(length) }
+  const proposed = { ...priced, parts: { ...priced.parts, idea: { ...priced.parts.idea, estimate: cost } } }
+  if (length <= 1200) assert.deepEqual(parseDraftResponse({ draft: proposed }), { draft: proposed })
+  else assert.throws(() => parseDraftResponse({ draft: proposed }))
+  assert.equal(isIntakeResponse({ ...preview, brief: { ...brief, estimate: cost } }), length <= 1200)
+}
 for (const invalid of [{ ...page, url: 'javascript:alert(1)' }, { ...page, url: 'https://user@unsafe.example/' },
   { ...page, excerpt: 'x'.repeat(801) }, { ...page, observedAt: 'bad' }]) {
   assert.equal(isIntakeResponse({ ...preview, source: { ...source, artistSources: [invalid] } }), false)

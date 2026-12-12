@@ -28,6 +28,7 @@ export interface BudgetEstimate {
   postCapMinor: number;
   productionMinor: number;
   promotionMinor: number;
+  /** Budget assumptions and uncertainty, 12 to 1,200 characters. */
   rationale: string;
 }
 

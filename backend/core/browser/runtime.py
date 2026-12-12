@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from channels.db import database_sync_to_async
 from django.conf import settings
 from playwright.async_api import Browser, CDPSession, Error, Page, Route, async_playwright
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from pydantic import JsonValue
 
 from backend.core.browser.contracts import navigation_url
@@ -118,7 +119,12 @@ class BrowserSession:
         text = (await page.locator("body").inner_text(timeout=5000))[:20000]
         digest = hashlib.sha256(raw).hexdigest()
         relative = f"{self.job_id}/{digest}.html"
-        await asyncio.to_thread(self.write_artifact, relative, raw)
+        try:
+            await asyncio.to_thread(self.write_artifact, relative, raw)
+        except OSError as error:
+            raise DomainError(
+                "CAPTURE_STORAGE_UNAVAILABLE", "The browser could not save the captured page."
+            ) from error
         await database_sync_to_async(self.state.capture)(
             page.url, title, text, digest, relative, len(raw)
         )
@@ -145,15 +151,23 @@ class BrowserSession:
         response = await page.goto(url, wait_until="domcontentloaded", timeout=20000)
         if response is None or response.status >= 400:
             raise DomainError("SOURCE_UNAVAILABLE", "The source did not return a successful page.")
+        search = url.startswith("https://www.bing.com/search?")
+        if search:
+            results = page.locator("#b_results h2 a:visible")
+            try:
+                await results.first.wait_for(state="visible", timeout=6000)
+            except PlaywrightTimeoutError as error:
+                raise DomainError(
+                    "SEARCH_BLOCKED", "The search engine returned no visible results."
+                ) from error
         await self.capture(page)
         await page.mouse.move(640, 500)
         self.cursor = {"x": 640.0, "y": 500.0}
         await database_sync_to_async(self.state.emit)("pointer", self.cursor)
         await page.mouse.wheel(0, 420)
         await database_sync_to_async(self.state.emit)("scroll", {"deltaY": 420})
-        results = None
-        if url.startswith("https://www.bing.com/search?"):
-            links: JsonValue = await page.locator("#b_results h2 a").evaluate_all(
+        if search:
+            links: JsonValue = await results.evaluate_all(
                 "nodes => nodes.slice(0, 5).map(a => "
                 "({title: a.textContent.trim().slice(0, 200), url: a.href}))"
             )
@@ -162,10 +176,10 @@ class BrowserSession:
                 raise DomainError(
                     "SEARCH_BLOCKED", "The search engine returned no extractable results."
                 )
-            results = destinations(
+            return destinations(
                 links, self.current.input.get("subject", "") if self.current else ""
             )
-        return results
+        return None
 
     async def inspect_results(self, page: Page, urls: list[str]) -> None:
         """Visit original sources inside the existing sandbox, reporting partial failures."""
@@ -267,6 +281,7 @@ class BrowserSession:
                 try:
                     context = await browser.new_context(
                         viewport={"width": 1280, "height": 800},
+                        color_scheme="dark",
                         locale="en-US",
                         accept_downloads=False,
                         service_workers="block",
@@ -274,6 +289,7 @@ class BrowserSession:
                     await context.route("**/*", self.route)
                     page = await context.new_page()
                     cdp = await context.new_cdp_session(page)
+                    await cdp.send("Emulation.setAutoDarkModeOverride", {"enabled": True})
                     cdp.on("Page.screencastFrame", self.queue_frame)
                     await cdp.send(
                         "Page.startScreencast",

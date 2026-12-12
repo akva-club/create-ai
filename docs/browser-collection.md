@@ -4,6 +4,9 @@ Signed-in track submissions open the [artist research pane](intake.md#artist-res
 beside the draft. The search can include a server-selected public reference and
 limits search results to matching titles or URL slugs. The same browser worker,
 session checks, stream and capacity limits apply to both intake and Marketing.
+Chromium requests a dark color scheme and applies automatic dark rendering
+to light pages before streaming. Search capture waits up to six seconds for
+visible result links after the initial document loads.
 
 Open **Marketing**, choose a channel and market, review the public query and
 select **Find opportunities**. Automatic mode checks up to three search results
@@ -100,6 +103,9 @@ applies before the first navigation as well as between subsequent actions.
 
 Bing is the sole supported web search engine in this block. A missing result
 structure produces `SEARCH_BLOCKED`, not another engine or synthetic results.
+An unavailable capture directory produces `CAPTURE_STORAGE_UNAVAILABLE`.
+The browser job records the error even when [intake](intake.md#artist-research)
+continues the brief automatically with the original metadata.
 Non-successful page responses, blocked network access, oversized pages, unavailable
 Chromium, expired sessions, and exhausted action budgets fail explicitly. Search
 captures and snippets are discovery evidence; inspect the original page before

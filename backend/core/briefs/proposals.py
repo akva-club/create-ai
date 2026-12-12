@@ -23,6 +23,9 @@ type Section = Literal["creators", "plan", "budget", "video", "marketing"]
 type Action = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=12, max_length=400)
 ]
+type BudgetRationale = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=12, max_length=1200)
+]
 type Topic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 type Keywords = Annotated[list[Topic], Field(min_length=1, max_length=8)]
 type Languages = Annotated[list[Topic], Field(min_length=1, max_length=5)]
@@ -78,7 +81,7 @@ class BudgetEstimate(BaseModel):
     post_cap_minor: Money
     production_minor: Money
     promotion_minor: Money
-    rationale: Action
+    rationale: BudgetRationale
 
     def total(self, markets: int, reserve_bps: int) -> int:
         """Gross up planned costs so rounding the reserve up leaves the exact net spend."""

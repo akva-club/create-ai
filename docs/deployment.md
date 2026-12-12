@@ -64,6 +64,12 @@ the SSH login user is root. Existing `.env`, uploads, browser captures, database
 files, and broker volumes are preserved. An existing database without its `.env`
 is an error requiring restoration of that configuration, not password regeneration.
 
+Each backend delivery checks write and directory access to `data/browser` as
+the configured worker before stopping services. When access is missing, a
+network-isolated helper assigns just that directory to the worker UID and GID.
+Delivery checks access again and stops on failure. Existing captures retain
+their ownership and permissions.
+
 The versioned `infrastructure/deploy/production.env` owns the production public
 authentication origins, shared cookie domain, and secure proxy settings. Delivery
 copies it to `/opt/akva-club/production.env` and loads it after the private `.env`.

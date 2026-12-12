@@ -13,6 +13,7 @@ from backend.core.briefs.promotion import Promotion
 from backend.core.briefs.proposals import (
     Action,
     BudgetEstimate,
+    BudgetRationale,
     Countries,
     Euros,
     Keywords,
@@ -81,7 +82,7 @@ class IdeaPart(DraftPart):
     production_eur: Euros
     promotion_eur: Euros
     reserve_percent: int = Field(strict=True, ge=0, le=99)
-    rationale: Action
+    rationale: BudgetRationale
 
     def proposal(self, markets: int) -> JsonObject:
         """Calculate cents once, rejecting inconsistent or oversized model assumptions."""
@@ -173,8 +174,9 @@ STEPS: tuple[DraftStep, ...] = (
         "totals for production and Spark Ads) in whole euros, plus a whole reservePercent "
         "for uncertainty. Use zero "
         "posts and zero cap together for organic only. These are assumptions, never quotes. "
-        "In rationale explain how a concrete audience or topic signal, its uncertainty and "
-        "the test scope justify these choices. Do not repeat prices.",
+        "Keep rationale to two short sentences, at most 40 words total. Explain which "
+        "audience or topic signal supports the test scope and what remains uncertain. "
+        "Do not repeat prices.",
     ),
     DraftStep(
         "launch",

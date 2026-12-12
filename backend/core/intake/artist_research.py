@@ -5,6 +5,7 @@ from hashlib import sha256
 from urllib.parse import quote
 from uuid import UUID, uuid4, uuid5
 
+from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -32,7 +33,7 @@ METRIC = re.compile(r"\b(sold|sales|monthly listeners|streams|copies)\b", re.I)
 
 
 class ArtistSearch(BaseModel):
-    """An outstanding search or a failure requiring an explicit retry or skip."""
+    """A pending search or a diagnostic consumed on the next draft request."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     job_id: UUID | None
@@ -109,15 +110,17 @@ def start_search(actor: Actor, source: SourceObservation, key: UUID) -> ArtistSe
     return ArtistSearch(job_id=job.pk, target=target)
 
 
-def research_job(actor: Actor, source: SourceObservation, search: ArtistSearch) -> Job:
+def research_job(
+    actor: Actor, source: SourceObservation, search: ArtistSearch, *, lock: bool = False
+) -> Job:
     """Resolve the signed reference only for the owner and the exact recording."""
     if search.job_id is None:
         raise DomainError("VALIDATION_ERROR", "There is no active artist search.")
-    job = services.owned(actor, search.job_id)
+    job = services.owned(actor, search.job_id, lock=lock)
     if (
         job.input.get("scope") != scope(source)
         or job.input.get("automatic") is not True
-        or job.input.get("target") != artist_query(source)
+        or job.input.get("target") != search.target
     ):
         raise DomainError("NOT_FOUND", "Artist research not found.")
     return job
@@ -186,35 +189,42 @@ def artist_sources(job: Job, source: SourceObservation) -> list[ArtistSource]:
 def advance_search(
     actor: Actor, source: SourceObservation, search: ArtistSearch, action: str | None
 ) -> ArtistSearch | None:
-    """Wait for verified results, retry a failed search, or explicitly continue without it."""
+    """Use only successful matches. A failed search defaults to the original metadata."""
     if action == "retry":
         if not search.code:
             raise DomainError("VALIDATION_ERROR", "This search is still running.")
         key = uuid5(search.job_id, "retry") if search.job_id else uuid4()
         return start_search(actor, source, key)
+    if search.code:
+        return None
     if action == "skip":
-        if search.job_id:
-            job = research_job(actor, source, search)
+        with transaction.atomic():
+            job = research_job(actor, source, search, lock=True)
             if job.status not in services.TERMINAL:
                 services.control(
                     actor, job.id, BrowserControl(action="cancel", epoch=job.epoch, key=uuid4())
                 )
         return None
-    if search.code:
-        return search
     job = research_job(actor, source, search)
     if job.status == Job.Status.SUCCEEDED:
-        if source.provider == "Spotify" and not source.artist:
+        missing_credit = source.provider == "Spotify" and not source.artist
+        if missing_credit and search.target == artist_query(source):
             if artist := spotify_credit(job, source):
-                source.artist = artist
-                source.artist_role = "unknown"
-                source.missing_fields = [key for key in source.missing_fields if key != "artist"]
-                return start_search(actor, source, uuid5(job.pk, "artist"))
+                candidate = source.model_copy(update={"artist": artist})
+                return start_search(actor, candidate, uuid5(job.pk, "artist"))
             search.code = "NO_ARTIST_CREDIT"
             search.message = "Spotify did not identify an artist for this track."
             return search
-        source.artist_sources = artist_sources(job, source)
-        if source.artist_sources:
+        candidate = source
+        if missing_credit:
+            candidate = source.model_copy(update={"artist": job.input["subject"]})
+        matches = artist_sources(job, candidate)
+        if matches:
+            if missing_credit:
+                source.artist = candidate.artist
+                source.artist_role = "unknown"
+                source.missing_fields = [key for key in source.missing_fields if key != "artist"]
+            source.artist_sources = matches
             return None
         search.code = "NO_ARTIST_SOURCES"
         search.message = "No inspected music page matched this release."

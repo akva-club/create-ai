@@ -31,6 +31,8 @@ Four generation requests follow, each with a single model call of at most 60 sec
 
 1. `market`: genre, keywords, languages, test markets and region.
 2. `idea`: the creative concept, cost assumptions, rationale, calculated budget and reserve.
+   The budget rationale can use 12 to 1,200 characters. The first post and each
+   card instruction remain limited to 400 characters.
 3. `launch`: the creators, plan and budget card steps.
 4. `content`: the video and marketing card steps.
 
@@ -78,14 +80,19 @@ results are matched to the recording or artist, with search snippets excluded.
 Names from video titles and channel credits remain clues. They cannot establish
 a verified performer. Ambiguous names can still match unrelated artists.
 
-While `draft.research` is present, use its `jobId` for the
+While `draft.research` has an empty `code`, use its `jobId` for the
 [owned stream](browser-collection.md) and poll with the newest draft token every
-two seconds. A Spotify credit lookup may change the job ID. No model call runs
-during these requests. A nonempty research `code` and `message` require a choice.
-Send the token with `researchAction` set to `retry` to repeat a failed search or
-`skip` to continue with metadata. Skipping an active job requests cancellation.
-Neither action repeats the paid source lookup. Only the original account can
-continue its signed draft.
+two seconds. A Spotify credit lookup may change the job ID. The candidate name
+stays out of the brief unless the second search finds matching evidence.
+
+On a worker failure, timeout, cancellation, full queue or lack of matching evidence,
+the response includes a diagnostic `code` and `message`. The app closes the
+viewer and continues immediately from the original provider metadata. Send
+the newest draft token alone or with `researchAction: "skip"` to clear the
+diagnostic. An explicit `retry` requests another search instead. **Skip research**
+during an active search also requests cancellation. These requests neither repeat
+the source lookup nor call a model. Only the original account can continue its
+signed draft. Once `draft.research` is null, normal generation resumes.
 
 The server keeps up to three dated links and excerpts of at most 800 characters
 each in `source.artistSources`. All four steps and later discussion receive the

@@ -122,7 +122,7 @@ class IntakeService:
         """Start a campaign draft or run its next step; each step is one bounded model call.
 
         For signed-in listeners, inspect original sources before generating the market.
-        User actions on a failed search never repeat the metadata lookup.
+        Failed or skipped research continues from the original metadata without another lookup.
         """
         if request.draft_token is not None:
             draft = BriefDraft.restore(request.draft_token)
