@@ -1,156 +1,90 @@
-# Campaign marketing
+# Promote a release
 
-Marketing opens on **Promotion plan**. The buttons at the top switch between
-the plan, audience ideas, places to share, TikTok trends and copy.
-Guests see their existing brief recommendation. Account holders can explore
-public pages, generate a strategy, save drafts and publish listening links.
+Use **Marketing** to test a message, find places to share it and compare
+outbound clicks. The workspace belongs to the current brief. A new brief
+starts its own marketing plan and results history. Published listening
+pages stay active until someone disables them.
 
-## Costs and evidence
+## Choose a promotion plan
 
-Music projects include listening links and music outlets.
-Other campaigns use topic-specific searches and pitches.
+**Create promotion plan** makes one structured request for the current brief. The timeout
+is 60 seconds. Ollama requests up to 850 tokens. Claude adds a 12,000-token
+reasoning allowance to that budget and sends a combined limit of 12,850 tokens.
+The [prompt](../backend/core/marketing/strategy.py) includes selected brief
+fields, a proposed channel test, available funding categories and excerpts
+from saved TikTok posts. It excludes chat logs, page bodies, contact lists,
+creator rates and raw provider responses.
 
-**Create promotion plan** makes one structured request for the current brief. It requests
-at most 850 output tokens from the configured Ollama or Claude client with a
-60-second timeout. The prompt contains bounded release fields, the proposed
-channel test, budget availability, funded categories and relevant examples from
-the current brief’s saved TikTok pages. Chat logs, page bodies, URLs,
-contact lists, rates and raw provider payloads stay out of the prompt.
+Compare the two suggested audiences under **Who to reach**. Review the
+opening line, channel and reason each group might care. Use the organic
+test, paid variant and decision rule to decide what to try first.
+**Update plan with trends** appears when new usable excerpts change the
+inputs. The current plan stays available if the update fails.
 
-The project operation lock prevents overlapping generations. Successful copy is
-stored after an ownership and revision check. When new usable TikTok excerpts
-change the model input, the promotion plan offers **Update plan with trends**
-and the workspace sets `plan.canUpdateFromTrends`. The user must request the
-update. An unchanged set of excerpts or no usable posts reuses the saved plan.
-A failed update preserves the existing plan. There is no automatic model retry.
-The strategy covers launch stages, geography, participation, organic and paid
-experiments, a decision rule, two audience hypotheses and reusable English
-promotion copy. A placement draft combines this copy with the inspected domain,
-matching terms and a channel-specific request. Only saved placement edits persist.
+## Find places to share
 
-**Captions and pitches** offers six copy formats. Switching formats keeps each
-local edit until the user leaves this tab. **Restore original** resets only the
-selected format. Copy the text before leaving to keep changes.
-The application never sends drafts or purchases ads.
+1. Open **Where to share**, select a channel and a market, and review the
+   query or paste a direct HTTPS URL.
+2. Select **Find opportunities**. The [Chromium worker](architecture.md#browser-research)
+   checks up to three candidate URLs in an automatic search. It uses no
+   ScrapeCreators credits. If a site blocks the search, inspect the public
+   destination in your own browser or provide another public source.
+3. Review the source page before using any address or fee. The ranking gives
+   up to two points for matching terms, one for contact or submission text
+   and one for a visible email. A high score cannot confirm eligibility.
+4. Save the placement with its stage, confirmed fee, notes and pitch.
+   A blank fee is unknown. A zero fee means free. Send the pitch yourself.
 
-In **Where to share**, pick a channel tag and a flag from the brief, or choose
-**Global**. Review the suggested query or paste a direct HTTPS link, then select
-**Find opportunities**. The [Chromium worker](browser-collection.md) uses
-no model calls or ScrapeCreators credits.
-Automatic searches inspect at most three candidate URLs on the initial pass.
-The session deadline, recovery rules, navigation limit and egress checks still
-apply. When a search or page needs verification, select **Open search in your
-browser** or **Open page in your browser** to visit it independently. Copy the
-HTTPS address of a public source, then use **Edit query or paste a link** and
-select **Find opportunities**. Manual sessions accept a new link or query
-directly through **Guide agent**. A completed session stays visible until you
-hide the panel. **View Chromium research** reopens saved captures.
-
-**Search results** opens below the form and updates when the search finishes.
-Use **View results** in the notification to return to the search, **Earlier
-searches** to review another query or **All pages** to filter across searches.
-Each search carries its original retry UUID in `requestKey`, its public
-destination in `url`, the job error code in `code` (empty without a failure)
-and the review cards for its original URLs in `captureIds`.
-Repeated URLs share one card so an existing placement stays attached.
-
-Only readable original captures appear as candidates. Each matching brief term
-adds one point, up to two points. A submission or contact cue and a visible
-email each add one point. These four signals order pages for human review.
-Pages with no matching signals keep the excerpt under **Show page excerpt**.
-The first visible address may be unrelated to submissions. Fee excerpts are
-unverified. A saved fee is user-confirmed in integer EUR cents. Null means
-unknown and zero means free. Compare tactics on similar-artist and trend pages
-using the quoted source excerpts.
-
-## Who to reach
-
-The audience cards show the plan’s suggested groups, channels and motivations.
-Use **Copy** to copy an opening line. **Creator audiences** shows country
-estimates for creators matched to the current brief when available.
-
-**Saved TikTok videos** keeps topic and feed results separate from the latest
-nonempty Video and Creators samples for this brief. Video and Creators show
-distinct posts by view count. Select a hashtag to filter that sample, then
-open a tile to play a post and step through the filtered videos. **All** clears
-the filter. Hashtag counts describe only the selected sample.
+**Captions and pitches** lets you edit six types of copy. Copy your edits
+before leaving the tab. **Restore original** resets the selected format.
+Use **Save placement** to keep an outlet-specific pitch with its source.
 
 ## TikTok trends
 
-Open **TikTok trends** from Marketing, the Trends channel in Opportunities or
-**Saved TikTok videos** in Who to reach. The Video and Creators buttons open the
-corresponding page of the same release. Navigation and workspace reads never
-start a paid request.
+Each submitted search costs up to one [provider credit](creators.md).
+Browsing a saved sample and filtering hashtags are free.
 
-- **By topic** sends a user-editable keyword or hashtag, a 7 or 30 day window
-  and the most-liked sort to [ScrapeCreators keyword search](https://docs.scrapecreators.com/v1/tiktok/search/keyword/).
-  The first suggestion comes from the genre or a brief keyword. Results exclude
-  missing dates and posts outside the exact window at retrieval time.
-- **Trending feed** requests one [TikTok feed](https://docs.scrapecreators.com/v1/tiktok/get-trending-feed/)
-  in provider order. The ISO country selects a proxy. Posts can come from any
-  country and any date. Filtering saved captions by topic is local and free.
+| Mode | What the sample means |
+| --- | --- |
+| By topic | Most-liked results for a keyword or hashtag within the last 7 or 30 days. Posts without a usable date are excluded. |
+| Trending feed | One page in provider order. The selected country sets the proxy location. Posts can be from any place or date. |
 
-Each explicit submission uses up to one provider credit and no AI. The project
-cache can serve identical requests for free, including keyword pages shared with
-Video. The workspace shows the latest successful sample of each kind for this
-brief, including empty results, the original retrieval time and the cost of the
-request. Provider errors leave earlier samples intact. Each page contains up to
-30 posts. Hashtag counts use canonical Unicode normalization, keep combining
-marks and count each tag once per post regardless of case. These counts
-describe the sample and cannot establish growth over time.
+Each sample holds up to 30 posts. Hashtag counts describe that sample.
+They cannot establish growth over time. Open a tile to play the post, or
+follow its TikTok link if the embedded player is unavailable.
 
-Both views display the saved posts as a grid. The API includes the HTTPS
-`coverUrl` when available. Posts with missing or expired thumbnails show a
-caption preview. Clicking a tile loads one [TikTok embedded player](https://developers.tiktok.com/docs/en/embed-player)
-for that public post. Closing the dialog removes the player. **Open on TikTok**
-links to the original post when playback is unavailable.
+Strategy, [content plans](campaign-integration.md) and [video ideas](video.md)
+can reuse up to three distinct captions per source. Contact details are
+redacted, and excerpts are capped at 160 UTF-8 bytes. The model may adapt
+an opening or format. Research citations still require the saved evidence
+for that particular run.
 
-When the user requests a strategy, video ideas or scripts, up to three distinct
-captions per source provide creative context. Topic posts are ranked by likes
-and views. Feed posts retain provider order. Contact details are redacted and
-each excerpt is limited to 160 UTF-8 bytes. Excerpts are untrusted inspiration
-and cannot serve as research citations. Generating from saved examples requires
-no additional TikTok requests.
+## Publish and measure a listening link
 
-The server checks each page before saving its association with the brief.
-An invalid cache hit returns `INVALID_TREND` (409) without buying a replacement.
-A damaged saved page sets `trendWarning` and is excluded from the workspace
-and generation inputs. Other samples and marketing tools remain available.
+For a music project, open **Captions and pitches**, choose a channel and
+supply up to five track URLs, one per service. **Publish smart link** creates
+a public page at `/api/marketing/listen/{pageId}/` showing the artist, title
+and listening options. Create a separate page per channel to compare clicks.
 
-## Operations
+Each destination counts outbound requests, including repeat visits and bots.
+A click does not prove a stream or a unique listener. Disabling a page also
+disables its redirects, including pages created on previous briefs.
 
-The session endpoint is `/api/marketing/<project UUID>/<brief UUID>/`. GET
-reads the workspace. GET with `?watch=<job UUID>` reads only an owned job
-status while a search runs. POST requires a CSRF token and one
-[typed action](../contracts/types/marketing.ts).
+## Workspace API
+
+`GET /api/marketing/{projectId}/{briefId}/` returns the workspace. Add
+`?watch={jobId}` for one owned search's status. Send a CSRF-protected POST
+with a [typed action](../contracts/types/marketing.ts) to change it.
 
 | Action | Effect |
 | --- | --- |
-| generate | Save or reuse one validated strategy. |
-| discover | Admit one scoped search using a retry UUID. |
-| trends | Save one topic or regional feed sample for the active brief under the project operation lock. |
-| placement | Save stage, fee, notes and pitch for an owned capture. |
-| result | Replace a channel's daily observations for the specified date. |
-| publish | Create a public smart link for up to five canonical music URLs using a retry UUID. |
-| disable | Revoke a public page and all its redirects, including pages from earlier briefs of this project. |
+| `generate` | Create or reuse a strategy for this brief |
+| `discover` | Start a search with a retry key |
+| `trends` | Save a topic or feed sample |
+| `placement` | Save outreach details for a captured page |
+| `result` | Replace daily observations for a channel and date through the API |
+| `publish` or `disable` | Create a public page with a retry key or revoke an existing page |
 
-The workspace reads the latest twelve searches, up to 180 captures with tracked
-placements first, and the latest 365 daily entries. A new brief starts a separate
-plan and results history. Published links stay available until disabled.
-
-A published page at `/api/marketing/listen/<page UUID>/` shows the title, artist
-and service choices. Each destination counts outbound requests atomically before
-redirecting to a stored, canonical track URL. Counts include repeat requests
-and bots. They cannot establish unique listeners or streams.
-
-Daily entries remain available through the API. The marketing workspace
-does not show a daily entry form or reports.
-There is no background polling of third-party analytics or ad account access.
-
-## Verification
-
-Apply migrations through `0010_marketing_trends` and rebuild both web and browser
-images through the existing Compose setup. Run the isolated marketing and
-browser job suites along with `npm --prefix frontend run check:marketing`.
-Live browser validation requires the dispatcher, sandbox worker, Redis and
-egress service described in the Chromium guide.
+Reuse a retry key only for the same submission. A failed trend request leaves
+the previous sample available. A damaged saved page sets `trendWarning` and
+is excluded from generation.

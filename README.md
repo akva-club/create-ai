@@ -2,6 +2,8 @@
 
 **HACKSTAGE hackathon submission** · AKVA CLUB · [Open the live demo](https://tiktok.akva.club/)
 
+[How we built it with AI](docs/prompt-history/README.md) · [Project documentation](docs/README.md)
+
 GO TO TRENDS helps independent artists and creators plan a TikTok campaign
 from a song or video link.
 

@@ -1,170 +1,91 @@
-# Image deployment
+# Deploy and recover GO TO TRENDS
 
-Two GitHub Actions entrypoints deploy matching pushes to `main`:
+Two GitHub Actions workflows publish images to GHCR and deliver them by
+digest. Both accept manual runs on `main`. Pushes to `main` trigger them
+according to their path filters. Changes confined to `docs/` and the root
+README do not trigger deployment.
 
-| Workflow | Triggered by | Deployed services |
-| --- | --- | --- |
-| `deploy-frontend.yml` | Frontend code, TypeScript contracts, frontend container configuration | Frontend Nginx container |
-| `deploy-backend.yml` | Backend code, contracts, Python dependencies, backend container configuration | ASGI web, dispatcher, egress, Chromium worker |
-
-Both also support **Run workflow** on `main`. Shared deployment-script changes
-trigger both. Documentation-only changes do not trigger deployment. The shared
-`deploy-image.yml` implements the build and delivery steps for both entrypoints.
-It is callable only by another workflow, not an additional deployment entrypoint.
-
-There are no test, lint, provider, or inference jobs in these workflows. The
-frontend compilation is its normal production build. Backend deployment applies
-database migrations. Compose readiness checks ensure containers started; they
-are not application acceptance tests.
-
-## GitHub configuration
-
-Required repository secrets:
-
-- `SERVER_HOST`: server hostname or IP address, without a username or URL scheme.
-- `SERVER_USER`: SSH login user with Docker access.
-- `SERVER_SSH_KEY`: the complete unencrypted private deployment key, including
-  its PEM/OpenSSH header and footer.
-
-Images are published to GHCR using the job's built-in `GITHUB_TOKEN` with
-`packages: write`. No registry password secret is needed. The server uses a
-temporary Docker registry configuration, removed after delivery. SSH keys remain
-in the runner's temporary directory and are removed in the final workflow step.
-
-Optional repository variables:
-
-| Variable | Default and purpose |
+| Workflow | What changes on the server |
 | --- | --- |
-| `SERVER_PORT` | `22`; SSH port |
-| `SERVER_FRONTEND_PORT` | `18080`; loopback port of the frontend container |
-| `SERVER_DEPLOY_PATH` | Existing backend Compose working directory when detected, otherwise `$HOME/akva-club` |
-| `SERVER_KNOWN_HOSTS` | Public OpenSSH known-hosts entries; when unset, the runner obtains them with `ssh-keyscan` at first contact |
+| [Deploy backend](../.github/workflows/deploy-backend.yml) | Web, dispatcher, egress and Chromium images plus database migrations |
+| [Deploy frontend](../.github/workflows/deploy-frontend.yml) | Nginx and the compiled React app |
 
-Set `SERVER_KNOWN_HOSTS` from independently verified host keys to pin the server
-identity. SSH always uses `StrictHostKeyChecking=yes`; verification is never disabled.
-An explicitly configured deployment directory must match the existing database
-container's Compose working directory. Deployment must not switch an existing
-database to a different bind-mount location.
+The [shared workflow](../.github/workflows/deploy-image.yml) builds for the
+server architecture. It runs the frontend build and container readiness
+checks. Run [tests](testing.md) independently before deployment.
 
-## Server configuration
+## Configure the server
 
-The server needs Bash, OpenSSH/SFTP, Docker Engine, Docker Compose v2 with `--wait`
-support, and `flock`. The SSH user must be able to run Docker without an interactive
-sudo prompt and write into the deployment directory. Images are built for the
-architecture reported by the server: x86-64 or ARM64. ARM64 builds use emulation
-on the standard GitHub runner.
+The SSH account needs Bash, OpenSSH/SFTP, Docker with Compose v2 and
+`--wait`, `flock`, and write access to the deployment directory.
+Configure these GitHub repository settings.
 
-No application checkout, Node installation, Python installation, or image build is
-needed on the server. Delivery uploads only Compose configuration, the Chromium
-seccomp profile, the environment template, and the deployment script.
+| Setting | Purpose |
+| --- | --- |
+| Secrets `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY` | Deployment host, SSH account and private key |
+| `SERVER_KNOWN_HOSTS` | Pin independently verified public host keys. If unset, the runner collects keys on first contact. |
+| `SERVER_PORT` and `SERVER_FRONTEND_PORT` | SSH port 22 and frontend loopback port 18080 by default |
+| `SERVER_DEPLOY_PATH` | Use the existing backend Compose directory. The default on a new server is `$HOME/akva-club`. |
 
-The first backend delivery creates `.env` only if it is absent, using random
-PostgreSQL and Django secrets. Application containers remain non-root even when
-the SSH login user is root. Existing `.env`, uploads, browser captures, database
-files, and broker volumes are preserved. An existing database without its `.env`
-is an error requiring restoration of that configuration, not password regeneration.
+The [delivery script](../infrastructure/deploy/remote.sh) preserves the
+existing database directory. On first backend deployment it creates a
+private `.env` with generated database and Django secrets if there is no
+existing cluster. Restore the original environment when recovering an
+existing installation. Configure [Google, model, provider and worker settings](setup.md)
+in that private file.
 
-Each backend delivery checks write and directory access to `data/browser` as
-the configured worker before stopping services. When access is missing, a
-network-isolated helper assigns just that directory to the worker UID and GID.
-Delivery checks access again and stops on failure. Existing captures retain
-their ownership and permissions.
+[Production settings](../infrastructure/deploy/production.env) load after
+`.env`. They set the frontend origin to `https://tiktok.akva.club`, the backend
+origin to `https://api-go.akva.club`, the cookie domain to `akva.club` and
+enable secure cookies and trusted proxy handling. Keep the public HTTPS
+gateway and certificates separately configured. The gateway must overwrite
+the forwarded scheme and forward WebSocket upgrades. Register the Google
+callback on the backend origin at `/api/session/google/callback/`.
 
-The versioned `infrastructure/deploy/production.env` owns the production public
-authentication origins, shared cookie domain, and secure proxy settings. Delivery
-copies it to `/opt/akva-club/production.env` and loads it after the private `.env`.
-Those five values in `.env` therefore apply to local execution only. Production
-uses the explicitly versioned values below; changes belong in that file.
+## Verify a deployment
 
-Production public configuration:
+The backend deployment starts PostgreSQL and both Redis services, stops
+writers, migrates and restarts the backend. Expect a short interruption.
+The frontend uses the shared `akva-club_default` network. The GPU worker
+runs separately.
 
-```dotenv
-AUTH_BACKEND_ORIGIN=https://api-go.akva.club
-AUTH_FRONTEND_ORIGIN=https://tiktok.akva.club
-AUTH_COOKIE_DOMAIN=akva.club
-DJANGO_COOKIE_SECURE=1
-DJANGO_TRUST_PROXY=1
-```
+From the deployment directory, inspect the active image selections.
 
-Use a cookie domain owned by the operator whose subdomains are all trusted.
-Session cookies stay HttpOnly and SameSite=Lax. CSRF uses the explicit configured
-origins; unrelated origins are not added to the allowlist. Register OAuth callback
-URLs on `AUTH_BACKEND_ORIGIN` and route both domains through the trusted HTTPS ingress.
-
-Configure the private `/opt/akva-club/.env` with database/Django secrets,
-Google credentials according to [social authentication](social-auth-setup.md),
-`OLLAMA_BASE_URL` and `OLLAMA_MODEL`, and any ScrapeCreators keys and spending
-limits. Delivery does not install or download a model.
-
-Provider credentials and OAuth registration are still required for public sign-in;
-public domain configuration does not establish a working remote Qwen service.
-
-The frontend has a deployment-managed `frontend.env` generated from
-`SERVER_FRONTEND_PORT` on each frontend delivery:
-
-```dotenv
-FRONTEND_PORT=18080
-```
-
-Choose a dedicated loopback port that is not used by another service. Frontend Nginx
-serves the compiled SPA and forwards `/api/`, including WebSockets, to the backend.
-The host preview port remains on loopback.
-
-The public HTTPS ingress is not part of this repository's code or its deployments.
-It lives on the separate `web-gateway` branch, checked out on the server at
-`/opt/web-gateway`: one Nginx container terminates TLS, routes `tiktok.akva.club` to
-`frontend:8080` and `api-go.akva.club` to `web:8000` over `akva-club_default`, and
-overwrites the forwarded scheme. Its configuration, certificates and renewal are
-changed and applied from that branch. Frontend and backend delivery replace only
-their own containers and never modify the ingress. Public DNS, certificates, and
-OAuth registration are operator configuration.
-
-## Build and delivery behavior
-
-Frontend and backend use separate concurrency groups. An active deployment is not
-cancelled midway through a container replacement. Each workflow publishes images
-tagged with the commit SHA, then delivers their immutable registry digests. Buildx
-caches frontend, backend, and Chromium layers independently. The first Chromium
-build downloads the browser; subsequent code-only builds reuse that layer.
-
-The server pulls images before acquiring the short deployment lock. Frontend
-delivery recreates only its own container. Backend delivery starts required
-PostgreSQL/Redis services, stops web/dispatcher/browser writers, runs migrations
-from the new backend image, and replaces backend containers. This direct deployment
-has a short backend interruption; it is not a zero-downtime rollout.
-
-Independent Compose projects share `akva-club_default` for API traffic. Frontend
-startup does not require the backend container to be present; unavailable API
-requests remain explicit upstream errors. Frontend delivery neither changes backend
-image selection nor runs its migrations. Backend delivery does not replace frontend.
-
-The last successful image selections are stored separately:
-
-- `frontend.images.env`: `FRONTEND_IMAGE`.
-- `backend.images.env`: `BACKEND_IMAGE` and `BROWSER_IMAGE`.
-
-Pending selections retain the `.pending` suffix until the selected component is
-ready. Failed delivery is reported as failed; it does not silently launch an old
-image. No deployment command deletes volumes, prunes images, or resets persistent
-data. Database rollback requires a compatible schema and explicit operator action.
-
-If an operator replaces `.env` with credentials that differ from the initialized
-database, normal delivery fails. To restore the previous credentials explicitly,
-run **Deploy backend** manually with `restore_database_configuration` enabled.
-This operation reads the last web container's private environment on the server,
-restores only database fields in `.env`, and preserves a private
-`.env.before-database-restore` backup. It never prints credentials, changes the
-database password, or deletes database records. It requires the previous web
-container and rejects ambiguous configuration or an existing backup. Push-triggered
-deployments never invoke this maintenance operation.
-
-For maintenance, include the image-selection files explicitly:
-
-```bash
+```sh
 docker compose --env-file .env --env-file production.env --env-file backend.images.env -f compose.yaml ps
 docker compose --env-file frontend.env --env-file frontend.images.env -f compose.frontend.yaml ps
+curl -fsS http://127.0.0.1:8000/api/health/
+curl -fsS http://127.0.0.1:18080/healthz
+curl -fsS http://127.0.0.1:18080/api/health/
 ```
 
-Technical references: [GHCR publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images),
-[Buildx cache](https://docs.docker.com/build/cache/backends/gha/), and
-[dynamic Nginx upstreams](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#resolve).
+Substitute the configured frontend port if different. The last two checks
+separate Nginx readiness from connectivity to Django. A remaining `.pending`
+image file marks an unfinished deployment. Check the workflow logs, running
+images and migration status before choosing a compatible release.
+
+## Diagnose a failure
+
+Use `docker compose ps` and `docker compose logs --tail 100 web postgres`
+locally. On the server, keep the same `--env-file` and `-f` options as in
+the commands above when inspecting logs.
+
+| Symptom | First checks |
+| --- | --- |
+| `/api/health/` returns 503 | Check PostgreSQL health, connection settings and the existing cluster credentials. |
+| Frontend works but `/api/` returns 502 | Check the web service and the shared network. In local development check [which API the frontend targets](setup.md#connect-a-local-frontend-to-the-local-api). |
+| Login unavailable | Inspect `providers.google` and `authOrigin` in `/api/session/`. Verify the callback URI, cookie domain and forwarded scheme. |
+| `LLM_UNAVAILABLE` or `CONFIGURATION_ERROR` | Check the selected model, credentials, token limits and timeout. Resume a saved draft using its latest successful step. |
+| Browser job stalls | Inspect `dispatcher`, `browser`, `egress` and both Redis services. Check write access to `data/browser/`. A stale browser lease can be recovered within the session deadline. |
+| A video job stays queued | Check the [video worker](video.md#if-progress-stops) and its API destination. |
+| `OPERATION_IN_PROGRESS` persists after a crash | Match the project lock to the active run and its operation ID. Inspect any provider charges before an operator clears a confirmed abandoned lock. |
+| `UNKNOWN` or `RESERVED` provider outcome | Compare the local [ledger](creators.md#check-available-credits) with provider usage. Treat the reservation as committed until reconciled. |
+
+For a mismatched database password, the manual backend workflow has a
+`restore_database_configuration` input. It restores database fields from
+the previous web container and saves a private `.env.before-database-restore`
+backup. It requires the previous container and stops if that backup already
+exists. It leaves the database password and records intact.
+
+Use `docker compose stop` for local shutdown. Keep the private environment,
+[bind directories and broker volume](architecture.md#runtime) across restarts.
