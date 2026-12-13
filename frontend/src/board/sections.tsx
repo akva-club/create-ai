@@ -4,10 +4,9 @@ import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/
 import type { ProjectState } from '../projects/useProject'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
-import Budget, { Planner } from '../creators/Budget'
+import Budget from '../creators/Budget'
 import { CampaignBudget } from '../creators/budget/CampaignBudget'
 import { Button, Loading } from '../common/ui'
-import { signedIn } from '../sessions/persist'
 import { HeroArt } from './HeroArt'
 import { FadeText } from './FadeText'
 
@@ -89,8 +88,7 @@ function QuickGuide({ guide, onAddLink }: { guide: Section['guide']; onAddLink?(
       <p>{guide.reason}</p>
       <h3 className="label">How it works</h3>
       <ol>
-        <li>{onAddLink ? 'Paste a link to create your brief.' : 'Choose New project in the sidebar and paste a link to create a brief.'}
-          {!signedIn() && ' Sign in to save it.'}</li>
+        <li>{onAddLink ? 'Paste a link to create your brief.' : 'Choose New project in the sidebar and paste a link to create a brief.'}</li>
         {guide.steps.map((step: string): ReactNode => <li key={step}>{step}</li>)}
       </ol>
       {onAddLink && <Button variant="primary" icon={<Link2 size={17} aria-hidden />} onClick={onAddLink}>Add a link</Button>}
@@ -161,12 +159,10 @@ export function SectionPage({ sec, mini, landed, navigate, project, data, projec
               </p>
             ) : projectId ? (
               <Loading label="Loading the project" />
-            ) : brief?.actions && sec.id === 'budget' ? (
-              <Planner key={`${brief.budgetMinor}-${brief.reserveBps}`} brief={brief} />
             ) : brief?.actions ? (
               <section className="cr" aria-label="Brief recommendation">
                 <p>{brief.actions[sec.id]}</p>
-                <p className="muted">Sign in to save this brief and use the {sec.title} tools.</p>
+                <p className="muted">The project is still syncing. If it does not appear, refresh this page.</p>
               </section>
             ) : <p className="muted">Paste a link to create your brief.</p>}
           </div>

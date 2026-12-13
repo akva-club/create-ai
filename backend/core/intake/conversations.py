@@ -71,7 +71,7 @@ class ConversationService:
     def start(self, user: Actor, history: ConversationHistory) -> Conversation:
         """Create a conversation, keeping complete earlier turns from the browser.
 
-        Only signed guest proposals carry source data into the new account.
+        Only signed proposals can import source data into the workspace.
         Raises CONVERSATION_LIMIT at the account limit and source errors for bad links.
         """
         authenticated(user)

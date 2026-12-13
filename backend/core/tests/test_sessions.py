@@ -1,9 +1,10 @@
-"""Regression checks for social-only session policy and provider redirect boundaries."""
+"""Regression checks for guest workspaces, social sign-in and provider redirects."""
 
 from dataclasses import replace
 from time import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import jwt
 from allauth.account.models import EmailAddress
@@ -14,7 +15,10 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ImproperlyConfigured
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
+from backend.core.intake.models import Conversation
+from backend.core.jobs.models import Job
 from backend.core.projects.models import Project
 from backend.core.sessions.adapter import SocialAccountAdapter
 from backend.core.sessions.configuration import SocialAuthConfiguration
@@ -206,7 +210,14 @@ class SessionTests(TestCase):
     def test_isolated_provider_exchange_creates_one_passwordless_account_and_rejects_replay(
         self,
     ) -> None:
-        """Regress the signup pipeline with a substituted exchange, not a live Google login."""
+        """Verify guest transfer during Google signup with an isolated token exchange."""
+        guest_id = self.client.post(
+            "/api/session/guest/",
+            data=b"",
+            content_type="application/octet-stream",
+            **csrf_headers(self.client),
+        ).json()["guestId"]
+        chat = Conversation.objects.create(owner_id=guest_id)
         claims = {
             "iss": "https://accounts.google.com",
             "aud": "test-client",
@@ -233,10 +244,14 @@ class SessionTests(TestCase):
             self.assertFalse(account.user.has_usable_password())
             self.assertEqual(SocialToken.objects.count(), 0)
             self.assertNotEqual(self.client.cookies["csrftoken"].value, old_csrf)
-            self.assertTrue(self.client.get("/api/session/").json()["authenticated"])
+            identity = self.client.get("/api/session/").json()
+            self.assertTrue(identity["authenticated"])
+            self.assertEqual(identity["transferredGuestId"], guest_id)
+            chat.refresh_from_db()
+            self.assertEqual(chat.owner_id, account.user_id)
             self.client.get(f"/api/session/google/callback/?state={state}&code=isolated")
             exchange.assert_called_once()
-        self.assertEqual(get_user_model().objects.count(), 2)
+        self.assertEqual(get_user_model().objects.count(), 3)
 
     def test_cancelled_provider_authorization_creates_no_account(self) -> None:
         """Treat user cancellation as a completed failed handshake without an account write."""
@@ -248,6 +263,61 @@ class SessionTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("error=cancelled", response["Location"])
         self.assertEqual(get_user_model().objects.count(), 1)
+
+    def test_guest_keeps_work_on_cancel_and_moves_it_only_after_verified_login(self) -> None:
+        """A cancelled handshake leaves the same guest, a valid one moves all owned records."""
+        state = self.client.post(
+            "/api/session/guest/",
+            data=b"",
+            content_type="application/octet-stream",
+            **csrf_headers(self.client),
+        ).json()
+        guest_id = int(state["guestId"])
+        original_session = self.client.cookies["sessionid"].value
+        upload = Upload.objects.create(owner_id=guest_id, file_path="song.wav", filename="song.wav")
+        project = Project.objects.create(owner_id=guest_id, upload=upload, title="Song")
+        chat = Conversation.objects.create(owner_id=guest_id, project=project)
+        key = uuid4()
+        job = Job.objects.create(
+            owner_id=guest_id, input={}, idempotency_key=key, deadline=timezone.now()
+        )
+        existing_job = Job.objects.create(
+            owner=self.user, input={}, idempotency_key=key, deadline=timezone.now()
+        )
+        SocialAccount.objects.create(user=self.user, provider="google", uid="verified-subject")
+        start = self.client.post("/api/session/google/", **csrf_headers(self.client))
+        nonce = parse_qs(urlsplit(start["Location"]).query)["state"][0]
+        self.client.get(f"/api/session/google/callback/?state={nonce}&error=access_denied")
+        self.assertEqual(self.client.get("/api/session/").json(), state)
+        self.assertEqual(Project.objects.get(pk=project.pk).owner_id, guest_id)
+        start = self.client.post("/api/session/google/", **csrf_headers(self.client))
+        nonce = parse_qs(urlsplit(start["Location"]).query)["state"][0]
+        claims = {
+            "iss": "https://accounts.google.com",
+            "aud": "test-client",
+            "sub": "verified-subject",
+            "email": self.user.email,
+            "email_verified": True,
+            "exp": int(time()) + 300,
+        }
+        token = jwt.encode(claims, "isolated-regression-signing-key-only", algorithm="HS256")
+        with patch.object(
+            OAuth2Client,
+            "get_access_token",
+            return_value={"access_token": "isolated-provider-token", "id_token": token},
+        ):
+            self.client.get(f"/api/session/google/callback/?state={nonce}&code=isolated")
+        identity = self.client.get("/api/session/").json()
+        self.assertEqual(identity["user"]["id"], str(self.user.pk))
+        self.assertNotIn("guestId", identity)
+        self.assertEqual(identity["transferredGuestId"], str(guest_id))
+        self.assertFalse(Session.objects.filter(pk=original_session).exists())
+        self.assertFalse(get_user_model().objects.get(pk=guest_id).is_active)
+        for resource in (upload, project, chat, job, existing_job):
+            resource.refresh_from_db()
+            self.assertEqual(resource.owner_id, self.user.pk)
+        self.assertEqual(existing_job.idempotency_key, key)
+        self.assertNotEqual(job.idempotency_key, key)
 
     def test_session_contract_logout_and_inactive_accounts(self) -> None:
         """Restore isolated session fixtures, expose stable IDs, and enforce logout CSRF."""

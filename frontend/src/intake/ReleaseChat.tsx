@@ -105,7 +105,7 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
         const revisionId = load().intake?.result?.revisionId ?? undefined
         let updated: Conversation
         try {
-          // Sending a TikTok link from an account is the confirmation to read it for one credit.
+          // Sending a TikTok link is the confirmation to read it for one credit.
           updated = await getApiClient().sendConversationMessage(account.id, content.trim(), controller.signal, revisionId, section ?? undefined, paidLink(content))
         } catch (failure: unknown) {
           if (failure instanceof DomainError && (failure.code === 'STALE_BRIEF' || failure.code === 'CONVERSATION_CHANGED')) {
@@ -261,7 +261,7 @@ export function ReleaseChat({ chat, label, section }: {
     }
   }, [messages.length])
 
-  // Only an account can pay; a guest's TikTok link stays an unread reference.
+  // Only stored conversations inspect TikTok references for a credit.
   const paid = !!chat.account && paidLink(text)
 
   /** Show the message in the log while it is sent; a failed message returns to the field for an intentional retry. */

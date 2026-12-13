@@ -8,8 +8,8 @@ song does not determine the subject of the campaign.
 | Start with | What happens |
 | --- | --- |
 | Spotify track, Apple Music song or album link with a track ID, SoundCloud track, YouTube video | The server reads public metadata. A guest can generate a brief and discuss it in this browser. |
-| Full TikTok video, sound or profile URL | Sign in and confirm the displayed lookup cost. A new inspection uses up to one [provider credit](creators.md). |
-| MP3 or WAV up to 20 MiB | Sign in and upload the file. The server checks its content and duration, creates a project and queues transcription. |
+| Full TikTok video, sound or profile URL | Confirm the displayed lookup cost. A new inspection uses up to one [provider credit](creators.md). |
+| MP3 or WAV up to 20 MiB | Upload the file. The server checks its content and duration, creates a project and queues transcription. |
 | **skip the brief** | Open a card for a quick guide to the missing data and next steps. Choose **Add a link** to return to the input without submitting anything. |
 
 [Source recognition](../backend/core/intake/sources.py) accepts one URL at a
@@ -19,7 +19,7 @@ a market to test, while measured audience locations need a separate report.
 
 ## Artist research
 
-For a signed-in track submission, [Chromium](architecture.md#browser-research)
+For a track submission, [Chromium](architecture.md#browser-research)
 looks for public evidence about the artist. Open **Artist research** to review
 the sources. Collapsing the viewer keeps the search running. If a source is
 blocked or ambiguous, the brief can continue from the available metadata.
@@ -57,10 +57,10 @@ public track can use this JSON body.
    creator, plan and budget cards, and `content` fills video and marketing.
    If a step fails, retry with the last successful token. This reuses the
    inspected source and completed steps.
-4. A finished `result` contains the proposed brief. A guest keeps a signed
-   `sourceToken`. A signed-in user receives `projectId`, `revisionId` and
-   `conversationId`. Signing in can import completed guest turns with the
-   latest proposal without another lookup.
+4. A finished `result` contains the proposed brief, `projectId`, `revisionId`
+   and `conversationId` in both guest and Google workspaces. Signing in
+   transfers saved work without repeating the lookup. Clear the session
+   cookie or let it expire and access to the guest workspace ends.
 
 [Draft implementation](../backend/core/intake/drafts.py) ·
 [Request and response types](../contracts/types/intake.ts)
@@ -71,17 +71,17 @@ Compare “What would a €500 budget cover?” with “Set my budget to €500 
 keep 20% in reserve.” The first asks for advice. The second asks for an edit.
 The model returns an intent of `answer`, `clarify` or `edit`. The server
 validates edits and saves a changed brief as a new revision. A [budget split](budget.md)
-can also be saved separately on an account project.
+can also be saved separately on the project.
 
 The current tab provides context for questions. Edit rates, calendar posts
-and placements in their own tools. A single TikTok link in account chat can
+and placements in their own tools. A single TikTok link in project chat can
 be inspected as a reference with consent. The conversation keeps the latest
 five reference lookups for reuse. A reference leaves the original source intact.
 
 | Route | Use |
 | --- | --- |
-| `POST /api/intake/` | Guest follow-up with messages and the latest source token, or standalone task analysis |
-| `GET` or `POST /api/conversations/` | Read account history or create a conversation, optionally importing up to 40 messages in complete turns |
+| `POST /api/intake/` | Stateless follow-up with messages and the latest source token, or standalone task analysis |
+| `GET` or `POST /api/conversations/` | Read workspace history or create a conversation, optionally importing up to 40 messages in complete turns |
 | `GET` or `DELETE /api/conversations/{id}/` | Read a conversation or delete it with its messages |
 | `POST /api/conversations/{id}/messages/` | Send `content`, current `revisionId` for a release and optional `section` |
 | `PUT /api/conversations/{id}/facts/` | Replace the set of kept facts. Omitted facts are removed. |

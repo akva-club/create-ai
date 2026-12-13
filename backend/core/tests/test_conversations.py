@@ -303,10 +303,10 @@ class ConversationHttpTests(TestCase):
         self.assertEqual(self.call("delete", path)["status"], 204)
         self.assertEqual(self.call("get", path)["status"], 404)
 
-    def test_guests_other_accounts_and_invalid_input_are_rejected(self) -> None:
+    def test_missing_sessions_other_owners_and_invalid_input_are_rejected(self) -> None:
         """Keep conversations private and validate bodies before any model call."""
-        guest = csrf_client()
-        self.assertEqual(guest.get("/api/conversations/").status_code, 401)
+        anonymous = csrf_client()
+        self.assertEqual(anonymous.get("/api/conversations/").status_code, 401)
         self.assertEqual(self.client.post("/api/conversations/").status_code, 403)
         foreign = Conversation.objects.create(owner=self.other)
         path = f"/api/conversations/{foreign.id}/"

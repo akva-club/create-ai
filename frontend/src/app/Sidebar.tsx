@@ -14,7 +14,6 @@ import {
   renameSection,
   sections,
   setArchived,
-  signedIn,
   started,
   subscribe,
   type ChatItem,
@@ -167,9 +166,8 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
             </details>
           )}
         </div>
-        {/* Credits are an account read: a guest request would fail and restart the session check. */}
-        {signedIn() && <VideoProgressPanel onOpen={(): void => { if (!matchMedia(WIDE).matches) setOpen(false) }} />}
-        {signedIn() && <CreditsUsage />}
+        <VideoProgressPanel onOpen={(): void => { if (!matchMedia(WIDE).matches) setOpen(false) }} />
+        <CreditsUsage />
       </aside>
       {menu && (
         <Menu at={menu} onClose={close}>

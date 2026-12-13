@@ -157,7 +157,7 @@ class IntakeService:
         if request.source_token:
             release = observed_release(request.source_token)
             self.discuss(request.messages, release, request.section, None, today=today)
-            return self.guest_result(release)
+            return self.stateless_result(release)
         target = self.conversation_source(request.messages)
         source = self.inspect(target, actor, request.allow_paid_sources) if target else None
         if source and source.kind != "tiktok_profile":
@@ -183,7 +183,7 @@ class IntakeService:
     def draft(self, request: DraftRequest, actor: Actor = None, *, today: date) -> DraftResponse:
         """Start a campaign draft or run its next step; each step is one bounded model call.
 
-        For signed-in listeners, inspect original sources before generating the market.
+        For a workspace draft, inspect original sources before generating the market.
         Failed or skipped research continues from the original metadata without another lookup.
         """
         if request.draft_token is not None:
@@ -241,7 +241,7 @@ class IntakeService:
     def _start_upload(self, upload_id: UUID, actor: Actor, today: date) -> DraftResponse:
         """Create the project of an owned upload, queue its transcription, and start a draft.
 
-        Raises AUTH_REQUIRED for guests, NOT_FOUND for another account's upload and
+        Raises AUTH_REQUIRED without a session, NOT_FOUND for a foreign upload and
         VALIDATION_ERROR for an upload that already has a project.
         """
         check_capacity(actor)
@@ -406,7 +406,7 @@ class IntakeService:
         return DraftResponse(result=self._publish(actor, draft))
 
     def _publish(self, actor: Actor, draft: BriefDraft) -> IntakeResponse:
-        """Save the release for an account, or sign it for a guest."""
+        """Save a workspace release or sign a stateless proposal."""
         brief = draft.brief()
         release = ReleaseContext(
             source=draft.source, brief=brief, model=draft.model or "", reply=brief.free_text
@@ -422,7 +422,7 @@ class IntakeService:
                 project_id=draft.project_id,
             )
             return release_result(conversation, conversation.messages.last())
-        return self.guest_result(release)
+        return self.stateless_result(release)
 
     def discuss(
         self,
@@ -525,7 +525,7 @@ class IntakeService:
             raise DomainError("LLM_UNAVAILABLE", "The model returned invalid release copy.")
 
     @staticmethod
-    def guest_result(release: ReleaseContext) -> IntakeResponse:
+    def stateless_result(release: ReleaseContext) -> IntakeResponse:
         """Expose a bounded signed continuation with no account permissions."""
         return IntakeResponse(
             task="release_planning",

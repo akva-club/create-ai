@@ -25,7 +25,12 @@ export function parseSessionState(value: unknown): SessionState {
     !isJsonObject(value.providers) || typeof value.providers.google !== 'boolean') {
     throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid session.')
   }
-  const user = value.user
+  const { user, guestId, transferredGuestId } = value
+  const validId = (id: unknown): id is string => typeof id === 'string' && /^[1-9]\d*$/.test(id)
+  if ((guestId !== undefined && (value.authenticated || !validId(guestId))) ||
+    (transferredGuestId !== undefined && (!value.authenticated || !validId(transferredGuestId)))) {
+    throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid guest workspace.')
+  }
   if (value.authenticated ?
     !isJsonObject(user) || typeof user.id !== 'string' || !user.id || typeof user.email !== 'string' || typeof user.displayName !== 'string' :
     user !== null) {
@@ -33,6 +38,8 @@ export function parseSessionState(value: unknown): SessionState {
   }
   return {
     authenticated: value.authenticated,
+    ...(guestId === undefined ? {} : { guestId }),
+    ...(transferredGuestId === undefined ? {} : { transferredGuestId }),
     user: isJsonObject(user) ? { id: user.id as string, email: user.email as string, displayName: user.displayName as string } : null,
     providers: { google: value.providers.google },
     authOrigin: value.authOrigin,

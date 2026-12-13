@@ -12,39 +12,37 @@ Vite serves `http://127.0.0.1:5173` and proxies `/api` to the deployed API at
 `https://tiktok.akva.club`. The proxy rewrites cookie domains and the `Origin`
 header so sessions and CSRF work from the local host.
 
-The public board opens immediately. Its account menu offers Google
-server-side OAuth for both signup and login, without a separate authentication page. It submits a real form to the canonical `authOrigin` returned by the session
-API and reads the confirmed session after the callback. Google sign-in is explicitly
-unavailable when its configuration is missing. No password form, browser provider SDK, or token-login
-endpoint is used. Credentials and provider tokens are never stored in localStorage.
-The API client validates session responses, reads current CSRF cookies, and reports
-transport or domain failures. Session loading and connection errors stay in the
-account menu and never replace the board. An expired session switches to guest drafts
-until the server confirms the current identity; protected server actions still
-require authentication.
+The app reads the [server session](../contracts/interfaces.md#guest-and-google-sessions)
+and opens a private guest workspace automatically when needed. It verifies
+the workspace before showing saved drafts, then loads conversation history.
+An expired session or sign-out opens a fresh workspace. Guest work is
+accessible while the session cookie is valid.
 
-The start screen accepts one link or a signed-in user’s audio upload. The server
-validates the source and retrieves its metadata. The `POST /api/intake/draft/` sequence
-opens a proposed campaign, its estimated EUR budget and all five cards. TikTok
-requires sign-in and displays the lookup price on the submit button. An error
-keeps the submitted link available for a deliberate retry.
+When Google is configured, the account menu offers optional sign-in. A form
+posts the current CSRF token to the canonical `authOrigin`. The app reads
+the new identity after the callback. Credentials and provider tokens stay
+out of localStorage.
+
+The start screen accepts a link or an audio upload. The server validates
+the source and retrieves its metadata. The `POST /api/intake/draft/` sequence
+opens a proposed campaign, its estimated EUR budget and all five cards.
+TikTok lookup prices appear on the submit button. An error keeps the
+submitted link available for a deliberate retry.
 
 Choose **skip the brief** to explore the board without a source. Each card
 explains what it does, why its data is missing and how to get started.
 **Add a link** returns to the project link field, including on the phone's
 Chat screen. Opening a guide makes no search or generation request.
 
-Guests keep signed proposals locally and can read each card's recommendation
-before signing in. Signed-in users receive a project ID,
-brief revision ID and conversation ID from that one submission. Signing in moves
-guest conversations to the account using the signed source and latest proposal.
+Each completed brief includes a project ID, revision ID and conversation ID.
+Google sign-in transfers guest work without another source lookup.
 The board chat keeps the conversation history and supports optional questions and
 edits. At viewport widths of 980px and above, cards open beside the chat. Each
 pane scrolls independently and the chat stays available during navigation.
 On narrower screens, cards open full width. Opening a card never sends a message.
 See [intake](../docs/intake.md).
 
-Each account card opens directly from a saved brief. Opening a card never starts
+Each campaign card opens directly from a saved brief. Opening a card never starts
 generation, paid discovery or a Chromium job. Paid actions show their credit cost.
 During AI requests a line moves across the top of the screen and stays visible
 until all pending model requests finish. The video panel above Credits tracks
@@ -67,7 +65,7 @@ announces completion once every scene is ready.
 | `src/api/types.ts` | Re-exports of the published contracts |
 | `src/projects/useProject.ts` | Loads the release's saved project for the sections |
 | `src/app/` | Application shell: `App.tsx` and `Sidebar.tsx` (release history, sections, archive) |
-| `src/sessions/persist.ts` | Account-scoped browser draft state |
+| `src/sessions/persist.ts` | Workspace-specific browser draft state |
 | `src/board/` | Release intake, source previews, and board navigation |
 | `src/browser/` | Live Chromium frames, controls, source captures, and response validation |
 | `src/intake/` | Validates proposals and syncs conversations and optional edits |
@@ -84,9 +82,10 @@ Each domain keeps its stylesheet next to its components; `src/styles.css` only s
 Use the [live HTTP checks](../docs/testing.md) for runtime acceptance.
 The parser checks below cover isolated regressions.
 
-With Vite running, run `uv run python -m scripts.check_board_preview` from
-the repository root to check all five guides and the connector positions in
-Playwright Chromium. Use `--channel chrome` to run with installed Chrome.
+Run `uv run python -m scripts.check_board_preview --url http://127.0.0.1:5173/`
+against an isolated frontend and backend to check the guides and connectors.
+Each browser context creates a guest workspace, so use a disposable database.
+Use `--channel chrome` to run with installed Chrome.
 
 Run the production build and focused regression checks:
 

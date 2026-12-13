@@ -38,8 +38,9 @@ separate bearer token.
 | --- | --- |
 | `GET /api/health/` | Checks PostgreSQL. Returns 200 on success or 503 if unavailable. |
 | `GET /api/session/`, `DELETE /api/session/` | Read identity and provider availability or log out. [Google setup](setup.md#configure-google-sign-in) |
-| `POST /api/intake/draft/`, `POST /api/intake/` | Advance a signed draft or answer a guest turn. [Intake](intake.md) |
-| `/api/conversations/` | Store account conversations, messages and facts. [Types](../contracts/types/intake.ts) |
+| `POST /api/session/guest/` | Start or reuse a [private workspace](../contracts/interfaces.md#guest-and-google-sessions) with full campaign access. |
+| `POST /api/intake/draft/`, `POST /api/intake/` | Advance a signed draft or analyze a task. [Intake](intake.md) |
+| `/api/conversations/` | Store workspace conversations, messages and facts. [Types](../contracts/types/intake.ts) |
 | `POST /api/graphql/` | Read projects and history or change briefs, creators, budgets, plans, research and video. [Schema](../contracts/graphql/) |
 | `GET /api/projects/{id}/export?format=md` | Download the owned project's saved data. JSON is the default. Export reads the database without provider calls. |
 | `POST /api/uploads/`, `GET /api/uploads/{id}/audio/` | Store one audio file or read the owner's copy. |
@@ -69,7 +70,7 @@ a browser lease and a video job claim each have [different recovery rules](deplo
 
 ## Browser research
 
-A signed-in artist can watch a source search during intake or use Marketing
+Any artist can watch a source search during intake or use Marketing
 to guide one. A submitted job and its outbox entry are stored together.
 The worker opens an isolated session, records ordered events and saves
 the original page and a text excerpt. Treat excerpts as external data.

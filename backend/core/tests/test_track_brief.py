@@ -251,7 +251,7 @@ class TrackBriefTests(TestCase):
         self.chats = ConversationService(self.service)
         self.link = IntakeRequest(messages=[{"role": "user", "content": track().url}])
 
-    def test_guest_gets_a_complete_proposal_without_working_through_a_form(self) -> None:
+    def test_stateless_request_gets_a_complete_proposal_without_a_form(self) -> None:
         """Return a budget and all card actions from one link while preserving source facts."""
         answer = drafted(self.service, self.link)
         self.assertEqual(answer.brief.genre, "Indie pop")
@@ -682,7 +682,7 @@ class TrackBriefTests(TestCase):
 
 
 class PaidTrackConsentTests(TestCase):
-    def test_paid_inspection_requires_an_account_and_explicit_consent_before_io(self) -> None:
+    def test_paid_inspection_requires_a_session_and_explicit_consent_before_io(self) -> None:
         """Anonymous or unconfirmed requests must not charge credits or run the model."""
         generator, reader = Mock(), Mock()
         service = IntakeService(generator, reader)

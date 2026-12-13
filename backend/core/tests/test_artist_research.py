@@ -266,7 +266,7 @@ class ArtistResearchTests(TestCase):
         self.assertEqual(result.artist, source.artist)
         self.assertEqual([page.url for page in result.artist_sources], [source.url])
 
-    def test_guests_do_not_launch_a_browser_and_cannot_supply_sources(self) -> None:
+    def test_stateless_drafts_do_not_launch_a_browser_or_accept_supplied_sources(self) -> None:
         """Only server-verified pages can enter a signed draft."""
         self.reader.inspect.return_value = track()
         messages = [{"role": "user", "content": track().url}]

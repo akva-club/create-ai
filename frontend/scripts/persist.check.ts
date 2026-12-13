@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { syncConversations } from '../src/intake/conversations.ts'
 import {
   accountChats, addSection, chats, deleteSection, getVersion, load, moveToSection, newChat,
-  parseStore, save, scopeToUser, storedSession, subscribe,
+  moveGuestHistory, parseStore, save, scopeToUser, sections, storedSession, subscribe,
 } from '../src/sessions/persist.ts'
 
 const release = { title: 'Night drive', url: 'https://open.spotify.com/track/x', cover: 'https://i.scdn.co/a.jpg', source: 'Spotify', artistHint: null }
@@ -55,6 +55,7 @@ const storage = new Map<string, string>()
 Object.defineProperty(globalThis, 'localStorage', { value: {
   getItem(key: string): string | null { return storage.get(key) ?? null },
   setItem(key: string, value: string): void { storage.set(key, value) },
+  removeItem(key: string): void { storage.delete(key) },
 } })
 save({ text: 'Guest draft' })
 assert.equal(scopeToUser('account-a'), true)
@@ -126,3 +127,18 @@ deleteSection(sectionId)
 assert.equal(chats().find(chat => chat.id === remote.id)?.section, null)
 assert.equal(changes.length, 2)
 console.log('sidebar sections and subscriptions: ok')
+
+scopeToUser('guest-workspace')
+save(talk)
+const folder = addSection('New music')
+moveToSection(chats()[0].id, folder)
+scopeToUser('account-c')
+moveGuestHistory('guest-workspace')
+moveGuestHistory('guest-workspace')
+assert.equal(load().conversation?.id, 'c1')
+assert.equal(chats().length, 3)
+assert.equal(chats().find(chat => chat.active)?.section, folder)
+assert.deepEqual(sections(), [{ id: folder, name: 'New music' }])
+scopeToUser('guest-workspace')
+assert.equal(chats().length, 0)
+console.log('guest transfer: ok')

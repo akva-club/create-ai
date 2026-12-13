@@ -13,7 +13,7 @@ and transcribes lyrics.
 | [Backend](../backend/core/) | Python, Django | Domain modules manage projects, briefs, creators, campaigns, marketing and video production. |
 | [APIs](architecture.md#request-paths) | Strawberry GraphQL, Django HTTP views | GraphQL handles project queries and campaign edits. HTTP endpoints handle sign-in, uploads, research controls and media transfers. |
 | [Live updates](../backend/asgi.py) | Uvicorn, Django Channels, WebSockets | Uvicorn runs the ASGI application. The research viewer receives browser events and frames over WebSockets. |
-| [Authentication](setup.md#configure-google-sign-in) | Google OAuth, django-allauth, Django sessions | Google handles sign-in. Django sessions identify the account on subsequent requests. |
+| [Authentication](setup.md#configure-google-sign-in) | Django sessions, django-allauth, Google OAuth | Django sessions identify each guest or account. Optional Google sign-in keeps projects accessible across devices. |
 | [Storage](../compose.yaml) | PostgreSQL, persistent file storage | PostgreSQL stores project revisions, job state and credit records. The server stores media and browser artifacts on disk. |
 
 ## AI and media

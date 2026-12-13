@@ -2,11 +2,14 @@
 
 import tempfile
 from http.cookiejar import Cookie
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
 from django.test import Client, LiveServerTestCase, override_settings
 
+from backend.core.application import credit_ledger, provider_keys
+from backend.core.tests.helpers import wav_bytes
 from scripts.http_client import HttpClient
 
 
@@ -102,6 +105,90 @@ class AccountHttpTests(LiveServerTestCase):
         self.assertEqual(denied.status, 405)
         self.assertFalse(self.http.request("/api/session/").body["authenticated"])
         self.assertEqual(get_user_model().objects.count(), 2)
+
+    @override_settings(SCRAPECREATORS_API_KEYS=("isolated-ledger-only",))
+    def test_guest_sessions_support_repeated_links_and_isolate_resources(self) -> None:
+        """Use real session cookies across project, upload, chat, browser and credit requests."""
+        for cached in (credit_ledger, provider_keys):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
+        path = "/api/session/guest/"
+        self.assertEqual(self.http.request(path).status, 405)
+        self.assertEqual(self.http.request(path, method="POST", csrf=False).status, 403)
+        injected = self.http.request(path, method="POST", payload={"guestId": str(self.owner.pk)})
+        self.assertEqual(injected.status, 400)
+        self.assertEqual(User.objects.count(), 2)
+        workspace = self.http.request(path, method="POST")
+        self.assertEqual(workspace.status, 200)
+        self.assertFalse(workspace.body["authenticated"])
+        self.assertIsNone(workspace.body["user"])
+        guest_id = workspace.body["guestId"]
+        self.assertFalse(User.objects.get(pk=guest_id).has_usable_password())
+        self.assertEqual(self.http.request(path, method="POST").body, workspace.body)
+        self.assertEqual(self.http.request("/api/session/").body, workspace.body)
+        self.assertEqual(User.objects.count(), 3)
+        for index in range(6):
+            project = self.http.request(
+                "/api/graphql/",
+                method="POST",
+                payload={
+                    "query": "mutation($i:CreateProjectInput!){createProject(input:$i){id}}",
+                    "variables": {
+                        "i": {
+                            "title": f"Track {index}",
+                            "artist": "Artist",
+                            "tags": [],
+                            "sourceUrl": f"https://example.com/track/{index}",
+                        }
+                    },
+                },
+            )
+            self.assertNotIn("errors", project.body)
+        query = {"query": "{ projects { id } providerQuota { creditsCharged } }"}
+        data = self.http.request("/api/graphql/", method="POST", payload=query).body["data"]
+        self.assertEqual(len(data["projects"]), 6)
+        self.assertEqual(data["providerQuota"]["creditsCharged"], 0)
+        upload = self.http.upload(
+            "/api/uploads/",
+            field="file",
+            filename="song.wav",
+            content=wav_bytes(),
+            content_type="audio/wav",
+        )
+        audio = f"/api/uploads/{upload.body['uploadId']}/audio/"
+        self.assertEqual(self.http.download(audio).content, wav_bytes())
+        chat = self.http.request("/api/conversations/", method="POST", payload={"messages": []})
+        self.assertEqual(chat.status, 201)
+        job = self.http.request(
+            "/api/browser/",
+            method="POST",
+            payload={"target": "https://example.com/", "key": str(uuid4())},
+        )
+        self.assertEqual(job.status, 202)
+        resources = [f"/api/browser/{job.body['id']}/", f"/api/conversations/{chat.body['id']}/"]
+        other = HttpClient(self.live_server_url)
+        other.request("/api/session/")
+        self.assertNotEqual(other.request(path, method="POST").body["guestId"], guest_id)
+        for resource in resources:
+            self.assertEqual(self.http.request(resource).status, 200)
+            self.assertEqual(other.request(resource).status, 404)
+        self.assertEqual(other.download(audio).status, 404)
+        self.assertEqual(
+            other.request("/api/graphql/", method="POST", payload=query).body["data"]["projects"],
+            [],
+        )
+        ended = self.http.request("/api/session/", method="DELETE")
+        self.assertNotIn("guestId", ended.body)
+        self.assertNotEqual(self.http.request(path, method="POST").body["guestId"], guest_id)
+        self.assertEqual(self.http.download(audio).status, 404)
+
+    def test_guest_start_preserves_an_existing_account(self) -> None:
+        """Never replace a Google session if another tab already completed sign-in."""
+        owner = self.account_http(self.owner)
+        state = owner.request("/api/session/guest/", method="POST").body
+        self.assertEqual(state["user"]["id"], str(self.owner.pk))
+        self.assertNotIn("guestId", state)
+        self.assertEqual(User.objects.count(), 2)
 
     def test_real_provider_start_requires_csrf_before_authentication(self) -> None:
         """Reject missing tokens and untrusted origins on actual OAuth start requests."""

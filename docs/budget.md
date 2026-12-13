@@ -1,8 +1,8 @@
 # Budget a campaign
 
 Open **Budget** to set a total, hold back a reserve and divide the rest among
-creators, Spark Ads, production and promotion pages. Guests can try a temporary
-split. Sign in to save creator packages, expenses and assumptions.
+creators, Spark Ads, production and promotion pages. Guests can save the
+split, creator packages, expenses and assumptions in their project.
 
 ## Compare the same €500 budget
 
@@ -22,7 +22,7 @@ Adjust the split or exclude a package before saving.
 
 The **Budget advisor** uses the saved brief and known package costs.
 Previewing its suggestion changes the draft. **Save budget** applies it.
-A direct request in [account chat](intake.md#discuss-or-revise-the-brief)
+A direct request in [project chat](intake.md#discuss-or-revise-the-brief)
 can also save a split. The same cost limits apply to both paths.
 
 ## Where the first estimate comes from

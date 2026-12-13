@@ -2,7 +2,7 @@
 
 **HACKSTAGE hackathon submission** · AKVA CLUB · [Open the live demo](https://tiktok.akva.club/)
 
-[Full feature list](docs/features.md) · [Technology stack](docs/tech-stack.md) · [How we built it with AI](docs/prompt-history/README.md) · [Project documentation](docs/README.md)
+[Full feature list](docs/features.md) · [Technology stack](docs/tech-stack.md) · [How we built it with AI](docs/prompt-history/README.md) · [Project documentation](docs/README.md) · [Dependencies and fixtures](docs/notices.md)
 
 GO TO TRENDS helps independent artists and creators plan a TikTok campaign
 from a song or video link.
@@ -22,9 +22,13 @@ add a collaboration to your calendar and turn the script into a 15-second video.
    **Balanced** sets aside €200 for creators, €80 for ads, €80 for production
    and €40 for promotion pages.
 
-Select **skip the brief** to preview the board without a link or an account.
-Sign in with Google to save a project, upload an MP3 or WAV file, or start
-from a TikTok link. The app shows the credit cost before each paid search.
+Use every campaign tool as a guest, including MP3 and WAV uploads, TikTok
+lookups and video generation. There is no guest link quota. The app shows
+the credit cost before each paid search. Select **skip the brief** to
+explore the board before adding a source.
+
+Guest projects are saved for your current browser session. Sign in with
+Google before the session expires to keep them and access them on other devices.
 
 ## Campaign tools
 

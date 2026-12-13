@@ -158,8 +158,8 @@
 
 ## 11. Workspace and project management
 
-- Sign in with Google.
-- Explore the app as a guest.
+- Use every campaign tool as a guest without a guest link quota.
+- Sign in with Google to keep guest projects and open them on other devices.
 - Work in a personal workspace.
 - Manage multiple music releases.
 - Navigate campaign tools on an interactive board.

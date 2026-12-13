@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { getApiClient } from '../api/client'
 import type { SessionState } from '../api/types'
-import { load, scopeToUser } from './persist'
+import { load, moveGuestHistory, scopeToUser } from './persist'
 import { syncConversations } from '../intake/conversations'
 import { callbackMessage, SESSION_EXPIRED_EVENT } from './contracts'
 
-// The last confirmed account: the board opens with its saved drafts before the session check returns.
+// Other tabs use this change notification to recheck the session with the server.
 const LAST_ACCOUNT_KEY = 'akva:account'
 
 /** Remove account-specific board state when the authoritative server session changes. */
@@ -34,36 +34,28 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   const [signingIn, setSigningIn] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  // Drafts shown on the board: the last account at first, then whatever the server confirms.
-  const [scope, setScope] = useState(() => {
-    const saved = localStorage.getItem(LAST_ACCOUNT_KEY)
-    changeAccount(saved)
-    return saved
-  })
+  const scope = session?.user?.id ?? session?.guestId
   // Bumped when the sync replaced the open draft, so the board reopens on it.
   const [synced, setSynced] = useState(0)
 
   useEffect(() => {
     let active = true
     if (location.pathname === '/auth/callback') history.replaceState(null, '', '/')
-    api.session().then(async (state) => {
+    api.workspace().then(async (state) => {
       if (!active) return
-      const userId = state.user?.id ?? null
-      if (userId) localStorage.setItem(LAST_ACCOUNT_KEY, userId)
-      else localStorage.removeItem(LAST_ACCOUNT_KEY)
+      const userId = state.user?.id ?? state.guestId!
       changeAccount(userId)
-      setScope(userId)
+      if (state.transferredGuestId) moveGuestHistory(state.transferredGuestId)
+      localStorage.setItem(LAST_ACCOUNT_KEY, userId)
       setSession(state)
       setConnectionError('')
-      if (!state.user) return
-      // The board is already open; the sync adds the account's stored conversations in the background.
-      const open = load()
+      const open = load().conversation?.id
       try {
-        await syncConversations(api)
+        await syncConversations(api, () => active)
       } catch (failure: unknown) {
-        if (active) setError(`Conversations were not synced with your account. ${failure instanceof Error ? failure.message : 'The request failed.'}`)
+        if (active) setError(`Conversations could not be synced. ${failure instanceof Error ? failure.message : 'The request failed.'}`)
       }
-      if (active && load() !== open) setSynced((value) => value + 1)
+      if (active && load().conversation?.id !== open) setSynced((value) => value + 1)
     }).catch((failure: unknown) => {
       if (active) setConnectionError(failure instanceof Error ? failure.message : 'Session request failed.')
     })
@@ -71,32 +63,36 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   }, [api, attempt])
 
   useEffect(() => {
-    /** Clear private drafts while checking the session, retaining the public board. */
+    /** Clear private drafts while checking the new session. */
     function refresh(): void {
       changeAccount(null)
-      localStorage.removeItem(LAST_ACCOUNT_KEY)
-      setScope(null)
       setSession(null)
       setConnectionError('')
       setSigningIn(false)
       setAttempt((value) => value + 1)
     }
-    /** Record a rejected protected API action; the sign-in menu opens only on user request. */
+    /** Open a fresh workspace without replaying the rejected action. */
     function expired(): void {
       refresh()
-      setError('Sign in to save changes to your account.')
+      setError('Your previous session expired. Check your workspace before trying again.')
     }
     /** Recheck authentication when the browser restores an earlier page from its cache. */
     function restored(event: PageTransitionEvent): void {
       if (event.persisted) refresh()
     }
+    /** Recheck a changed identity before showing another tab's workspace. */
+    function switched(event: StorageEvent): void {
+      if (event.key === LAST_ACCOUNT_KEY && scope && event.newValue !== scope) refresh()
+    }
     window.addEventListener(SESSION_EXPIRED_EVENT, expired)
     window.addEventListener('pageshow', restored)
+    window.addEventListener('storage', switched)
     return () => {
       window.removeEventListener(SESSION_EXPIRED_EVENT, expired)
       window.removeEventListener('pageshow', restored)
+      window.removeEventListener('storage', switched)
     }
-  }, [])
+  }, [scope])
 
   /** Submit the latest CSRF token through a real top-level provider form navigation. */
   function signIn(event: FormEvent<HTMLFormElement>): void {
@@ -117,11 +113,11 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
     setSigningOut(true)
     setError('')
     try {
-      const state = await api.logout()
+      await api.logout()
       changeAccount(null)
       localStorage.removeItem(LAST_ACCOUNT_KEY)
-      setScope(null)
-      setSession(state)
+      setSession(null)
+      setAttempt((value) => value + 1)
     } catch (failure: unknown) {
       setError(failure instanceof Error ? failure.message : 'Sign out failed.')
     } finally {
@@ -140,20 +136,20 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
   }, [])
 
   return <>
-    <Fragment key={`${scope ?? 'guest'}:${synced}`}>{children}</Fragment>
-    <aside ref={menu} className="account-menu" data-guest={scope === null || undefined} aria-label="Account">
+    {scope && <Fragment key={`${scope}:${synced}`}>{children}</Fragment>}
+    <aside ref={menu} className="account-menu" data-guest={!session?.user || undefined} aria-label="Account">
       {session?.user ? <>
         <span>{session.user.displayName || session.user.email}</span>
         <button className="btn-ghost" disabled={signingOut} onClick={signOut}>Sign out</button>
         {error && <p role="alert">{error}</p>}
       </> : !session && !connectionError ? <span className="skeleton account-skeleton" role="status" aria-label="Checking your session" /> : <>
-        <form action={session ? `${session.authOrigin}/api/session/google/` : undefined} method="POST" onSubmit={signIn}>
+        {session?.providers.google && <form action={`${session.authOrigin}/api/session/google/`} method="POST" onSubmit={signIn}>
           <input type="hidden" name="csrfmiddlewaretoken" />
-          <button className="btn-ghost account-provider" disabled={!session?.providers.google || signingIn} aria-describedby={session && !session.providers.google ? 'google-unavailable' : undefined}>
+          <button className="btn-ghost account-provider" disabled={signingIn} aria-describedby="guest-access">
             <GoogleIcon />
             <span className="account-provider-label">{signingIn ? 'Connecting to Google…' : 'Sign in with Google'}</span>
           </button>
-        </form>
+        </form>}
         {connectionError && <>
           <p role="alert">{connectionError}</p>
           <button className="btn-ghost" onClick={() => {
@@ -161,7 +157,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
             setAttempt((value) => value + 1)
           }}>Retry</button>
         </>}
-        {session && !session.providers.google && <p id="google-unavailable">Google sign-in is currently unavailable.</p>}
+        {session?.guestId && <p id="guest-access">Guest projects stay in this browser session.{session.providers.google && ' Sign in to keep them across devices.'}</p>}
         {error && <p role="alert">{error}</p>}
       </>}
     </aside>

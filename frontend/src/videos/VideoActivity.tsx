@@ -5,7 +5,7 @@ import type { Project, TemplateSourceInput, VideoTemplate } from '../api/types'
 import { Toast } from '../common/Toast'
 import { useExit } from '../common/ui'
 import type { ProjectState } from '../projects/useProject'
-import { accountKey, chatOfProject, signedIn } from '../sessions/persist'
+import { accountKey, chatOfProject } from '../sessions/persist'
 import { SCENE_NAMES, active, pending, queued, updateProgress, type GenerationState, type VideoProgress } from './progress'
 
 const POLL_MS = 5000
@@ -40,7 +40,6 @@ export function useVideoActivity(): VideoActivity {
 /** Restore only saved batches that still belong to this account's project history. */
 function restore(key: string): GenerationState {
   const empty = { rows: [], notices: [] }
-  if (!signedIn()) return empty
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (!Array.isArray(saved)) return empty
@@ -95,7 +94,6 @@ export function VideoActivityProvider({ children, openElsewhere }: {
   }, [])
 
   useEffect((): void => {
-    if (!signedIn()) return
     try {
       localStorage.setItem(key, JSON.stringify(rows.filter(row => row.templateId)))
     } catch {

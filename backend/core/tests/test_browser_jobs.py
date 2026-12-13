@@ -69,8 +69,9 @@ class BrowserJobTests(TransactionTestCase):
             submit(self.owner, BrowserRequest(target="another query", key=self.request.key))
         with self.assertRaisesMessage(DomainError, "not found"):
             owned(self.other, job.id)
-        with self.assertRaisesMessage(DomainError, "Sign in"):
+        with self.assertRaises(DomainError) as missing_session:
             submit(AnonymousUser(), self.request)
+        self.assertEqual(missing_session.exception.code, "AUTH_REQUIRED")
 
     def test_cancel_before_delivery_prevents_execution(self) -> None:
         """Cancelling queued work must survive delayed or duplicate broker delivery."""

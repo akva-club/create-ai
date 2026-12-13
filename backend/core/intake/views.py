@@ -1,4 +1,4 @@
-"""CSRF-protected task analysis for guests and stored conversations for accounts."""
+"""CSRF-protected task analysis and stored workspace conversations."""
 
 from datetime import date
 from uuid import UUID
@@ -66,7 +66,7 @@ def parsed[T: BaseModel](request: HttpRequest, contract: type[T], message: str) 
 
 
 def analyze(request: HttpRequest) -> JsonResponse:
-    """Return a guest proposal or create a release for the signed-in account."""
+    """Analyze a standalone request or discuss a signed proposal."""
     if request.method != "POST":
         return method_error(["POST"])
     try:

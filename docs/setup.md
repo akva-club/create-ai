@@ -83,6 +83,10 @@ is explicit and can incur model charges.
 
 ## Configure Google sign-in
 
+Google is optional. Guests have full access to the configured campaign
+tools. On a successful Google login, the server transfers projects, chats,
+uploads and browser jobs from the current guest session to the account.
+
 1. Keep `AUTH_BACKEND_ORIGIN=http://127.0.0.1:8000` and
    `AUTH_FRONTEND_ORIGIN=http://127.0.0.1:5173`. Leave `AUTH_COOKIE_DOMAIN`
    empty for this single host. Use `127.0.0.1` consistently.

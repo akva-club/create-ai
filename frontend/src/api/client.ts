@@ -67,6 +67,7 @@ export type CampaignAction =
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
 class ApiClient {
   readonly ai = new AiActivity()
+  private workspaceId?: string
 
   constructor(private readonly baseUrl: string) {}
 
@@ -115,15 +116,24 @@ class ApiClient {
     return result.data
   }
 
-  /** Read the actual server session and obtain its CSRF cookie. */
-  async session(): Promise<SessionState> {
-    return parseSessionState(await this.request<unknown>('/session/'))
+  /** Serialize the first CSRF exchange across tabs so they share one workspace. */
+  async workspace(): Promise<SessionState> {
+    const open = async (): Promise<SessionState> => {
+      const state = parseSessionState(await this.request<unknown>('/session/'))
+      if (state.user || state.guestId) return state
+      return parseSessionState(await this.request<unknown>('/session/guest/', 'POST'))
+    }
+    const state = await (navigator.locks ? navigator.locks.request('akva:workspace', open) : open())
+    this.workspaceId = state.user?.id ?? state.guestId
+    if (!this.workspaceId) throw new DomainError('INVALID_RESPONSE', 'The workspace could not be opened.')
+    return state
   }
 
   /** Terminate the server session with its current CSRF token. */
   async logout(): Promise<SessionState> {
     const state = parseSessionState(await this.request<unknown>('/session/', 'DELETE'))
-    if (state.authenticated) throw new DomainError('INVALID_RESPONSE', 'The server did not end the session.')
+    if (state.authenticated || state.guestId) throw new DomainError('INVALID_RESPONSE', 'The server did not end the session.')
+    this.workspaceId = undefined
     return state
   }
 
@@ -167,13 +177,19 @@ class ApiClient {
 
   /** Start a campaign brief from the link, or run its next step; each call makes at most one model request. */
   async draftBrief(input: BriefDraftRequest, signal: AbortSignal): Promise<BriefDraftResponse> {
-    if ('messages' in input) await this.session()
+    // The intake API also accepts stateless links. Never start one after the workspace expires.
+    if ('messages' in input) {
+      const state = parseSessionState(await this.request<unknown>('/session/', 'GET', undefined, 15000, signal))
+      if (!this.workspaceId || this.workspaceId !== (state.user?.id ?? state.guestId)) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+        throw new DomainError('AUTH_REQUIRED', 'The workspace changed. Please submit the link again.')
+      }
+    }
     return parseDraftResponse(await this.ai.track(this.request<unknown>('/intake/draft/', 'POST', input, RELEASE_TIMEOUT_MS, signal)))
   }
 
   /** Submit a user-initiated message in the current release, or a link that is not a track. */
   async analyzeIntake(input: IntakeRequest, signal: AbortSignal): Promise<IntakeResponse> {
-    await this.session()
     return parseIntakeResponse(await this.ai.track(this.request<unknown>('/intake/', 'POST', input, RELEASE_TIMEOUT_MS, signal)))
   }
 

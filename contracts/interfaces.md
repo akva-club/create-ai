@@ -19,6 +19,21 @@ matchClipsToLyrics, fetchSoundtrack, and renderVideo.
 messages are English. HTTP writes retain CSRF protection. Domain edits verify the
 session and project ownership; foreign and unknown resources have identical errors.
 
+## Guest and Google sessions
+
+`GET /api/session/` returns the [session state](types/sessions.ts) and sets
+the CSRF cookie. When both `user` and `guestId` are absent or null, send a
+bodyless `POST /api/session/guest/` with the current `X-CSRFToken`. Repeating
+the request keeps the active workspace. Read the updated CSRF cookie on writes.
+
+Guests receive `authenticated: false`, `user: null` and a `guestId` for local
+storage. The HTTP-only session cookie identifies the owner for HTTP and
+WebSocket operations. Both guests and Google users can use every campaign tool.
+Google sign-in transfers the active guest's work to the verified account.
+The new session includes `transferredGuestId` so this browser can move the
+matching sidebar folders and selected project into the account history.
+`DELETE /api/session/` ends either session and requires CSRF.
+
 ## Campaign budgets
 
 `Project.budget.version` is an opaque concurrency token for the current brief,
@@ -166,7 +181,8 @@ For a null promotion send the user's choice with the draft token. Each generatio
 step makes one model call. The finished `result` includes the selected promotion
 on the brief. GraphQL exposes it as `BriefRevision.promotion`.
 `POST /api/intake/` accepts bounded conversations and standalone profile analysis.
-Both require CSRF. Guest replies include a signed continuation. Account submissions create a
-project, brief revision and conversation, returning their IDs. The conversation
+Both require CSRF. Completed workspace submissions create a project, brief revision
+and conversation, returning their IDs. Stateless proposals use a signed continuation.
+The conversation
 payload includes the current release. A message on that conversation requires
 the current revision ID. See [the intake contract](../docs/intake.md).

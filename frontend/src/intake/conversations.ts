@@ -33,24 +33,25 @@ export function conversationSession(conversation: Conversation): Pick<Session, '
   }
 }
 
-/**
- * After sign-in, store this browser's conversations in the account and show the account's
- * other conversations here. Guest chats move into the account once stored.
- */
-export async function syncConversations(api: ConversationApi): Promise<void> {
+/** Import browser drafts and restore server conversations only while the workspace is active. */
+export async function syncConversations(api: ConversationApi, active: () => boolean = () => true): Promise<void> {
   for (const chat of guestConversations()) {
     const stored = await api.startConversation(importable(chat.session.intake!.messages), chat.session.intake?.result?.sourceToken ?? undefined)
+    if (!active()) return
     adoptGuestChat(chat, { ...chat.session, ...conversationSession(stored) })
   }
   for (const chat of accountChats()) {
     if (!chat.session.intake || chat.session.conversation) continue
     const stored = await api.startConversation(importable(chat.session.intake.messages), chat.session.intake.result?.sourceToken ?? undefined)
+    if (!active()) return
     updateChat(chat.id, conversationSession(stored))
   }
   const known = new Set(accountChats().map((chat) => chat.session.conversation?.id))
   for (const summary of await api.conversations()) {
+    if (!active()) return
     if (known.has(summary.id) || !summary.messageCount) continue
     const conversation = await api.conversation(summary.id)
+    if (!active()) return
     addChat({ text: '', ...conversationSession(conversation) }, Date.parse(conversation.createdAt))
   }
 }

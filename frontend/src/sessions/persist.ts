@@ -153,12 +153,9 @@ export function scopeToUser(userId: string | null): boolean {
   return true
 }
 
-/** Whether drafts belong to a signed-in account rather than this browser's guest history. */
-export const signedIn = (): boolean => account !== null
-
-/** Keep public browser drafts separate from every authenticated account's history. */
-export function accountKey(key: string): string {
-  return account === null ? key : `${key}:${encodeURIComponent(account)}`
+/** Keep every workspace's drafts and video activity separate. */
+export function accountKey(key: string, owner = account): string {
+  return owner === null ? key : `${key}:${encodeURIComponent(owner)}`
 }
 
 /** Read only the active identity’s history on first access. */
@@ -170,14 +167,36 @@ function db(): Store {
 const chat = (id: string): Chat | undefined => db().chats.find((c) => c.id === id)
 
 /** Persist the active account history and notify the sidebar of changes. */
-function write(): void {
+function write(): boolean {
   version++
   listeners.forEach((f) => f())
   try {
     localStorage.setItem(accountKey(HKEY), JSON.stringify(store))
+    return true
   } catch {
     // Quota/private mode: the stage just won't survive a reload, the page keeps working.
+    return false
   }
+}
+
+/** Move folders and local chat state only after the server confirmed the guest transfer. */
+export function moveGuestHistory(guestId: string): void {
+  if (!account || account === guestId) return
+  const key = accountKey(HKEY, guestId)
+  const raw = localStorage.getItem(key)
+  if (!raw) return
+  const guest = parseStore(raw)
+  const target = db()
+  const known = new Set(target.chats.map(c => c.session.conversation?.id))
+  for (const section of guest.sections) {
+    if (!target.sections.some(s => s.id === section.id)) target.sections.push(section)
+  }
+  for (const item of guest.chats) {
+    if (!item.session.conversation || known.has(item.session.conversation.id)) continue
+    target.chats.push(item)
+    if (item.id === guest.cur) target.cur = item.id
+  }
+  if (write()) localStorage.removeItem(key)
 }
 
 /** Read the active draft without changing history. */
@@ -280,28 +299,28 @@ export function subscribe(listener: () => void): () => void {
 /** Provide a stable snapshot to React until the history changes. */
 export const getVersion = (): number => version
 
-/** The signed-in account's chats. */
+/** The current workspace's chats. */
 export const accountChats = (): readonly Chat[] => db().chats
 
-/** Change one chat of the signed-in account. */
+/** Change one chat of the current workspace. */
 export function updateChat(id: string, patch: Partial<Session>): void {
   const c = chat(id)
   if (c) c.session = { ...c.session, ...patch }
   write()
 }
 
-/** Add a chat to the signed-in account's history without opening it. */
+/** Add a chat to the current workspace's history without opening it. */
 export function addChat(session: Session, at: number): void {
   db().chats.push({ ...fresh(session), at })
   write()
 }
 
-/** Guest chats with a conversation, which move to an account after sign-in. */
+/** Browser-only conversations to import into the active workspace. */
 export function guestConversations(): Chat[] {
   return parseStore(localStorage.getItem(HKEY)).chats.filter((c) => c.session.intake)
 }
 
-/** Move a guest chat into the signed-in account's history. */
+/** Move a guest chat into the current workspace's history. */
 export function adoptGuestChat(guest: Chat, session: Session): void {
   const rest = parseStore(localStorage.getItem(HKEY))
   const wasCurrent = rest.cur === guest.id

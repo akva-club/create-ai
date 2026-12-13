@@ -26,6 +26,7 @@ from backend.core.integrations.ollama import GenerationResult
 from backend.core.integrations.scrapecreators.parsing import ResponseParser
 from backend.core.marketing.strategy import prompt
 from backend.core.projects.models import Project
+from backend.core.tests.helpers import csrf_client, csrf_headers
 from backend.core.tests.test_track_brief import TODAY, drafted, scripted_parts
 
 VIDEO = "https://www.youtube.com/watch?v=Nj6aM9ljdQU"
@@ -171,8 +172,35 @@ class PromotionTests(TestCase):
         self.caller.call.assert_called_once()
         self.generator.generate.assert_not_called()
 
-    def test_guest_lesson_survives_discussion(self) -> None:
-        """A guest edit should continue the same lesson without reading its source again."""
+    def test_guest_can_confirm_a_tiktok_lookup_and_save_the_entire_brief(self) -> None:
+        """Exercise the guest cookie through all draft steps with isolated external calls."""
+        browser = csrf_client()
+        workspace = browser.post(
+            "/api/session/guest/",
+            data=b"",
+            content_type="application/octet-stream",
+            **csrf_headers(browser),
+        ).json()
+        path = "/api/intake/draft/"
+        options = {"content_type": "application/json", **csrf_headers(browser)}
+        messages = [{"role": "user", "content": POST}]
+        self.caller.call.return_value.payload = {"aweme_detail": {"desc": "Local news from town"}}
+        with patch("backend.core.intake.views.intake_service", return_value=self.service):
+            denied = browser.post(path, {"messages": messages}, **options)
+            self.assertEqual(denied.json()["code"], "SPEND_CONFIRMATION_REQUIRED")
+            self.caller.call.assert_not_called()
+            step = browser.post(path, {"messages": messages, "allowPaidSources": True}, **options)
+            for _ in range(4):
+                self.assertEqual(step.status_code, 200, step.content)
+                step = browser.post(path, {"draftToken": step.json()["draft"]["token"]}, **options)
+        self.caller.call.assert_called_once()
+        result = step.json()["result"]
+        project = Project.objects.get(pk=result["projectId"], owner_id=workspace["guestId"])
+        self.assertEqual(str(project.conversation.pk), result["conversationId"])
+        self.assertEqual(str(project.briefs.get().pk), result["revisionId"])
+
+    def test_stateless_lesson_survives_discussion(self) -> None:
+        """A signed proposal can continue the same lesson without reading its source again."""
         with patch.object(
             self.reader, "_fetch", return_value={"title": "A pottery tutorial"}
         ) as fetch:

@@ -14,6 +14,7 @@ from backend.core.browser.contracts import BrowserControl, BrowserRequest, navig
 from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
 from backend.core.jobs.models import Job, JobCommand, JobEvent, Outbox
+from backend.core.sessions.services import authenticated
 
 TERMINAL = {Job.Status.SUCCEEDED, Job.Status.FAILED, Job.Status.CANCELLED, Job.Status.EXPIRED}
 
@@ -38,8 +39,7 @@ def event(job: Job, kind: str, data: JsonObject) -> None:
 
 def owned(actor: Actor, job_id: UUID, *, lock: bool = False) -> Job:
     """Read an owned job without exposing whether another account's identifier exists."""
-    if actor is None or not actor.is_authenticated:
-        raise DomainError("AUTH_REQUIRED", "Sign in with Google to research sources.")
+    authenticated(actor)
     query = Job.objects.select_for_update() if lock else Job.objects
     job = query.filter(pk=job_id, owner=actor).first()
     if job is None:
@@ -57,8 +57,7 @@ def submit(
     subject: str = "",
 ) -> Job:
     """Reserve capacity and create a replay-safe job and outbox atomically without network I/O."""
-    if actor is None or not actor.is_authenticated:
-        raise DomainError("AUTH_REQUIRED", "Sign in with Google to research sources.")
+    authenticated(actor)
     payload: JsonObject = {"target": request.target}
     if scope:
         payload.update(scope=scope, automatic=automatic)
