@@ -218,7 +218,7 @@ export function flight(g: Geo, a: Cam, b: Cam): { cams: Cam[]; D: number } {
     const s = width / w
     return { x: x - shift / s, y, s }
   })
-  return { cams, D: Math.min(1700, Math.max(1000, zi.duration * 0.7)) }
+  return { cams, D: Math.min(1350, Math.max(800, zi.duration * 0.56)) }
 }
 
 /** Reveal o ∈ [0,1]: the clip is shrunk, the page stretched back, so the crop shows without distortion. */
@@ -288,7 +288,7 @@ export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
 /** Card elements animated during the reveal. */
 export interface CardEls {
   root: HTMLElement
-  /** Light edge over the cover; fades during the flight. The shadow, stack and contact shadow are not animated:
+  /** Light edge over the cover; fades during the flight. The stack and contact shadow are not animated:
    *  Chrome rasterizes an animated element in .board at ×1/k·DPR, and blur shadows there cost 50–100 ms of GPU per frame
    *  (dropped frames and tile flicker). Kept static, they stay in the board layer and move off screen on their own. */
   shadow: HTMLElement[]
@@ -340,6 +340,34 @@ export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: nu
     ...c.hide.map((el) => el.animate(os.map((o) => ({ opacity: Math.max(0, 2 * (o - 0.5)) })), opts)),
     ...(c.peek ? [c.peek.animate(os.map((o) => ({ opacity: Math.max(0, 1 - o / PEEK_OUT) })), opts)] : []),
   ]
+}
+
+// The two sleeves stacked behind a card (.bshadow ::before / ::after, card.css) and where they scatter to when it opens.
+const SLEEVES = [
+  { pseudoElement: '::before', off: 'translate(45px,-20px) rotate(12deg) scale(0.96)' },
+  { pseudoElement: '::after', off: 'translate(-30px,-12px) rotate(-8deg) scale(0.98)' },
+]
+
+/** The sleeves' current transform and opacity; read it before body.flying drops their hover fan. */
+export function sleevePoses(card: HTMLElement): Keyframe[] {
+  const sleeve = card.querySelector('.bshadow')
+  if (!sleeve) return []
+  return SLEEVES.map(({ pseudoElement }) => {
+    const cs = getComputedStyle(sleeve, pseudoElement)
+    return { transform: cs.transform, opacity: cs.opacity }
+  })
+}
+
+/** Over a flight of `duration`: opening (out), the sleeves scatter lightly from `from` and dissolve; closing, they
+ *  gather back into `from`. Only transform and opacity; the animations hold their end state until cancelled. */
+export function dealSleeves(card: HTMLElement, from: Keyframe[], duration: number, out: boolean): Animation[] {
+  const sleeve = card.querySelector('.bshadow')
+  if (!sleeve) return []
+  return SLEEVES.map(({ pseudoElement, off }, n) => {
+    const away: Keyframe = { transform: off, opacity: 0 }
+    const frames = out ? [from[n], away] : [away, from[n]]
+    return sleeve.animate(frames, { pseudoElement, duration, easing: EASE_UI, fill: 'forwards' })
+  })
 }
 
 /** Pin the reveal inline (o=1) or remove inline styles (null → state o=0 from CSS variables). */

@@ -1,5 +1,4 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
 import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
 import type { ProjectState } from '../projects/useProject'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
@@ -33,15 +32,10 @@ export const SECTIONS: Section[] = [
 ]
 
 /** The same page for the card (mini) and for the open section. */
-export function SectionPage({ sec, mini, landed, onBack, navigate, project, data, projectId, brief }: { sec: Section; mini?: boolean; landed?: boolean; onBack?: () => void; navigate?(id: BriefSection): void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null }): ReactNode {
+export function SectionPage({ sec, mini, landed, navigate, project, data, projectId, brief }: { sec: Section; mini?: boolean; landed?: boolean; navigate?(id: BriefSection): void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null }): ReactNode {
   const { tiles, peek } = sec.summary(data ?? project?.project ?? null, brief)
   return (
     <div className="sec">
-      <nav className="sec-nav">
-        <button type="button" className="back" onClick={onBack} tabIndex={mini ? -1 : 0}>
-          <ArrowLeft size={15} /> Board
-        </button>
-      </nav>
       <header className="hero">
         {mini && <HeroArt section={sec.id} card />}
         <HeroArt key={sec.id} section={sec.id} />

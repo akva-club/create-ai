@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { ArrowLeft } from 'lucide-react'
 import { AskBox, type Release } from './AskBox'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
 import { sidebarWidths } from '../app/Sidebar'
-import { syncArt } from './HeroArt'
+import { crossFadeArt, syncArt } from './HeroArt'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
@@ -12,7 +13,7 @@ import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
   CARD_W, CHAT_MOVE, EASE_UI, SPLIT_WIDTH, animateReveal, askFrame, camPath, camTransform, cardEls, deckTransform, ease3, farTransform, finished, fitCam, flight, geometry,
-  linkPath, linkPoint, measure, reveal, setOpenInline, type Geo, type Poses, type Stage,
+  linkPath, linkPoint, measure, reveal, setOpenInline, sleevePoses, dealSleeves, type Geo, type Poses, type Stage,
 } from './engine'
 
 /** Compact cards have no camera flight, even when motion is enabled. */
@@ -26,27 +27,9 @@ let lastRow: RowPlace | null = null
 
 const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; brief: ReleaseBrief | BriefRevision | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
-  const tilt = (e: PointerEvent<HTMLDivElement>) => {
-    if (document.body.classList.contains('flying')) return
-    const r = e.currentTarget.getBoundingClientRect()
-    const t = e.currentTarget.firstElementChild as HTMLElement
-    const fx = (e.clientX - r.left) / r.width
-    const fy = (e.clientY - r.top) / r.height
-    t.style.setProperty('--tx', `${(fx - 0.5) * 12}deg`)
-    t.style.setProperty('--ty', `${-(fy - 0.5) * 12}deg`)
-    // Glare position in card px (CARD_W×g.cardH).
-    t.style.setProperty('--mx', `${fx * CARD_W}px`)
-    t.style.setProperty('--my', `${fy * g.cardH}px`)
-  }
   // Header glyphs speed up under the pointer; updatePlaybackRate keeps their place, unlike a new animation-duration.
   const drift = (e: PointerEvent<HTMLDivElement>, rate: number) =>
     e.currentTarget.querySelector('.ha-card')?.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(rate))
-  const untilt = (e: PointerEvent<HTMLDivElement>) => {
-    drift(e, 1)
-    const t = e.currentTarget.firstElementChild as HTMLElement
-    t.style.removeProperty('--tx')
-    t.style.removeProperty('--ty')
-  }
   return (
     <div
       ref={(el) => setRef(i, el)}
@@ -58,12 +41,11 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
       onPointerEnter={(e) => drift(e, 1.8)}
-      onPointerMove={tilt}
-      onPointerLeave={untilt}
+      onPointerLeave={(e) => drift(e, 1)}
     >
       <div className="bfloor" />
       <span className="compact-card" aria-hidden><span>0{i + 1}</span>{sec.title}</span>
-      <div className="tilt">
+      <div className="lift">
         <div className="bshadow" />
         <div className="clip">
           <div className="pg" inert>
@@ -107,6 +89,11 @@ export default function Board() {
   const poses = useRef<Poses[]>([])
   const flying = useRef(false)
   const openRef = useRef<number | null>(null)
+  // Header tabs stay clickable during animations: the tab picked last is opened once the current animation ends (pendingTab,
+  // through goToRef: goTo is declared after flyIn); a switch in progress hurries to its end along its own curve (switching).
+  const switching = useRef<(() => void) | null>(null)
+  const pendingTab = useRef<number | null>(null)
+  const goToRef = useRef<(j: number) => void>(() => {})
   const gRef = useRef(g)
   gRef.current = g
 
@@ -318,7 +305,9 @@ export default function Board() {
     const pg = page.current!
     pg.style.display = 'block'
     // The page backdrop takes over from the one the card carried through the flight, at the same frame.
-    syncArt(cards.current[openRef.current!]?.querySelector('.hero-art:not(.ha-card)'), pg.querySelector('.hero-art'))
+    const card = cards.current[openRef.current!]
+    syncArt(card?.querySelector('.hero-art:not(.ha-card)'), pg.querySelector('.hero-art'))
+    document.body.classList.add('page-over') // the page covers the board: card glyphs pause (board/styles/page.css)
     if (!board.current!.querySelector('.ask:focus-within')) pg.focus({ preventScroll: true })
     setLanded(true)
   }
@@ -332,6 +321,7 @@ export default function Board() {
     setOpen(i)
     const G = gRef.current
     const c = cardEls(el)
+    const fan = sleevePoses(el) // before body.flying lays the hover fan flat
     document.body.classList.add('flying')
     el.classList.add('open') // above neighbours and rounded via border-radius (board/styles/card.css)
     // The header tabs (page.css) start sliding in at this delay: halfway through the flight, at once without one.
@@ -357,8 +347,38 @@ export default function Board() {
       tint.current!.animate([{ opacity: 0 }, { opacity: 0.18 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
       ...c.shadow.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 0.6 * D, easing: EASE_UI, fill: 'forwards' })),
       ...animateReveal(c, G, poses.current[i], 0, 1, D),
+      ...crossFadeArt(el, D, true),
+      ...dealSleeves(el, fan, D, true),
     ]
+    // Halfway through the flight the section content mounts in the page, which shows only it (.arriving, page.css):
+    // each frame it rides on the card body and is clipped to the card, so it lands with the card instead of after it.
+    const pg = page.current!
+    const cardMain = el.querySelector<HTMLElement>('.page-main')!
+    let follow = 0
+    const ride = (): void => {
+      const main = pg.querySelector<HTMLElement>('.page-main')
+      if (main) {
+        // All reads before the writes: one style and layout pass per frame.
+        const r = cardMain.getBoundingClientRect()
+        const k = c.clip.getBoundingClientRect()
+        main.style.transform = `translate(${r.left - G.pageLeft - main.offsetLeft}px,${r.top - main.offsetTop}px) scale(${r.width / main.offsetWidth})`
+        pg.style.clipPath = `inset(${k.top}px ${innerWidth - k.right}px ${innerHeight - k.bottom}px ${k.left - G.pageLeft}px)`
+      }
+      follow = requestAnimationFrame(ride)
+    }
+    const arrive = setTimeout(() => {
+      pg.classList.add('arriving')
+      pg.style.display = 'block'
+      setLanded(true)
+      ride()
+    }, D / 2)
     await finished(anims)
+    clearTimeout(arrive)
+    cancelAnimationFrame(follow)
+    pg.classList.remove('arriving')
+    pg.style.clipPath = ''
+    const main = pg.querySelector<HTMLElement>('.page-main')
+    if (main) main.style.transform = ''
     if (!deck.current) return
     setOpenInline(c, gRef.current)
     tint.current!.style.opacity = '.18'
@@ -366,6 +386,9 @@ export default function Board() {
     anims.forEach((a) => a.cancel())
     showPage()
     flying.current = false
+    const next = pendingTab.current
+    pendingTab.current = null
+    if (next != null) goToRef.current(next)
   }, [])
 
   const flyOut = useCallback(async () => {
@@ -373,6 +396,7 @@ export default function Board() {
     const el = i != null ? cards.current[i] : null
     if (flying.current || i == null || !el) return
     flying.current = true
+    pendingTab.current = null
     const pg = page.current!
     if (pg.scrollTop > 0) {
       pg.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
@@ -381,11 +405,13 @@ export default function Board() {
         setTimeout(r, 600)
       })
     }
-    setLanded(false)
-    el.classList.add('closing') // the card cover backdrop fades back in during the return flight (board/styles/page.css)
+    // The section content and the back button fade out as the flight starts instead of vanishing; they unmount with the page in done().
+    pg.querySelector('.page-content')?.animate([{ opacity: 0 }], { duration: 220, easing: EASE_UI, fill: 'forwards' })
+    el.classList.add('closing') // the backdrop state at the end of the return flight (crossFadeArt, board/styles/page.css)
     const G = gRef.current
     const c = cardEls(el)
     syncArt(pg.querySelector('.hero-art'), el.querySelector('.hero-art:not(.ha-card)'))
+    document.body.classList.remove('page-over') // card glyphs run again, this card's from the page's frame
     const done = () => {
       setOpenInline(c, null)
       pg.style.display = ''
@@ -393,6 +419,7 @@ export default function Board() {
       document.body.classList.remove('flying')
       el.classList.remove('open', 'closing')
       openRef.current = null
+      setLanded(false)
       setOpen(null)
       flying.current = false
     }
@@ -404,17 +431,19 @@ export default function Board() {
 
     const a = fitCam(G, i)
     const { cams, D } = flight(G, a, G.overview)
-    // The header tabs slide back up, last one first, within the first half of the flight.
+    // Within the first half of the flight the header tabs slide back up, last one first, and the back button slides out left.
     const tabs = [...document.querySelectorAll<HTMLElement>('.sec-tabs .sec-tab')]
     const step = 40
     const up = Math.max(150, D / 2 - (tabs.length - 1) * step)
-    // Not cancelled at the end: the tabs unmount with the page, and a cancel would show them for one frame first.
+    // Not cancelled at the end: they unmount with the page, and a cancel would show them for one frame first.
+    document
+      .querySelector('.sec-back')
+      ?.animate([{ translate: 'calc(-100% - 60px) 0' }], { duration: D / 2, easing: EASE_UI, fill: 'forwards' })
     tabs.forEach((t, n) =>
       t.animate([{ translate: '0 -120%' }], { duration: up, delay: (tabs.length - 1 - n) * step, easing: EASE_UI, fill: 'forwards' }),
     )
     const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
-    for (const el of c.shadow) el.style.opacity = ''
     deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
       deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
@@ -426,7 +455,10 @@ export default function Board() {
       ),
       pg.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0, offset: 0.55 }, { opacity: 0, offset: 1 }], lin),
       tint.current!.animate([{ opacity: 0.18 }, { opacity: 0 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
+      ...c.shadow.map((el) => el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], lin)),
       ...animateReveal(c, G, poses.current[i], 1, 0, 0.75 * D, 0.25 * D),
+      ...crossFadeArt(el, D, false),
+      ...dealSleeves(el, sleevePoses(el), D, false),
     ]
     await finished(anims)
     if (!deck.current) return
@@ -447,9 +479,14 @@ export default function Board() {
   // Switch from the open section to another one in place, without a flight. History keeps one board entry under it, so Back leads to the board.
   const goTo = useCallback(
     async (j: number) => {
+      if (flying.current) {
+        pendingTab.current = j
+        switching.current?.()
+        return
+      }
       const i = openRef.current
       const old = i != null ? cards.current[i] : null
-      if (flying.current || i == null || i === j || !old || !cards.current[j]) return
+      if (i == null || i === j || !old || !cards.current[j]) return
       flying.current = true
       history.replaceState({ p: SECTIONS[j].id }, '', `#p=${SECTIONS[j].id}`)
       const pg = page.current!
@@ -469,10 +506,9 @@ export default function Board() {
       openRef.current = null
       flying.current = false
       // Synchronous render: the slide starts on the new section, not on a frame of the old one.
-      flushSync(() => {
-        setLanded(false)
-        flyIn(j, true)
-      })
+      flushSync(() => flyIn(j, true))
+      // The content moves only with the slide below: its own entrance fade (page.css) would replay over it.
+      pg.querySelector('.page-content')?.getAnimations().forEach((a) => a.finish())
       pg.scrollTop = 0
       if (!prev) return
       flying.current = true
@@ -480,28 +516,50 @@ export default function Board() {
       prev.inert = true
       prev.style.top = `${-top}px`
       pg.append(prev)
+      // The copy's nodes restart their CSS animations: its content's entrance fade (page.css) would make it blink and shift.
+      // Only the finite ones end here; the looping header glyphs get their times back below.
+      for (const a of prev.getAnimations({ subtree: true })) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish()
       art(prev).forEach((el, n) => el.getAnimations().forEach((a, k) => (a.currentTime = times[n]?.[k] ?? a.currentTime)))
       // Ease in and out: the page starts moving gently and settles without a jolt.
       const slide: KeyframeAnimationOptions = { duration: 800, easing: 'cubic-bezier(.65,0,.35,1)' }
-      // The header stays and cross-fades to the new one; only the content below it moves. Each moving content block is
-      // clipped at its own resting top, so it never passes over the header.
+      // The header stays and cross-fades to the new one; only the content below it moves. Each body stays in place and
+      // clips its sliding background and content at its own top (.sliding, page.css), so they never pass over the header.
       const live = pg.querySelector<HTMLElement>('.sec:not(.sec-leaving)')!
+      const liveMain = live.querySelector<HTMLElement>('.page-main')!
       const H = innerHeight
-      const move = (from: number, to: number): Keyframe[] =>
-        [from, to].map((y) => ({ transform: y ? `translateY(${y}px)` : 'none', clipPath: `inset(${Math.max(0, -y)}px 0 0 0)` }))
+      // The incoming background slides with its content; the outgoing one stays put under the incoming one, so no strip of
+      // bare backdrop opens between the two while the old content drifts away.
+      const move = (sec: HTMLElement, from: number, to: number, o: KeyframeAnimationOptions, background: boolean): Animation[] => {
+        const main = sec.querySelector<HTMLElement>('.page-main')!
+        main.classList.add('sliding')
+        const frames = [from, to].map((y) => ({ transform: y ? `translateY(${y}px)` : 'none' }))
+        const content = main.querySelector<HTMLElement>('.page-content')
+        return [
+          ...(background ? [main.animate(frames, { ...o, pseudoElement: '::before' })] : []),
+          ...(content ? [content.animate(frames, o)] : []),
+        ]
+      }
       // Transparent while the content slides, so the old section shows behind the incoming header and above the incoming content.
       live.style.background = 'transparent'
-      await finished([
-        live.querySelector<HTMLElement>('.page-main')!.animate(move(dir * H, 0), slide),
+      const anims = [
+        ...move(live, dir * H, 0, slide, true),
         live.querySelector<HTMLElement>('.hero')!.animate([{ opacity: 0 }, { opacity: 1 }], slide),
         // Header text does not overlap: the old title and figures fade out in the first part, the new ones in after it.
         live.querySelector<HTMLElement>('.hero-body')!.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], slide),
         prev.querySelector<HTMLElement>('.hero-body')!.animate([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0 }], { ...slide, fill: 'forwards' }),
-        prev.querySelector<HTMLElement>('.page-main')!.animate(move(0, -dir * 0.3 * H), { ...slide, fill: 'forwards' }),
-      ])
+        ...move(prev, 0, -dir * 0.3 * H, { ...slide, fill: 'forwards' }, false),
+      ]
+      switching.current = () => anims.forEach((a) => a.updatePlaybackRate(3))
+      await finished(anims)
+      switching.current = null
+      anims.forEach((a) => a.cancel())
+      liveMain.classList.remove('sliding')
       live.style.background = ''
       prev.remove()
       flying.current = false
+      const next = pendingTab.current
+      pendingTab.current = null
+      if (next != null) goToRef.current(next)
     },
     [flyIn],
   )
@@ -510,6 +568,7 @@ export default function Board() {
     void goTo(SECTIONS.findIndex(section => section.id === id))
   }
 
+  goToRef.current = goTo
   const back = useCallback(() => {
     if (flying.current) return
     if (history.state?.p) history.back()
@@ -630,28 +689,32 @@ export default function Board() {
             {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
           </div>
         </div>
-        <div className="vignette" />
         {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} onBack={back} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}
       </div>
-      {/* Section tabs over the open page; mounted when a section opens, so they slide in during the flight (page.css). */}
+      {/* Back button and section tabs over the open page column; mounted when a section opens, so they come in during the flight (page.css). */}
       {open != null && (
-        <nav className="sec-tabs" aria-label="Sections">
-          {SECTIONS.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              className="sec-tab"
-              style={{ '--i': i } as CSSProperties}
-              aria-current={i === open ? 'page' : undefined}
-              onClick={() => i !== open && goTo(i)}
-            >
-              {s.title}
-            </button>
-          ))}
-        </nav>
+        <div className="sec-bar">
+          <button type="button" className="sec-tab sec-back" onClick={back}>
+            <ArrowLeft size={15} /> Board
+          </button>
+          <nav className="sec-tabs" aria-label="Sections">
+            {SECTIONS.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                className="sec-tab"
+                style={{ '--i': i } as CSSProperties}
+                aria-current={i === open ? 'page' : undefined}
+                onClick={() => i !== open && goTo(i)}
+              >
+                {s.title}
+              </button>
+            ))}
+          </nav>
+        </div>
       )}
     </div>
   )

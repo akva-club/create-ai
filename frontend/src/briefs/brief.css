@@ -67,7 +67,7 @@
 .brief-targets { border-top: 1px solid var(--line); padding-top: 16px; }
 .brief-source { border-top: 1px solid var(--line); padding-top: 14px; }
 .brief-source summary { cursor: pointer; color: var(--muted); }
-.brief-source[open] .brief-sum { margin: 12px 0; }
+.brief-source .brief-sum { margin: 12px 0; }
 @media (max-width: 560px) {
   .brief-sum > div { grid-template-columns: 86px minmax(0, 1fr); gap: 8px; }
   .brief-budget { padding: 12px; }
@@ -87,5 +87,5 @@
   float: right;
   font-variant-numeric: tabular-nums;
 }
-.brief-details[open] > :is(.brief-budget, dl, details) { margin-top: 16px; }
+.brief-details > :is(.brief-budget, dl, details) { margin-top: 16px; }
 .brief-plan { padding: 12px 20px; border-radius: 10px; align-self: flex-start; margin-top: 12px; }

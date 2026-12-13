@@ -101,7 +101,7 @@
   border-radius: 10px;
   min-width: 0;
 }
-/* Limit shadows and tilt to the open page to keep board transitions lightweight. */
+/* Limit shadows and lift to the open page to keep board transitions lightweight. */
 .page .cr-card {
   position: relative;
   box-shadow: var(--rest-shadow);
@@ -128,7 +128,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .page .cr-card:hover {
-    transform: perspective(900px) rotateX(var(--ty, 0deg)) rotateY(var(--tx, 0deg)) translateY(-4px);
+    transform: translateY(-4px);
   }
 }
 .cr-bio {

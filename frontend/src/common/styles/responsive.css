@@ -2,12 +2,6 @@
   .hero-body {
     padding: 42px 18px 18px;
   }
-  /* clear the fixed panel toggle (top-left 8..42 px) */
-  .sec-nav {
-    height: 54px;
-    margin-bottom: -54px;
-    padding: 12px 18px 12px 50px;
-  }
   .tiles {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -22,10 +16,6 @@
 @container section (max-width: 979px) {
   .tiles > div { padding: 0 8px; min-width: 0; }
   .tiles dd { white-space: normal; overflow-wrap: anywhere; }
-}
-
-@container tabs (max-width: 580px) {
-  .sec-tab { min-width: 0; padding-inline: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -62,7 +52,7 @@
   .has-brief .ask { --chatZ: 1; grid-column: 1 / -1; padding: 16px; gap: 12px; }
   .has-brief .bcard { background: var(--card); box-shadow: var(--rest-shadow); }
   .has-brief .bcard:last-child { grid-column: 1 / -1; }
-  .has-brief .links, .has-brief .grid, .has-brief .tilt, .has-brief .bfloor { display: none; }
+  .has-brief .links, .has-brief .grid, .has-brief .lift, .has-brief .bfloor { display: none; }
   .compact-card {
     display: flex;
     align-items: center;
@@ -78,4 +68,15 @@
   .has-brief .release-log { max-height: 15dvh; }
   /* Clear the fixed sidebar toggle on full-width pages. */
   .hero-top { padding-left: 32px; }
+}
+
+/* The bar is fixed outside the section container, so it follows the window width. */
+@media (max-width: 759px) {
+  /* clear the fixed panel toggle (top-left 8..42 px) */
+  .sec-bar {
+    padding: 0 18px 0 50px;
+  }
+  .sec-tab {
+    min-width: 0;
+  }
 }

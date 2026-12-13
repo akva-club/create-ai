@@ -27,8 +27,9 @@
   inset: 0;
   z-index: -1;
   background: var(--well);
-  border-radius: 14px;
-  box-shadow: var(--lift-shadow);
+  /* No lift shadow: it fell on the card flying in beside the chat and vanished under the open page on landing. */
+  /* One screen pixel at any board zoom (--chatZ). */
+  border: calc(1px / var(--chatZ, 1)) solid var(--line);
 }
 /* Start: only the field over the background, no backdrop; narrower than the release block (width = INTAKE_W in engine.ts). */
 .ask.intake {

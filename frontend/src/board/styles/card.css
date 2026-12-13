@@ -13,7 +13,7 @@
 .ask {
   z-index: 1;
 }
-/* Contact shadow on the "table": does not tilt with the card. */
+/* Contact shadow on the "table": does not lift with the card. */
 .bfloor {
   position: absolute;
   left: 24px;
@@ -27,28 +27,28 @@ body:not(.flying) .bcard:hover .bfloor {
   transform: scale(0.9, 0.8);
   opacity: 0.6;
 }
-.tilt {
+.lift {
   width: 100%;
   height: 100%;
-  transform: perspective(900px) rotateX(var(--ty, 0deg)) rotateY(var(--tx, 0deg)) translateY(var(--lift, 0px)) scale(var(--press, 1));
+  transform: translateY(var(--lift, 0px)) scale(var(--press, 1));
   transition: transform 0.3s var(--ease);
 }
-.bcard:hover .tilt {
-  --lift: -8px;
+.bcard:hover .lift {
+  --lift: -3px;
 }
-.bcard:active .tilt {
+.bcard:active .lift {
   --press: 0.97;
 }
-body.flying .tilt {
+body.flying .lift {
   transform: none;
   transition: none;
 }
-/* Shadow and the stack of sleeves behind: a separate block without filter, repainted only on hover. */
+/* The stack of sleeves behind: a separate block without filter, repainted only on hover. The card itself casts no lift
+   shadow: scaled up with the card in flight, it darkened the board beside the page and vanished at once on landing. */
 .bshadow {
   position: absolute;
   inset: 0;
   border-radius: 12px;
-  box-shadow: var(--lift-shadow);
 }
 .bshadow::before,
 .bshadow::after {
@@ -58,8 +58,11 @@ body.flying .tilt {
   border-radius: 12px;
   background: var(--card);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
-  transition: transform 0.35s var(--ease);
+  /* Pivot near the bottom, like cards fanned out in a hand. */
+  transform-origin: 30% 100%;
+  transition: transform 0.45s var(--ease);
 }
+/* The sleeve further back is dimmer than the one in front of it. */
 .bshadow::before {
   transform: translate(10px, -9px) rotate(2.2deg) scale(0.96);
   opacity: 0.55;
@@ -68,10 +71,10 @@ body.flying .tilt {
   transform: translate(5px, -5px) rotate(1.1deg) scale(0.98);
 }
 body:not(.flying) .bcard:hover .bshadow::before {
-  transform: translate(18px, -16px) rotate(4deg) scale(0.96);
+  transform: translate(20px, -13px) rotate(6.5deg) scale(0.96);
 }
 body:not(.flying) .bcard:hover .bshadow::after {
-  transform: translate(9px, -9px) rotate(2deg) scale(0.98);
+  transform: translate(10px, -7.5px) rotate(3.25deg) scale(0.98);
 }
 /* Cursor glare over the cover. */
 .bedge {
@@ -92,12 +95,11 @@ body:not(.flying) .bcard:hover .bshadow::after {
 body:not(.flying) .bcard:hover .bedge::after {
   opacity: 1;
 }
-/* In flight the card decor switches instantly, like .tilt: a transition would turn it into an animated layer in .board,
+/* In flight the card decor switches instantly, like .lift: a transition would turn it into an animated layer in .board,
    which Chrome rasterizes at ×1/k·DPR (blur shadows cost 50–100 ms of GPU per frame, tile flicker). */
 body.flying .bfloor,
 body.flying .bshadow::before,
-body.flying .bshadow::after,
-body.flying .bedge::after {
+body.flying .bshadow::after {
   transition: none;
 }
 /* At rest: the card window in page px under a uniform scale(k), the page without transform, rounding via clip-path.
@@ -140,6 +142,28 @@ body.flying .bedge::after {
 }
 .bcard .sec-h1 {
   transform: var(--h1);
+  /* Hover tilt on the separate rotate property, so it never fights the reveal pose on transform (engine.ts). */
+  transition: rotate 0.35s var(--ease);
+}
+body:not(.flying) .bcard:hover .sec-h1 {
+  rotate: -1.5deg;
+}
+/* The status-line hairline fills with the accent from both ends to the middle on hover and drains back after. */
+.bcard .peek::before {
+  background:
+    linear-gradient(var(--accent-hi), var(--accent-hi)) left / 0 100% no-repeat,
+    linear-gradient(var(--accent-hi), var(--accent-hi)) right / 0 100% no-repeat,
+    var(--line-2);
+  transition: background-size 0.7s cubic-bezier(0.65, 0, 0.35, 1);
+}
+body:not(.flying) .bcard:hover .peek::before {
+  /* Same layer count as at rest (the colour layer computes as a third, auto): a mismatch would switch instead of animating. */
+  background-size: 50% 100%, 50% 100%, auto;
+}
+/* Back to rest at once in flight, like the rest of the card decor (see the note on body.flying below). */
+body.flying .bcard .sec-h1,
+body.flying .bcard .peek::before {
+  transition: none;
 }
 .bcard .tiles {
   transform: var(--tl);

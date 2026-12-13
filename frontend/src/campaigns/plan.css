@@ -20,7 +20,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.pl-configuration[open] > summary { margin-bottom: 12px; }
+.pl-configuration > summary + * { margin-top: 12px; }
 .pl-workspace fieldset {
   display: grid;
   min-width: 0;
