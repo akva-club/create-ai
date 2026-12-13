@@ -3,6 +3,8 @@ import { getApiClient } from '../api/client'
 import Board from '../board/Board'
 import { AccountSession } from '../sessions/AccountSession'
 import Sidebar from './Sidebar'
+import { chatOfProject, openChat } from '../sessions/persist'
+import { useOpenElsewhere } from '../videos/progress'
 
 /** Stay above the board and its sliding panels while model requests are in flight. */
 function AiProgress(): ReactNode {
@@ -20,6 +22,13 @@ export default function App() {
     document.body.classList.remove('flying')
     setRun((r) => r + 1)
   }
+  // Finished clips of another release: switch to it and open its video section (the board reads #p= on mount).
+  useOpenElsewhere((projectId) => {
+    const chat = chatOfProject(projectId)
+    if (!chat) return
+    go(() => openChat(chat))
+    history.replaceState(null, '', `${location.pathname}#p=video`)
+  })
   return (
     <>
       <AiProgress />

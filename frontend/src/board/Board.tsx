@@ -9,6 +9,7 @@ import { crossFadeArt, syncArt } from './HeroArt'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
+import { useBoardVideo } from '../videos/progress'
 import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
@@ -93,6 +94,8 @@ export default function Board() {
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, ...sidebarWidths()))
   // Cards appear only after the brief; before that the board has only the central block.
   const project = useProject(release?.projectId ?? null)
+  // The video PC's progress follows the user around the site; finished clips open the video section here.
+  useBoardVideo(project.project, project.reload, () => navigate('video'))
   const [ready, setReady] = useState(false)
   const chat = useReleaseChat(project.reload)
   const result = chat.conversation?.result

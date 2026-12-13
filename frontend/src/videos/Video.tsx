@@ -6,10 +6,10 @@ import { compact } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Section, Select } from '../common/ui'
 import ClipEditor from './ClipEditor'
+import { watchClips } from './progress'
 import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
-const POLL_MS = 5000
 const pending = (j: VideoJob) => j.status === 'QUEUED' || j.status === 'RUNNING'
 // Scene windows in seconds, as the server defines them.
 const SCENE_SPANS: [number, number][] = [[0, 3], [3, 11], [11, 15]]
@@ -31,13 +31,8 @@ type Props = { project: Project; reload(): Promise<void> }
 /** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt, MP4 render and a browser clip editor. */
 export default function Video({ project, reload }: Props) {
   const [picked, setPicked] = useState<PickedIdea | null>(null)
-  // The video PC works through the queue in the background; refresh while it has work.
+  // The board refreshes the project while the video PC has work; this line only shows it.
   const working = project.videoJobs.some(pending)
-  useEffect(() => {
-    if (!working) return
-    const timer = window.setInterval(() => void reload(), POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [working, reload])
   // One step is open at a time: pick an idea, make the clip, then edit it.
   const rendered = project.videoRenders.find((r) => r.status === 'READY' && r.fileUrl) ?? null
   const [stage, setStage] = useState<Stage>(() => (rendered ? 'edit' : project.videoTemplates.length ? 'clip' : 'idea'))
@@ -112,6 +107,7 @@ function Templates({ project, reload, picked, onRendered, onPickIdea }: Props & 
     try {
       const source: TemplateSource = { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
       setTemplateId((await studio.createVideoTemplate(project.id, source)).id)
+      watchClips(project.id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -268,6 +264,7 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
     setError(null)
     try {
       await getApiClient().video.generateSceneClips(project.id, template.id, prompts, scenes)
+      watchClips(project.id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -281,6 +278,7 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
     setError(null)
     try {
       await getApiClient().video.matchClipsToLyrics(project.id, template.id, uploadId, start)
+      watchClips(project.id)
     } catch (e) {
       setError(errorText(e))
     } finally {

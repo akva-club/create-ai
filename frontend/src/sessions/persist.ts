@@ -199,6 +199,11 @@ export function openChat(id: string) {
 
 const chat = (id: string) => db().chats.find((c) => c.id === id)
 
+/** The release (chat) whose project this is, if it is in this browser's history. */
+export function chatOfProject(projectId: string): string | null {
+  return db().chats.find((c) => c.session.release?.projectId === projectId)?.id ?? null
+}
+
 /** Deletes a release permanently. If the current one is deleted, the newest unarchived opens, or a new draft. */
 export function deleteChat(id: string) {
   const d = db()
