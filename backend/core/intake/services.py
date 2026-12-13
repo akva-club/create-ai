@@ -59,9 +59,24 @@ OPEN_TAB = (
     "tab, when present, holds the saved data "
     "the user sees there, with money in euros: answer questions about it using only those "
     "values and name creators by their handles. You cannot change tab data such as the "
-    "shortlist, rates, posts, the budget split, placements or results; when asked to, say "
+    "shortlist, rates, posts, expenses, placements or results; when asked to, say "
     "so in one sentence, name the control on that tab that does it, and make any brief or "
     "card change that serves the same goal. Without tab, only the brief is known. "
+)
+BUDGET_PAGE = (
+    "budget, when present, is the user's budget page with money in euros: the total, "
+    "reserve, afterReserveEur to spend, known and creator costs, remaining money, expenses "
+    "and splitPercent. splitPercent is the Allocation of afterReserveEur over creators "
+    "(Creators, creator packages), ads (Spark Ads), production (Production) and promo "
+    "(Promo pages); null means none is saved and the page shows a suggested split. The page "
+    "offers presets: Organic first (creators and production, no ads), Balanced (half "
+    "creators with some ads, production and promo) and Paid push (mostly Spark Ads). You "
+    "can change the allocation: return split with four whole percentages that sum to 100, "
+    "and it is saved to the page. Keep the creators share at or above creatorCostsEur and "
+    "each other share at or above its expenses. A request to change, improve or pick the "
+    "allocation or a preset is a split edit, never a budget card rewrite. When asked for "
+    "the best allocation, choose one yourself from the brief, markets and known costs, and "
+    "state the new percentages and the reason in reply. Without budget, split must be null. "
 )
 REFERENCE_LINKS = (
     "Links in messages are references you cannot open; never claim to have watched or read "
@@ -248,6 +263,7 @@ class IntakeService:
         today: date,
         tab: JsonObject | None = None,
         reference: SourceObservation | None = None,
+        budget: JsonObject | None = None,
     ) -> GenerationResult[BriefDiscussion]:
         """Answer in the chosen section and apply requested changes, corrections and preferences.
 
@@ -255,7 +271,8 @@ class IntakeService:
         gets a clarifying question with options, leaves it intact. Links in messages are
         references the model cannot open; they never replace the release source, and
         ``reference`` carries the metadata of a TikTok one read for this turn. ``tab`` holds
-        read-only saved data of the open section, which the model can only describe.
+        read-only saved data of the open section, which the model can only describe;
+        ``budget`` is the account's budget page, whose allocation the model may replace.
         """
         context: JsonObject = {
             "today": today.isoformat(),
@@ -266,19 +283,21 @@ class IntakeService:
             "section": section,
             "tab": tab,
             "reference": source_facts(reference) if reference else None,
+            "budget": budget,
             "instructions": (
                 guidance(release.brief.promotion)
                 + "You are the user's campaign assistant for this project. "
                 + REPLY_LANGUAGE
                 + "First choose intent for the latest user message. edit: the user asks for a "
                 "change, corrects a detail or states a preference about the release, such as "
-                "its genre, mood, keywords, languages, markets, budget, reserve, start date or "
-                "a card recommendation; apply it yourself in changes. Never tell the user to "
-                "change something themselves. answer: a question, a request for advice or "
-                "something you cannot change; changes must be null. A question is never an "
-                "edit, even when it mentions a value. clarify: the request is vague or could "
-                "mean several different changes, such as 'make it better' or 'more "
-                "energetic'; do not guess, set changes to null and ask one short question "
+                "its genre, mood, keywords, languages, markets, budget, reserve, start date, "
+                "a card recommendation or the budget allocation; apply it yourself in changes "
+                "or split. Never tell the user to change something themselves. answer: a "
+                "question, a request for advice or something you cannot change; changes and "
+                "split must be null. A question is never an edit, even when it mentions a "
+                "value. clarify: the request is vague or could mean several different changes, "
+                "such as 'make it better' or 'more energetic'; do not guess, set changes and "
+                "split to null and ask one short question "
                 "that offers two or three concrete options and invites the user's own choice. "
                 "Then write reply in at most three short sentences and keep the conversation "
                 "going. For edit, reply confirms exactly the values in changes and nothing "
@@ -300,6 +319,7 @@ class IntakeService:
                 "user's words, keywords included, instead of copying another language. "
                 "Do not spend money or replace unrelated fields. "
                 + OPEN_TAB
+                + BUDGET_PAGE
                 + REFERENCE_LINKS
                 + MEMORY_RULES
                 + "In facts include only details stated by the user, with an exact quote from "

@@ -124,13 +124,16 @@ def budget_tab(project: Project, brief: BriefRevision | None) -> JsonObject:
     """Summarize the spendable budget, known costs and the saved category split."""
     items = list(project.shortlist.all())
     plan = allocation(latest_budget(project))
-    summary = budget_for(brief, [package_cost(item) for item in items if item.included], plan)
+    rates = [package_cost(item) for item in items if item.included]
+    summary = budget_for(brief, rates, plan)
     if summary is None:
         return {"budget": None}
     return {
         "budgetEur": euros(summary["budgetMinor"]),
         "reserveEur": euros(summary["reserveMinor"]),
+        "afterReserveEur": euros(summary["budgetMinor"] - summary["reserveMinor"]),
         "knownCostsEur": euros(summary["knownCostsMinor"]),
+        "creatorCostsEur": euros(sum(rate for rate in rates if rate is not None)),
         "remainingEur": euros(summary["remainingMinor"]),
         "unknownRates": summary["unknownRates"],
         "withinKnownBudget": summary["withinKnownBudget"],

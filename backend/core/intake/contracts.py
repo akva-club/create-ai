@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from backend.core.briefs.proposals import BriefChanges, ReleaseBrief, Section
+from backend.core.creators.contracts import Split
 
 
 class IntakeMessage(BaseModel):
@@ -126,15 +127,16 @@ class TurnAnalysis(TaskAnalysis):
 
 
 class BriefDiscussion(BaseModel):
-    """An answer to a release message; changes apply only when ``intent`` is edit.
+    """An answer to a release message; changes and split apply only when ``intent`` is edit.
 
     Fields are generated in order, so the model decides and writes the edit before the
-    reply that describes it.
+    reply that describes it. ``split`` is the new budget allocation of an account release.
     """
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     intent: Literal["answer", "edit", "clarify"]
     changes: BriefChanges | None
+    split: Split | None = None
     reply: str = Field(min_length=1, max_length=1800)
     facts: list[FactProposal] = Field(default_factory=list, max_length=5)
     task: Literal["release_planning"] = "release_planning"

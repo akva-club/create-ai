@@ -39,23 +39,33 @@ class Expense(BudgetFields):
     status: Status
 
 
-class Allocation(BudgetFields):
-    """Percentages of the post-reserve pool and optional simulation assumptions."""
+class Split(BudgetFields):
+    """Percentages of the post-reserve pool for the four spending categories."""
 
     creators: Share
     ads: Share
     production: Share
     promo: Share
+
+    @model_validator(mode="after")
+    def full_split(self) -> Self:
+        """Require the four shares to cover the whole pool."""
+        if self.creators + self.ads + self.production + self.promo != 100:
+            raise ValueError("Allocate exactly one hundred percent.")
+        return self
+
+
+class Allocation(Split):
+    """A split with its expenses and optional simulation assumptions."""
+
     expenses: list[Expense] = Field(max_length=50)
     ad_cpm_minor: Money | None
     sound_bps: Reserve | None
     stream_bps: Reserve | None
 
     @model_validator(mode="after")
-    def check_totals(self) -> Self:
-        """Require a full split and a positive price for a paid impression estimate."""
-        if self.creators + self.ads + self.production + self.promo != 100:
-            raise ValueError("Allocate exactly one hundred percent.")
+    def positive_cpm(self) -> Self:
+        """Require a positive price for a paid impression estimate."""
         if self.ad_cpm_minor == 0:
             raise ValueError("CPM must be positive.")
         return self

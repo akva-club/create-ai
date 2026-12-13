@@ -116,7 +116,8 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
         }
         if (controller.signal.aborted) return false
         restore(updated)
-        if (updated.release && updated.release.revisionId !== revisionId) await reload()
+        // A chat edit can save a new brief revision or a new budget allocation.
+        if (updated.release) await reload()
         return true
       }
       if (!current?.sourceToken) throw new Error('Release context is missing.')

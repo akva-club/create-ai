@@ -12,6 +12,8 @@ from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from backend.core.briefs.proposals import BriefChanges, ReleaseBrief
+from backend.core.creators.budget import allocation, latest_budget
+from backend.core.creators.models import BudgetRevision
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     BriefDiscussion,
@@ -32,6 +34,7 @@ from backend.core.intake.drafts import (
     LaunchPart,
     MarketPart,
 )
+from backend.core.intake.models import ConversationMessage
 from backend.core.intake.receipts import observed_release
 from backend.core.intake.serialization import conversation_payload
 from backend.core.intake.services import IntakeService
@@ -372,8 +375,10 @@ class TrackBriefTests(TestCase):
         self.assertEqual(context["section"], "budget")
         self.assertEqual(context["today"], TODAY.isoformat())
         self.assertEqual(context["brief"]["budgetEur"], 430)
-        self.assertEqual(context["tab"]["budgetEur"], 430)
-        self.assertEqual(context["tab"]["reserveEur"], 43)
+        self.assertIsNone(context["tab"])
+        self.assertEqual(context["budget"]["budgetEur"], 430)
+        self.assertEqual(context["budget"]["reserveEur"], 43)
+        self.assertIsNone(context["budget"]["splitPercent"])
         self.assertEqual(question["revisionId"], initial.revision_id)
         self.assertEqual(project.briefs.count(), 1)
         self.generator.generate.return_value = GenerationResult(
@@ -406,6 +411,79 @@ class TrackBriefTests(TestCase):
             self.chats.send(owner, conversation_id, request, today=TODAY)
         self.assertEqual(failure.exception.code, "STALE_BRIEF")
         self.generator.generate.assert_not_called()
+
+    def test_chat_saves_a_requested_allocation_and_keeps_expenses(self) -> None:
+        """Save a chat split as the budget page allocation; a question saves nothing."""
+        owner = User.objects.create_user(username="owner")
+        initial = drafted(self.service, self.link, owner)
+        project = Project.objects.get(pk=initial.project_id)
+        conversation_id = UUID(initial.conversation_id)
+        brief = project.briefs.first()
+        expense = {"title": "Cover art", "category": "production", "day": 1}
+        BudgetRevision.objects.create(
+            brief=brief,
+            plan={
+                "creators": 50,
+                "ads": 20,
+                "production": 20,
+                "promo": 10,
+                "expenses": [{**expense, "amountMinor": 2000, "status": "Planned"}],
+                "adCpmMinor": None,
+                "soundBps": None,
+                "streamBps": None,
+            },
+            packages=[],
+        )
+        self.generator.reset_mock()
+        self.generator.generate.side_effect = None
+        split = {"creators": 70, "ads": 0, "production": 30, "promo": 0}
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(
+                intent="answer", reply="Organic first would suit it.", changes=None, split=split
+            ),
+            "model",
+            1,
+        )
+        request = TurnRequest(
+            content="Which allocation is best?", revisionId=initial.revision_id, section="budget"
+        )
+        self.chats.send(owner, conversation_id, request, today=TODAY)
+        self.assertEqual(BudgetRevision.objects.filter(brief__project=project).count(), 1)
+        context = self.generator.generate.call_args.args[0]
+        self.assertEqual(context["budget"]["splitPercent"]["creators"], 50)
+        self.assertEqual(context["budget"]["afterReserveEur"], 387)
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(
+                intent="edit", reply="Creators 70%, production 30%.", changes=None, split=split
+            ),
+            "model",
+            1,
+        )
+        request.content = "Make the best allocation in your opinion."
+        self.chats.send(owner, conversation_id, request, today=TODAY)
+        saved = allocation(latest_budget(project))
+        self.assertEqual((saved.creators, saved.ads, saved.production, saved.promo), (70, 0, 30, 0))
+        self.assertEqual(saved.expenses[0].amount_minor, 2000)
+        self.assertEqual(project.briefs.count(), 1)
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(
+                intent="edit",
+                reply="All on ads.",
+                changes=None,
+                split={"creators": 0, "ads": 100, "production": 0, "promo": 0},
+            ),
+            "model",
+            1,
+        )
+        request.content = "Put everything into ads."
+        messages = ConversationMessage.objects.filter(conversation_id=conversation_id).count()
+        with self.assertRaises(DomainError) as failure:
+            self.chats.send(owner, conversation_id, request, today=TODAY)
+        self.assertEqual(failure.exception.code, "VALIDATION_ERROR")
+        self.assertEqual(
+            ConversationMessage.objects.filter(conversation_id=conversation_id).count(), messages
+        )
+        self.assertEqual(allocation(latest_budget(project)).creators, 70)
 
     def test_tiktok_link_in_release_chat_is_read_once_after_consent(self) -> None:
         """Read a linked TikTok video as an example, never as the release, and pay once."""

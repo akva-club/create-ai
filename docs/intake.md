@@ -150,11 +150,18 @@ The response also includes the task, English reply and actual model name.
   card as `{card, text}`. The server converts the edit, applies it to the current brief
   and validates the complete result before storing a revision.
 - With an account `section`, the model also receives a read-only, size-limited view of
-  that tab: the creator shortlist and latest search matches, the post plan, the budget
-  split and expenses, the video research ideas, or the marketing strategy, placements
+  that tab: the creator shortlist and latest search matches, the post plan, the video
+  research ideas, or the marketing strategy, placements
   and results, with money in euros. It answers from those values. It cannot change
-  tab data; it names the control on the tab that does, and may change the brief or a
+  that data; it names the control on the tab that does, and may change the brief or a
   card instead.
+- Every account release turn also receives the budget page: total, reserve, money after
+  the reserve, known and creator costs, expenses and the saved allocation. The model
+  may return `split`, four whole percentages for creators, Spark Ads, production and
+  promo pages that sum to 100. On an `edit` turn the server saves it as a new budget
+  allocation that keeps expenses, assumptions and creator packages, and enforces every
+  category ceiling; a split below the known costs fails the whole turn with
+  `VALIDATION_ERROR`. The browser reloads the project after each account turn.
 - Stopping a reply only stops waiting: the server can still store that turn. The
   browser reads the stored conversation before its next message, and after
   `STALE_BRIEF` or `CONVERSATION_CHANGED` it reloads the release before a retry.

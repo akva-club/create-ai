@@ -10,6 +10,7 @@ from django.db.models import Count, QuerySet
 from backend.core.briefs.services import save_brief
 from backend.core.common.text import normalize_text
 from backend.core.common.types import Actor, JsonObject
+from backend.core.creators.planning import apply_split
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     FACT_KEYS,
@@ -123,7 +124,12 @@ class ConversationService:
             if revision_id != request.revision_id:
                 raise DomainError("STALE_BRIEF", "The brief changed. Reload the release.")
             previous = release.brief
-            tab = tab_view(conversation.project, request.section) if request.section else None
+            budget = tab_view(conversation.project, "budget")
+            tab = (
+                tab_view(conversation.project, request.section)
+                if request.section and request.section != "budget"
+                else None
+            )
             reference = self.reference(user, conversation, request)
             result = self.intake.discuss(
                 history[start:],
@@ -133,11 +139,14 @@ class ConversationService:
                 today=today,
                 tab=tab,
                 reference=reference,
+                budget=budget,
             )
+            split = result.copy.split if result.copy.intent == "edit" else None
             if previous != release.brief:
                 changed = release.brief
             observation = None
         else:
+            split = None
             if request.section or request.revision_id:
                 raise DomainError("VALIDATION_ERROR", "Select an existing release.")
             target = self.intake.conversation_source(history)
@@ -157,6 +166,8 @@ class ConversationService:
                     changed.model_dump(mode="json", by_alias=True),
                     previous_id=request.revision_id,
                 )
+            if split is not None:
+                apply_split(user, conversation.project_id, split)
             ConversationMessage.objects.bulk_create(
                 [
                     ConversationMessage(
