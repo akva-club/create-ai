@@ -35,6 +35,23 @@ type VideoRender {
   fileUrl: String
 }
 
+type VideoJob {
+  id: ID!
+  createdAt: String!
+  kind: String!
+  templateId: String
+  scene: Int
+  prompt: String!
+  status: String!
+  error: String!
+  model: String!
+  finishedAt: String
+  fileUrl: String
+  uploadId: String
+  filename: String
+  audioDuration: Float
+}
+
 type ReferenceOptions {
   videos: [VideoSnapshot!]!
   sampleSize: Int!
@@ -66,4 +83,11 @@ extend type Mutation {
     startSeconds: Float!
     palette: String!
   ): VideoRender!
+  generateSceneClips(
+    projectId: ID!
+    templateId: ID!
+    prompts: [String!]!
+    scenes: [Int!]!
+  ): [VideoJob!]!
+  fetchSoundtrack(projectId: ID!): VideoJob!
 }

@@ -1,6 +1,7 @@
 from backend.core.api.serialization import public, stamp
 from backend.core.common.types import JsonObject
-from backend.core.videos.models import VideoRender, VideoTemplate
+from backend.core.videos.jobs import JobKind, JobStatus
+from backend.core.videos.models import VideoJob, VideoRender, VideoTemplate
 from backend.core.videos.renders import file_url
 
 
@@ -33,5 +34,30 @@ def render_payload(render: VideoRender) -> JsonObject:
             "uploadId": str(render.upload_id),
             "audioDuration": render.upload.duration,
             "fileUrl": file_url(render),
+        },
+    )
+
+
+def job_payload(job: VideoJob) -> JsonObject:
+    """Serialize a worker job with the link to its clip or the soundtrack it produced."""
+    ready = job.status == JobStatus.READY
+    upload = job.upload if ready and job.kind == JobKind.SOUNDTRACK else None
+    clip = ready and job.kind == JobKind.CLIP and job.file_path is not None
+    return public(
+        "VideoJob",
+        {
+            **stamp(job),
+            "kind": job.kind,
+            "templateId": str(job.template_id) if job.template_id else None,
+            "scene": job.scene,
+            "prompt": job.prompt,
+            "status": job.status,
+            "error": job.error,
+            "model": job.model,
+            "finishedAt": job.finished_at.isoformat() if job.finished_at else None,
+            "fileUrl": f"/api/videos/clips/{job.pk}/file" if clip else None,
+            "uploadId": str(upload.pk) if upload else None,
+            "filename": upload.filename if upload else None,
+            "audioDuration": upload.duration if upload else None,
         },
     )

@@ -27,7 +27,7 @@ from backend.core.outreach.models import DraftRevision
 from backend.core.projects.models import Project
 from backend.core.research.models import IdeaResearchRun
 from backend.core.uploads.models import Upload
-from backend.core.videos.models import VideoRender, VideoTemplate
+from backend.core.videos.models import VideoJob, VideoRender, VideoTemplate
 
 __all__ = [
     "ApiCall",
@@ -60,4 +60,5 @@ __all__ = [
     "Upload",
     "VideoRender",
     "VideoTemplate",
+    "VideoJob",
 ]

@@ -70,7 +70,7 @@ TEMPLATE_DATA = fields(
     "name durationSeconds width height language caption referenceSampleSize "
     "referenceScope assumptions"
 ) | {
-    "scenes": [fields("startSecond endSecond text direction")],
+    "scenes": [fields("startSecond endSecond text direction visualPrompt")],
     "reference": VIDEO,
     "inspiration": fields(
         "researchRunId ideaId title proposal hook evidenceIds days generationMode"
@@ -80,7 +80,7 @@ TEMPLATE_DATA = fields(
 
 RENDER_CONFIG = fields(
     "texts palette startSeconds durationSeconds width height fps trackTitle artist"
-)
+) | {"clipIds": [LEAF]}
 
 
 JSON_SHAPES = {

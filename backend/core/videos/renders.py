@@ -21,6 +21,7 @@ from backend.core.videos.contracts import (
     SCENES,
     WIDTH,
 )
+from backend.core.videos.jobs import VideoJobs, latest_clips
 from backend.core.videos.models import VideoRender, VideoTemplate
 from backend.core.videos.rendering import PALETTES, CardRenderer, CardVideo
 
@@ -74,12 +75,19 @@ class RenderRequest:
 
 
 class VideoRenders:
-    """Render card videos synchronously under the project lock and serve finished files."""
+    """Render card videos synchronously under the project lock and serve finished files.
 
-    def __init__(self, renderer: CardRenderer, audio: AudioStorage, root: Path) -> None:
-        """Bind the renderer, the audio storage and the media root that holds the renders."""
+    A template whose every scene has a ready clip renders over those clips; otherwise
+    the palette is the background.
+    """
+
+    def __init__(
+        self, renderer: CardRenderer, audio: AudioStorage, jobs: VideoJobs, root: Path
+    ) -> None:
+        """Bind the renderer, audio storage, clip queue and the media root of the renders."""
         self.renderer = renderer
         self.audio = audio
+        self.jobs = jobs
         self.root = root.resolve()
 
     def render(
@@ -108,6 +116,14 @@ class VideoRenders:
                 f"The audio is {upload.duration:.1f} s; a {DURATION_SECONDS} s clip from "
                 f"{request.start_seconds:g} s needs {end:.1f} s."
             )
+        clips = latest_clips(template)
+        if len(clips) == len(SCENES):
+            scene_clips = [clips[index] for index in range(len(SCENES))]
+            backgrounds = tuple(self.jobs.contained(str(clip.file_path)) for clip in scene_clips)
+            clip_ids: list[str] = [str(clip.pk) for clip in scene_clips]
+        else:
+            backgrounds = ()
+            clip_ids = []
         config: JsonObject = {
             "texts": list(request.texts),
             "palette": request.palette,
@@ -118,6 +134,7 @@ class VideoRenders:
             "fps": FPS,
             "trackTitle": project.title,
             "artist": project.artist,
+            "clipIds": clip_ids,
         }
         video = CardVideo(
             texts=request.texts,
@@ -125,6 +142,7 @@ class VideoRenders:
             start_seconds=request.start_seconds,
             track_title=project.title,
             artist=project.artist,
+            backgrounds=backgrounds,
         )
         with operation(project):
             render = VideoRender.objects.create(

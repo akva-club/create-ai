@@ -7,7 +7,7 @@ const TONE: Record<string, string> = {
   LIVE: 'ok', READY: 'ok', OLLAMA: 'ok', GENERATED: 'ok',
   FAILED: 'err',
   PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn', TEMPLATE_FALLBACK: 'warn',
-  RENDERING: 'info',
+  RENDERING: 'info', QUEUED: 'info',
 }
 
 /** Status pill: tone comes from `tone`, or from the API `status`; text from `children` or the status label. A running status shows a spinner. */

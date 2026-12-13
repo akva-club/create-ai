@@ -19,6 +19,7 @@ from backend.core.videos.contracts import (
     WIDTH,
     TemplateCopy,
 )
+from backend.core.videos.jobs import VideoJobs
 from backend.core.videos.models import VideoTemplate
 from backend.core.videos.references import REFERENCE_SCOPE, ReferenceSample
 
@@ -73,12 +74,15 @@ class TemplateSource:
 class VideoTemplates:
     """Adapt a base into a three-scene template with one model call under the project lock."""
 
-    def __init__(self, generator: CopyGenerator) -> None:
-        """Bind the configured generation client reused across template requests."""
+    def __init__(self, generator: CopyGenerator, jobs: VideoJobs) -> None:
+        """Bind the generation client and the worker queue reused across template requests."""
         self.generator = generator
+        self.jobs = jobs
 
     def create(self, user: Actor, project_id: Identifier, source: TemplateSource) -> VideoTemplate:
         """Generate and save a template for the latest brief; nothing is saved on failure.
+
+        A link project also gets its soundtrack download queued for the worker.
 
         Raises VALIDATION_ERROR for a missing brief or base, OPERATION_IN_PROGRESS while
         another project operation runs, and LLM_UNAVAILABLE when generation fails.
@@ -105,7 +109,7 @@ class VideoTemplates:
                 max_tokens=TEMPLATE_MAX_TOKENS,
             )
             copy = result.copy
-            return VideoTemplate.objects.create(
+            template = VideoTemplate.objects.create(
                 project=project,
                 brief=brief,
                 search=sample.search if sample else None,
@@ -122,6 +126,7 @@ class VideoTemplates:
                             "endSecond": stop,
                             "text": scene.text,
                             "direction": scene.direction,
+                            "visualPrompt": scene.visual_prompt,
                         }
                         for (start, stop, _), scene in zip(SCENES, copy.scenes, strict=True)
                     ],
@@ -135,6 +140,8 @@ class VideoTemplates:
                 generation_mode=GENERATED,
                 model=result.model,
             )
+            self.jobs.queue_soundtrack(project)
+            return template
 
     @staticmethod
     def context(
@@ -188,7 +195,10 @@ class VideoTemplates:
                 f"Write each scene text and the caption in {output_language}; write the name, "
                 "directions and assumptions in English. Scene text is short on-screen copy of "
                 f"at most {MAX_SCENE_CHARS} characters without hashtags. A direction says what "
-                "to show or how to edit that scene. List as assumptions any fact you rely on "
-                "that the brief does not state."
+                "to show or how to edit that scene. A visual prompt, in English, describes one "
+                "continuous vertical shot of about four seconds for a text-to-video model: "
+                "subject, action, setting, lighting, camera movement and visual style in one "
+                "or two sentences, with no on-screen text, logos or names of real people. "
+                "List as assumptions any fact you rely on that the brief does not state."
             ),
         }

@@ -45,6 +45,24 @@ class VideoRender:
 
 
 @strawberry.type
+class VideoJob:
+    id: strawberry.ID
+    created_at: str
+    kind: str
+    template_id: str | None
+    scene: int | None
+    prompt: str
+    status: str
+    error: str
+    model: str
+    finished_at: str | None
+    file_url: str | None
+    upload_id: str | None
+    filename: str | None
+    audio_duration: float | None
+
+
+@strawberry.type
 class ReferenceOptions:
     videos: list[VideoSnapshot]
     sample_size: int

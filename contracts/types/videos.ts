@@ -76,6 +76,8 @@ export interface VideoTemplateData {
     endSecond: number;
     text: string;
     direction: string;
+    /** Absent in templates created before scene clips. */
+    visualPrompt?: string;
   }[];
   caption: string;
   reference: VideoSnapshot | null;
@@ -95,4 +97,23 @@ export interface VideoRenderConfig {
   fps: 24;
   trackTitle: string;
   artist: string;
+  /** Scene clips used as the background; absent or empty for the palette background. */
+  clipIds?: string[];
+}
+
+export interface VideoJob {
+  id: string;
+  createdAt: string;
+  kind: "SOUNDTRACK" | "CLIP";
+  templateId: string | null;
+  scene: number | null;
+  prompt: string;
+  status: "QUEUED" | "RUNNING" | "READY" | "FAILED";
+  error: string;
+  model: string;
+  finishedAt: string | null;
+  fileUrl: string | null;
+  uploadId: string | null;
+  filename: string | null;
+  audioDuration: number | null;
 }

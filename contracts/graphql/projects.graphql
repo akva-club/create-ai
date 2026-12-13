@@ -26,6 +26,7 @@ type Project {
   budget: Budget
   videoTemplates: [VideoTemplate!]!
   videoRenders: [VideoRender!]!
+  videoJobs: [VideoJob!]!
   ideaResearchRuns: [IdeaResearchRun!]!
 }
 

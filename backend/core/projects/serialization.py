@@ -17,7 +17,7 @@ from backend.core.outreach.serialization import draft_payload
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
 from backend.core.research.serialization import research_payload
-from backend.core.videos.serialization import render_payload, template_payload
+from backend.core.videos.serialization import job_payload, render_payload, template_payload
 
 
 def history_payload(project: Project) -> JsonObject:
@@ -33,6 +33,7 @@ def history_payload(project: Project) -> JsonObject:
         ],
         "videoTemplates": [template_payload(t) for t in project.video_templates.all()],
         "videoRenders": [render_payload(r) for r in project.video_renders.select_related("upload")],
+        "videoJobs": [job_payload(j) for j in project.video_jobs.select_related("upload")],
     }
 
 
@@ -127,4 +128,5 @@ def history_payload_keys() -> tuple[str, ...]:
         "ideaResearchRuns",
         "videoTemplates",
         "videoRenders",
+        "videoJobs",
     )

@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { Clapperboard, Upload as UploadIcon, Wand2 } from 'lucide-react'
+import { Clapperboard, Film, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
 import { getApiClient, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
-import type { Project, VideoTemplate } from '../api/types'
+import type { Project, VideoJob, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Section, Select } from '../common/ui'
@@ -9,6 +9,8 @@ import ClipEditor from './ClipEditor'
 import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 
 const CLIP = 15
+const POLL_MS = 5000
+const pending = (j: VideoJob) => j.status === 'QUEUED' || j.status === 'RUNNING'
 // Background/accent pairs from the spec (RGB), the same as in the renderer.
 const PALETTES: Record<Palette, { name: string; bg: string; accent: string }> = {
   mint: { name: 'Mint', bg: 'rgb(13 30 30)', accent: 'rgb(163 243 197)' },
@@ -22,6 +24,13 @@ type Props = { project: Project; reload(): Promise<void> }
 /** Video studio: idea research, template source, a three-scene editor with a 9:16 preview, an audio excerpt, MP4 render and a browser clip editor. */
 export default function Video({ project, reload }: Props) {
   const [picked, setPicked] = useState<PickedIdea | null>(null)
+  // The video PC works through the queue in the background; refresh while it has work.
+  const working = project.videoJobs.some(pending)
+  useEffect(() => {
+    if (!working) return
+    const timer = window.setInterval(() => void reload(), POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [working, reload])
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
   return (
     <div className="cr">
@@ -173,25 +182,38 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
   const last = project.videoRenders.find((r) => r.templateId === template.id)
   const [texts, setTexts] = useState(() => last?.config.texts ?? template.data.scenes.map((s) => s.text))
   const [palette, setPalette] = useState<Palette>(last?.config.palette ?? 'mint')
-  const [uploadId, setUploadId] = useState<string | null>(last?.uploadId ?? project.uploadId)
+  // Soundtracks the video PC downloaded from the project link, newest first.
+  const soundtracks = project.videoJobs.filter((j) => j.kind === 'SOUNDTRACK')
+  const fetched = soundtracks.find((j) => j.status === 'READY' && j.uploadId)
+  const [uploadId, setUploadId] = useState<string | null>(last?.uploadId ?? project.uploadId ?? fetched?.uploadId ?? null)
+  const [prompts, setPrompts] = useState(() => template.data.scenes.map((s) => s.visualPrompt ?? ''))
+  const clips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i) ?? null)
+  const readyClips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i && j.status === 'READY') ?? null)
   const [offset, setOffset] = useState(String(last?.config.startSeconds ?? 0))
   const [scene, setScene] = useState(0)
   const [added, setAdded] = useState<Record<string, Audio>>({})
-  const [busy, setBusy] = useState<'upload' | 'render' | null>(null)
+  const [busy, setBusy] = useState<'upload' | 'render' | 'clips' | 'soundtrack' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const audios: Record<string, Audio> = {}
   if (project.uploadId) audios[project.uploadId] = { filename: `${project.filename ?? 'project audio'} (release)`, duration: project.duration }
+  for (const j of soundtracks) if (j.status === 'READY' && j.uploadId) audios[j.uploadId] ??= { filename: `${j.filename ?? 'song'} (from the link)`, duration: j.audioDuration }
   for (const r of project.videoRenders) audios[r.uploadId] ??= { filename: r.filename, duration: r.audioDuration }
   Object.assign(audios, added)
   const audio = uploadId ? audios[uploadId] : null
+  const soundtrack = soundtracks[0] ?? null
+
+  // Pick the downloaded song as soon as it arrives, unless audio is already chosen.
+  useEffect(() => {
+    if (!uploadId && fetched?.uploadId) setUploadId(fetched.uploadId)
+  }, [uploadId, fetched?.uploadId])
 
   const start = Number(offset)
   const problem = texts.some((t) => !t.trim())
     ? 'Every scene needs text.'
     : !audio
-      ? project.sourceUrl && !project.uploadId
-        ? 'Upload a WAV or MP3 for the soundtrack.'
+      ? soundtrack && pending(soundtrack)
+        ? 'The song is still downloading from the link.'
         : 'Pick or upload a WAV or MP3.'
       : !offset.trim() || !Number.isFinite(start) || start < 0
         ? 'The offset must be 0 or more seconds.'
@@ -211,6 +233,31 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     } catch (e) {
       setError(errorText(e))
     } finally {
+      setBusy(null)
+    }
+  }
+  const generate = async (scenes: number[]) => {
+    if (busy || scenes.some((i) => !prompts[i]?.trim())) return
+    setBusy('clips')
+    setError(null)
+    try {
+      await getApiClient().video.generateSceneClips(project.id, template.id, prompts, scenes)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      await reload()
+      setBusy(null)
+    }
+  }
+  const fetchSong = async () => {
+    setBusy('soundtrack')
+    setError(null)
+    try {
+      await getApiClient().video.fetchSoundtrack(project.id)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      await reload()
       setBusy(null)
     }
   }
@@ -236,8 +283,31 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
           <Field key={i} label={`${SCENE_LABEL[i]} · ${t.length}/120`}>
             <input value={t} maxLength={120} onFocus={() => setScene(i)} onChange={(e) => setTexts(texts.map((x, j) => (j === i ? e.target.value : x)))} />
             <small className="cr-small">{template.data.scenes[i]?.direction}</small>
+            <textarea
+              className="vd-prompt"
+              aria-label={`Video prompt, scene ${i + 1}`}
+              placeholder="Describe the shot for the video model, in English"
+              rows={2}
+              maxLength={600}
+              value={prompts[i] ?? ''}
+              onFocus={() => setScene(i)}
+              onChange={(e) => setPrompts(prompts.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+            <span className="vd-clip-row">
+              {clips[i] ? <Badge status={clips[i]!.status} /> : <Badge>No clip</Badge>}
+              {clips[i]?.status === 'FAILED' && <small className="err">{clips[i]!.error}</small>}
+              <Button variant="ghost" icon={<RefreshCw size={13} />} disabled={!!busy || !prompts[i]?.trim() || (!!clips[i] && pending(clips[i]!))} onClick={() => generate([i])}>
+                {readyClips[i] ? 'Regenerate clip' : 'Generate clip'}
+              </Button>
+            </span>
           </Field>
         ))}
+        <div className="dr-bar">
+          <span className="cr-small">Clips render on the video PC with LTX-Video, a few minutes each. When every scene has a clip, the MP4 plays them behind the text.</span>
+          <Button icon={<Film size={14} />} busy={busy === 'clips' && 'Queuing...'} disabled={!!busy || prompts.some((x) => !x.trim())} onClick={() => generate([0, 1, 2])}>
+            Generate all clips
+          </Button>
+        </div>
         <fieldset className="vd-seg vd-pal">
           <legend>Palette</legend>
           {(Object.keys(PALETTES) as Palette[]).map((k) => (
@@ -260,6 +330,16 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
             <UploadIcon size={14} /> {busy === 'upload' ? 'Uploading…' : 'Upload WAV/MP3'}
             <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" disabled={!!busy} onChange={(e) => (e.target.files?.[0] && upload(e.target.files[0]), (e.target.value = ''))} />
           </label>
+          {project.sourceUrl && (
+            soundtrack && pending(soundtrack) ? (
+              <span className="cr-small">Downloading the song from the link...</span>
+            ) : (
+              <Button variant="ghost" icon={<RefreshCw size={13} />} busy={busy === 'soundtrack' && 'Queuing...'} disabled={!!busy} onClick={fetchSong}>
+                {fetched ? 'Download the song again' : 'Download the song from the link'}
+              </Button>
+            )
+          )}
+          {soundtrack?.status === 'FAILED' && <small className="err">{soundtrack.error}</small>}
           <Field narrow label="Clip starts at, s">
             <input type="number" min={0} step={0.5} value={offset} onChange={(e) => setOffset(e.target.value)} />
           </Field>
@@ -268,13 +348,14 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
         <ErrorText>{error}</ErrorText>
         <div className="dr-bar">
           <span className="cr-small">Preview changes never render. A new palette does not change MP4 files already made.</span>
-          <Button variant="primary" icon={<Clapperboard size={14} />} busy={busy === 'render' && 'Rendering… up to 100 s'} disabled={!!busy || !!problem} onClick={render}>
+          <Button variant="primary" icon={<Clapperboard size={14} />} busy={busy === 'render' && 'Rendering… up to 150 s'} disabled={!!busy || !!problem} onClick={render}>
             Create MP4
           </Button>
         </div>
       </div>
 
       <figure className="vd-preview" style={{ background: p.bg, color: p.accent }} aria-label="Preview, 9:16">
+        {readyClips[scene]?.fileUrl && <video key={readyClips[scene]!.id} className="vd-clip" src={readyClips[scene]!.fileUrl!} muted loop autoPlay playsInline aria-hidden />}
         <span className="vd-time">{SCENE_LABEL[scene].split(' · ')[0]}</span>
         <p className="vd-text">{texts[scene] || '…'}</p>
         <span className="vd-bars" aria-hidden>

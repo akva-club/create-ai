@@ -1,5 +1,6 @@
 """Video templates, card rendering and render records."""
 
+import io
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,7 @@ from typing import cast
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from pydantic import BaseModel
 
 from backend.core.briefs.models import BriefRevision
@@ -23,7 +24,8 @@ from backend.core.tests.test_campaign import BRIEF
 from backend.core.uploads.models import Upload
 from backend.core.uploads.services import AudioStorage
 from backend.core.videos.contracts import SceneCopy, TemplateCopy
-from backend.core.videos.models import VideoRender
+from backend.core.videos.jobs import JobKind, JobStatus, VideoJobs, WorkerFile
+from backend.core.videos.models import VideoJob, VideoRender, VideoTemplate
 from backend.core.videos.references import ReferenceSample
 from backend.core.videos.rendering import PALETTES, CardRenderer, CardVideo
 from backend.core.videos.renders import RenderRequest, VideoRenders, file_url
@@ -36,7 +38,14 @@ def template_copy() -> TemplateCopy:
     """Return a valid three-scene model output."""
     return TemplateCopy(
         name="Night city",
-        scenes=[SceneCopy(text=text, direction="Close-up, slow push in.") for text in TEXTS],
+        scenes=[
+            SceneCopy(
+                text=text,
+                direction="Close-up, slow push in.",
+                visual_prompt="Neon city street at night, slow dolly forward, rain reflections.",
+            )
+            for text in TEXTS
+        ],
         caption="Night drive soundtrack",
         assumptions=["The artist films at night."],
     )
@@ -223,6 +232,7 @@ class VideoStudioSetup(TestCase):
         self.upload = Upload.objects.create(
             owner=self.user, file_path="tracks/a.wav", filename="a.wav", duration=30.0
         )
+        self.jobs = VideoJobs(AudioStorage(self.root), self.root)
 
 
 class VideoTemplateTests(VideoStudioSetup):
@@ -239,7 +249,7 @@ class VideoTemplateTests(VideoStudioSetup):
         """The reference caption reaches the model and the saved template keeps the base."""
         generator = TemplateGenerator(template_copy())
         source = TemplateSource.validated("uk", str(self.search.pk), "top", None, None)
-        template = VideoTemplates(generator).create(self.user, self.project.pk, source)
+        template = VideoTemplates(generator, self.jobs).create(self.user, self.project.pk, source)
         context, task, max_tokens = generator.calls[0]
         self.assertEqual((task, context["outputLanguage"]), ("video template", "Ukrainian"))
         self.assertEqual(context["base"]["caption"], "Top")
@@ -254,7 +264,7 @@ class VideoTemplateTests(VideoStudioSetup):
         generator = TemplateGenerator(DomainError("LLM_UNAVAILABLE", "Down."))
         source = TemplateSource.validated("en", None, None, None, None)
         with self.assertRaises(DomainError):
-            VideoTemplates(generator).create(self.user, self.project.pk, source)
+            VideoTemplates(generator, self.jobs).create(self.user, self.project.pk, source)
         self.assertFalse(self.project.video_templates.exists())
 
     def test_other_users_cannot_create_templates(self) -> None:
@@ -262,7 +272,7 @@ class VideoTemplateTests(VideoStudioSetup):
         other = get_user_model().objects.create_user(username=f"other-{uuid.uuid4()}")
         source = TemplateSource.validated("en", None, None, None, None)
         with self.assertRaises(DomainError):
-            VideoTemplates(TemplateGenerator(template_copy())).create(
+            VideoTemplates(TemplateGenerator(template_copy()), self.jobs).create(
                 other, self.project.pk, source
             )
 
@@ -274,13 +284,13 @@ class VideoRenderTests(VideoStudioSetup):
         """Create a template to render."""
         super().setUp()
         source = TemplateSource.validated("en", None, None, None, None)
-        self.template = VideoTemplates(TemplateGenerator(template_copy())).create(
+        self.template = VideoTemplates(TemplateGenerator(template_copy()), self.jobs).create(
             self.user, self.project.pk, source
         )
 
     def renders(self, renderer: FileRenderer) -> VideoRenders:
         """Compose renders over the temporary media root."""
-        return VideoRenders(renderer, AudioStorage(self.root), self.root)
+        return VideoRenders(renderer, AudioStorage(self.root), self.jobs, self.root)
 
     def test_ready_render_has_a_file_for_its_owner_only(self) -> None:
         """A finished render is READY, has a URL and resolves only for the owner."""
@@ -331,3 +341,113 @@ class VideoRenderTests(VideoStudioSetup):
             )
         self.assertEqual(renderer.videos, [])
         self.assertFalse(VideoRender.objects.exists())
+
+
+MP4_BYTES = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+
+
+def worker_file(data: bytes, name: str = "clip.mp4") -> WorkerFile:
+    """Wrap bytes as a streamed worker result."""
+    return WorkerFile(name=name, size=len(data), stream=io.BytesIO(data))
+
+
+class ClipGraphTests(SimpleTestCase):
+    """Scene clips replace the palette background with readable text on top."""
+
+    def test_clip_graph_loops_each_scene_and_boxes_text(self) -> None:
+        """Each clip plays forward and backward; text gets a dark box over video."""
+        graph = CardRenderer("ffmpeg", Path("font.ttf"), 30).filter_graph(
+            PALETTES["mint"], clips=True
+        )
+        self.assertEqual(graph.count("reverse"), 3)
+        self.assertIn("concat=n=3", graph)
+        self.assertIn("boxcolor=black@0.45", graph)
+        self.assertNotIn("[1:v]null", graph)
+
+
+class VideoJobTests(VideoStudioSetup):
+    """Queue soundtrack and clip work, hand it to the worker and store results."""
+
+    def template(self) -> VideoTemplate:
+        """Create a template, which also queues the link project's soundtrack."""
+        source = TemplateSource.validated("en", None, None, None, None)
+        return VideoTemplates(TemplateGenerator(template_copy()), self.jobs).create(
+            self.user, self.project.pk, source
+        )
+
+    def test_template_queues_one_soundtrack_for_a_link_project(self) -> None:
+        """A second template does not queue the download again."""
+        self.template()
+        self.template()
+        jobs = VideoJob.objects.filter(project=self.project, kind=JobKind.SOUNDTRACK)
+        self.assertEqual(jobs.count(), 1)
+        claimed = self.jobs.claim()
+        self.assertEqual(VideoJobs.instructions(claimed)["sourceUrl"], self.project.source_url)
+
+    def test_clip_requests_save_prompts_and_replace_queued_clips(self) -> None:
+        """Edited prompts are kept on the template; a queued clip of the scene is replaced."""
+        template = self.template()
+        prompts = ["Calm sea at dawn", "City lights", "Empty stage"]
+        first = self.jobs.request_clips(self.user, self.project.pk, template.pk, prompts, [1])
+        second = self.jobs.request_clips(self.user, self.project.pk, template.pk, prompts, [0, 1])
+        template.refresh_from_db()
+        self.assertEqual([s["visualPrompt"] for s in template.data["scenes"]], prompts)
+        first[0].refresh_from_db()
+        self.assertEqual(first[0].status, JobStatus.FAILED)
+        self.assertEqual([job.scene for job in second], [0, 1])
+
+    def test_clip_requests_reject_invalid_input(self) -> None:
+        """Wrong prompt counts, empty prompts and unknown scenes are refused."""
+        template = self.template()
+        for prompts, scenes in (
+            (["a", "b"], [0]),
+            (["a", "", "c"], [0]),
+            (["a", "b", "c"], [3]),
+            (["a", "b", "c"], []),
+        ):
+            with self.subTest(scenes=scenes), self.assertRaises(DomainError):
+                self.jobs.request_clips(self.user, self.project.pk, template.pk, prompts, scenes)
+
+    def test_worker_completes_clips_and_the_render_uses_all_of_them(self) -> None:
+        """Ready clips for every scene become the render background."""
+        template = self.template()
+        VideoJob.objects.filter(kind=JobKind.SOUNDTRACK).delete()
+        self.jobs.request_clips(self.user, self.project.pk, template.pk, ["a", "b", "c"], [0, 1, 2])
+        for _ in range(3):
+            job = self.jobs.claim()
+            self.assertEqual(VideoJobs.instructions(job)["frames"], 97)
+            self.jobs.complete(job.pk, worker_file(MP4_BYTES), "ltxv-2b")
+        renderer = FileRenderer()
+        render = VideoRenders(renderer, AudioStorage(self.root), self.jobs, self.root).render(
+            self.user,
+            self.project.pk,
+            template.pk,
+            self.upload.pk,
+            RenderRequest.validated(TEXTS, 0, "mint"),
+        )
+        self.assertEqual(len(renderer.videos[0].backgrounds), 3)
+        self.assertEqual(len(render.config["clipIds"]), 3)
+
+    def test_worker_rejects_non_mp4_clips_and_records_failures(self) -> None:
+        """A non-MP4 body is refused and a reported failure is kept on the job."""
+        template = self.template()
+        VideoJob.objects.filter(kind=JobKind.SOUNDTRACK).delete()
+        self.jobs.request_clips(self.user, self.project.pk, template.pk, ["a", "b", "c"], [0])
+        job = self.jobs.claim()
+        with self.assertRaises(DomainError):
+            self.jobs.complete(job.pk, worker_file(b"not a video"), "ltxv")
+        failed = self.jobs.fail(job.pk, "Out of memory")
+        self.assertEqual((failed.status, failed.error), (JobStatus.FAILED, "Out of memory"))
+        self.assertFalse(list((self.root / "clips").glob("*")))
+
+    @override_settings(VIDEO_WORKER_TOKEN="worker-secret")
+    def test_worker_api_requires_the_token(self) -> None:
+        """Claims without the token are refused; with it an empty queue answers 204."""
+        VideoJob.objects.all().delete()
+        client = Client()
+        url = "/api/videos/worker/jobs/claim"
+        self.assertEqual(client.post(url).status_code, 401)
+        wrong = client.post(url, HTTP_AUTHORIZATION="Bearer nope")
+        self.assertEqual(wrong.status_code, 401)
+        right = client.post(url, HTTP_AUTHORIZATION="Bearer worker-secret")
+        self.assertEqual(right.status_code, 204)

@@ -5,7 +5,7 @@ from backend.core.campaigns.types import CampaignRun
 from backend.core.creators.types import AudienceSnapshot, Budget, SearchRun, ShortlistItem
 from backend.core.outreach.types import DraftRevision
 from backend.core.research.types import IdeaResearchRun
-from backend.core.videos.types import VideoRender, VideoTemplate
+from backend.core.videos.types import VideoJob, VideoRender, VideoTemplate
 
 
 @strawberry.input
@@ -38,4 +38,5 @@ class Project:
     budget: Budget | None
     video_templates: list[VideoTemplate]
     video_renders: list[VideoRender]
+    video_jobs: list[VideoJob]
     idea_research_runs: list[IdeaResearchRun]

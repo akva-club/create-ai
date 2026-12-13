@@ -14,13 +14,21 @@ SCENES: tuple[tuple[int, int, str], ...] = (
     (11, 15, "question: invite comments with a direct question"),
 )
 LANGUAGES = {"uk": "Ukrainian", "en": "English", "ro": "Romanian"}
+MAX_VISUAL_PROMPT_CHARS = 600
+# Scene clips from the local video model: LTX-Video needs sides divisible by 32 and
+# 8n+1 frames; renders scale them to the card format and loop them to the scene length.
+CLIP_WIDTH = 512
+CLIP_HEIGHT = 896
+CLIP_FRAMES = 97
+CLIP_FPS = 24
 
 
 class SceneCopy(BaseModel):
-    """On-screen text of one scene and a shooting or editing note for it."""
+    """On-screen text of one scene, a shooting note and a prompt for the video model."""
 
     text: str = Field(min_length=1, max_length=MAX_SCENE_CHARS)
     direction: str = Field(min_length=1, max_length=240)
+    visual_prompt: str = Field(min_length=1, max_length=MAX_VISUAL_PROMPT_CHARS)
 
 
 class TemplateCopy(BaseModel):

@@ -62,6 +62,7 @@ export const STATUS_LABEL: Record<string, string> = {
   OLLAMA: 'Ollama',
   GENERATED: 'Generated',
   RENDERING: 'Rendering',
+  QUEUED: 'Queued',
   READY: 'Ready',
   API: 'Fresh data',
   NOT_RUN: 'Not run',

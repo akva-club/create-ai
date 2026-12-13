@@ -5,7 +5,7 @@ import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl, MarketingWorkspace, MarketingAction } from './types'
 import type {
   AudienceSnapshot, BudgetAdvice, BudgetEditInput, BriefDraftRequest, BriefSection, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
-  ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoRender, VideoRenderConfig, VideoTemplate,
+  ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoJob, VideoRender, VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 import { localDate } from '../common/format'
@@ -20,9 +20,9 @@ const RELEASE_TIMEOUT_MS = 80_000
 // Research writes up to three ideas, one model call of at most 60 s each, after reading the pages.
 const RESEARCH_TIMEOUT_MS = 230_000
 const REGROUP_TIMEOUT_MS = 200_000
-// A template is one model call of at most 90 s; a card render stops after 90 s.
+// A template is one model call of at most 90 s; a card render stops after 150 s.
 const TEMPLATE_TIMEOUT_MS = 120_000
-const RENDER_TIMEOUT_MS = 120_000
+const RENDER_TIMEOUT_MS = 180_000
 const BRIEF = `id version promotion createdAt freeText genre keywords languages targetCountries targetRegion budgetMinor reserveBps startDate
   actions { creators plan budget video marketing }
   estimate { postsPerMarket postCapMinor productionMinor promotionMinor rationale }`
@@ -41,6 +41,7 @@ const CAMPAIGN = `id createdAt status model error result { briefRevisionId searc
     videoScripts { id hook alternateHook shots caption cta hypothesis evidenceIds } }`
 const TEMPLATE = 'id createdAt briefRevisionId generationMode model error data'
 const RENDER = 'id templateId createdAt status config error filename uploadId audioDuration fileUrl'
+const JOB = 'id createdAt kind templateId scene prompt status error model finishedAt fileUrl uploadId filename audioDuration'
 const RESEARCH = 'id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data'
 const PROJECT = `id title artist sourceUrl uploadId filename duration tags createdAt
   brief { ${BRIEF} } briefs { ${BRIEF} }
@@ -52,6 +53,7 @@ const PROJECT = `id title artist sourceUrl uploadId filename duration tags creat
     plan { creators ads production promo adCpmMinor soundBps streamBps expenses { category title amountMinor status day } } }
   videoTemplates { ${TEMPLATE} }
   videoRenders { ${RENDER} }
+  videoJobs { ${JOB} }
   ideaResearchRuns { ${RESEARCH} }`
 
 
@@ -69,6 +71,10 @@ export interface VideoStudioApi {
   videoReferenceOptions(projectId: string, searchRunId: string | null): Promise<ReferenceOptions>
   createVideoTemplate(projectId: string, source: TemplateSource): Promise<VideoTemplate>
   renderVideo(projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number, palette: Palette): Promise<VideoRender>
+  /** Save the edited video prompts and queue clips of the chosen scenes for the video PC. */
+  generateSceneClips(projectId: string, templateId: string, prompts: string[], scenes: number[]): Promise<VideoJob[]>
+  /** Queue a download of the song from the project link for the video PC. */
+  fetchSoundtrack(projectId: string): Promise<VideoJob>
 }
 
 /** Project operations used by release sections through the configured server. */
@@ -106,6 +112,10 @@ export class ApiClient implements ProjectApi {
       (await this.graphql<{ createVideoTemplate: VideoTemplate }>(`mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`, { id: projectId, source }, TEMPLATE_TIMEOUT_MS)).createVideoTemplate,
     renderVideo: async (projectId, templateId, uploadId, texts, startSeconds, palette) =>
       (await this.graphql<{ renderVideo: VideoRender }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`, { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS)).renderVideo,
+    generateSceneClips: async (projectId, templateId, prompts, scenes) =>
+      (await this.graphql<{ generateSceneClips: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`, { id: projectId, template: templateId, prompts, scenes })).generateSceneClips,
+    fetchSoundtrack: async (projectId) =>
+      (await this.graphql<{ fetchSoundtrack: VideoJob }>(`mutation($id:ID!){fetchSoundtrack(projectId:$id){${JOB}}}`, { id: projectId })).fetchSoundtrack,
   }
 
   constructor(private readonly baseUrl: string) {}

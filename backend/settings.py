@@ -145,7 +145,9 @@ FFMPEG_PATH = os.environ.get("FFMPEG_PATH", "ffmpeg")
 VIDEO_FONT_PATH = os.environ.get(
     "VIDEO_FONT_PATH", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 )
-RENDER_TIMEOUT_SECONDS = 90.0
+RENDER_TIMEOUT_SECONDS = 150.0
+# Shared secret of the GPU worker on the artist's PC; empty disables the worker API.
+VIDEO_WORKER_TOKEN = os.environ.get("VIDEO_WORKER_TOKEN", "").strip()
 
 SCRAPECREATORS_API_KEYS = tuple(
     key for key in re.split(r"[\s,;]+", os.environ.get("SCRAPECREATORS_API_KEYS", "")) if key

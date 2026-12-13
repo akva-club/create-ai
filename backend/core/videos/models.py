@@ -27,3 +27,20 @@ class VideoRender(Record):
     file_path = models.TextField(null=True)
     error = models.TextField(blank=True)
     finished_at = models.DateTimeField(null=True)
+
+
+class VideoJob(Record):
+    project = models.ForeignKey("core.Project", related_name="video_jobs", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=20)
+    template = models.ForeignKey(
+        "core.VideoTemplate", null=True, related_name="jobs", on_delete=models.CASCADE
+    )
+    scene = models.PositiveSmallIntegerField(null=True)
+    prompt = models.TextField(blank=True)
+    status = models.CharField(max_length=20, default="QUEUED", db_index=True)
+    upload = models.ForeignKey("core.Upload", null=True, on_delete=models.PROTECT)
+    file_path = models.TextField(null=True)
+    model = models.CharField(max_length=200, blank=True)
+    error = models.TextField(blank=True)
+    claimed_at = models.DateTimeField(null=True)
+    finished_at = models.DateTimeField(null=True)

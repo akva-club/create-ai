@@ -3,7 +3,7 @@ import type { CampaignRun } from "./campaigns";
 import type { AudienceSnapshot, Budget, SearchRun, ShortlistItem } from "./creators";
 import type { DraftRevision } from "./outreach";
 import type { IdeaResearchRun } from "./research";
-import type { VideoRender, VideoTemplate } from "./videos";
+import type { VideoJob, VideoRender, VideoTemplate } from "./videos";
 
 export interface CreateProjectInput {
   title: string;
@@ -33,6 +33,7 @@ export interface Project {
   budget: Budget | null;
   videoTemplates: Array<VideoTemplate>;
   videoRenders: Array<VideoRender>;
+  videoJobs: Array<VideoJob>;
   ideaResearchRuns: Array<IdeaResearchRun>;
 }
 
@@ -45,4 +46,5 @@ export interface ProjectHistory {
   ideaResearchRuns: IdeaResearchRun[];
   videoTemplates: VideoTemplate[];
   videoRenders: VideoRender[];
+  videoJobs: VideoJob[];
 }

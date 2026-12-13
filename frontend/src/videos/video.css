@@ -714,3 +714,36 @@ button.tl-head {
     grid-template-columns: 90px minmax(0, 1fr);
   }
 }
+
+.vd-prompt {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+.vd-clip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.vd-clip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.85);
+  z-index: 0;
+}
+.vd-preview > :not(.vd-clip) {
+  position: relative;
+  z-index: 1;
+}

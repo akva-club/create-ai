@@ -1,0 +1,312 @@
+"""Work for the GPU worker on the artist's PC: soundtrack downloads and scene clips."""
+
+import tempfile
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Protocol
+
+from django.db import transaction
+from django.utils import timezone
+
+from backend.core.common.types import Actor, Identifier, JsonObject
+from backend.core.common.validation import identifier, invalid
+from backend.core.errors import DomainError
+from backend.core.projects.models import Project
+from backend.core.projects.services import owned
+from backend.core.sessions.services import authenticated
+from backend.core.uploads.services import AudioStorage
+from backend.core.videos.contracts import (
+    CLIP_FPS,
+    CLIP_FRAMES,
+    CLIP_HEIGHT,
+    CLIP_WIDTH,
+    MAX_VISUAL_PROMPT_CHARS,
+    SCENES,
+)
+from backend.core.videos.models import VideoJob, VideoTemplate
+
+MAX_CLIP_BYTES = 60 * 1024 * 1024
+# A claimed job without a result after this long is treated as abandoned by its worker.
+CLAIM_TIMEOUT = timedelta(minutes=30)
+CHUNK_BYTES = 64 * 1024
+
+
+class JobKind:
+    """What a job asks the worker to produce."""
+
+    SOUNDTRACK = "SOUNDTRACK"
+    CLIP = "CLIP"
+
+
+class JobStatus:
+    """Lifecycle of a job; QUEUED and RUNNING are pending."""
+
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    READY = "READY"
+    FAILED = "FAILED"
+    PENDING = (QUEUED, RUNNING)
+
+
+class Readable(Protocol):
+    """A byte stream read in bounded chunks, such as a request body."""
+
+    def read(self, size: int) -> bytes:
+        """Return at most ``size`` bytes; an empty result ends the stream."""
+        ...
+
+
+@dataclass(frozen=True)
+class WorkerFile:
+    """A result body streamed by the worker with its declared length and file name."""
+
+    name: str
+    size: int | None
+    stream: Readable
+
+    def chunks(self, chunk_size: int = CHUNK_BYTES) -> Iterator[bytes]:
+        """Yield the body in chunks; the stream is read at most once."""
+        while chunk := self.stream.read(chunk_size):
+            yield chunk
+
+
+class VideoJobs:
+    """Queue, hand out and complete worker jobs; files land under the media root."""
+
+    def __init__(self, audio: AudioStorage, root: Path) -> None:
+        """Bind the audio storage for soundtracks and the media root for clips."""
+        self.audio = audio
+        self.root = root.resolve()
+
+    def queue_soundtrack(self, project: Project) -> VideoJob | None:
+        """Queue a soundtrack download for a link project unless one is pending or ready.
+
+        Returns the new job, or None for an uploaded-audio project or an existing job.
+        """
+        if project.source_url is None:
+            return None
+        current = project.video_jobs.filter(
+            kind=JobKind.SOUNDTRACK,
+            status__in=(*JobStatus.PENDING, JobStatus.READY),
+        )
+        if current.exists():
+            return None
+        return VideoJob.objects.create(project=project, kind=JobKind.SOUNDTRACK)
+
+    def request_soundtrack(self, user: Actor, project_id: Identifier) -> VideoJob:
+        """Queue a fresh soundtrack download for an owned link project.
+
+        Raises VALIDATION_ERROR for a project without a link or with a pending download.
+        """
+        project = owned(user, project_id)
+        if project.source_url is None:
+            invalid("This project has uploaded audio, not a link to download.")
+        if project.video_jobs.filter(
+            kind=JobKind.SOUNDTRACK, status__in=JobStatus.PENDING
+        ).exists():
+            invalid("The soundtrack is already being downloaded.")
+        return VideoJob.objects.create(project=project, kind=JobKind.SOUNDTRACK)
+
+    def request_clips(
+        self,
+        user: Actor,
+        project_id: Identifier,
+        template_id: Identifier,
+        prompts: object,
+        scenes: object,
+    ) -> list[VideoJob]:
+        """Save the edited visual prompts of a template and queue clips for chosen scenes.
+
+        ``prompts`` holds one prompt per scene; ``scenes`` lists the scene indexes to
+        regenerate. Pending clips of those scenes are replaced. Raises VALIDATION_ERROR
+        for a foreign template, invalid prompts or unknown scenes.
+        """
+        project = owned(user, project_id)
+        if (
+            not isinstance(prompts, list)
+            or len(prompts) != len(SCENES)
+            or any(not isinstance(prompt, str) for prompt in prompts)
+        ):
+            invalid(f"A template needs exactly {len(SCENES)} visual prompts.")
+        cleaned = [" ".join(prompt.split()) for prompt in prompts]
+        if any(not prompt or len(prompt) > MAX_VISUAL_PROMPT_CHARS for prompt in cleaned):
+            invalid(f"Every visual prompt needs 1 to {MAX_VISUAL_PROMPT_CHARS} characters.")
+        if (
+            not isinstance(scenes, list)
+            or not scenes
+            or any(type(scene) is not int or not 0 <= scene < len(SCENES) for scene in scenes)
+        ):
+            invalid("Choose at least one existing scene.")
+        with transaction.atomic():
+            template = (
+                VideoTemplate.objects.select_for_update()
+                .filter(pk=identifier(template_id), project=project)
+                .first()
+            )
+            if template is None:
+                invalid("The video template is unavailable.")
+            data = template.data
+            for scene, prompt in zip(data["scenes"], cleaned, strict=True):
+                scene["visualPrompt"] = prompt
+            template.save(update_fields=["data"])
+            chosen = sorted(set(scenes))
+            VideoJob.objects.filter(
+                template=template, scene__in=chosen, status=JobStatus.QUEUED
+            ).update(
+                status=JobStatus.FAILED,
+                error="Replaced by a newer prompt.",
+                finished_at=timezone.now(),
+            )
+            return [
+                VideoJob.objects.create(
+                    project=project,
+                    kind=JobKind.CLIP,
+                    template=template,
+                    scene=scene,
+                    prompt=cleaned[scene],
+                )
+                for scene in chosen
+            ]
+
+    def claim(self) -> VideoJob | None:
+        """Hand the oldest queued job to the worker, first returning abandoned ones to the queue.
+
+        Returns None when there is no work. The row lock keeps two workers from taking
+        the same job.
+        """
+        now = timezone.now()
+        VideoJob.objects.filter(
+            status=JobStatus.RUNNING, claimed_at__lt=now - CLAIM_TIMEOUT
+        ).update(status=JobStatus.QUEUED, claimed_at=None)
+        with transaction.atomic():
+            job = (
+                VideoJob.objects.select_for_update(skip_locked=True)
+                .select_related("project")
+                .filter(status=JobStatus.QUEUED)
+                .order_by("created_at", "id")
+                .first()
+            )
+            if job is None:
+                return None
+            job.status = JobStatus.RUNNING
+            job.claimed_at = now
+            job.save(update_fields=["status", "claimed_at"])
+            return job
+
+    @staticmethod
+    def instructions(job: VideoJob) -> JsonObject:
+        """Return what the worker needs for a claimed job and nothing else."""
+        if job.kind == JobKind.SOUNDTRACK:
+            return {"id": str(job.pk), "kind": job.kind, "sourceUrl": job.project.source_url}
+        return {
+            "id": str(job.pk),
+            "kind": job.kind,
+            "prompt": job.prompt,
+            "width": CLIP_WIDTH,
+            "height": CLIP_HEIGHT,
+            "frames": CLIP_FRAMES,
+            "fps": CLIP_FPS,
+        }
+
+    def complete(self, job_id: Identifier, result: WorkerFile, model: str) -> VideoJob:
+        """Store a running job's file and mark it READY.
+
+        A soundtrack goes through audio validation and becomes an upload of the project
+        owner; a clip must be an MP4 of at most 60 MiB. Raises NOT_FOUND for a job that
+        is not running and VALIDATION_ERROR for an invalid file.
+        """
+        job = self._running(job_id)
+        if job.kind == JobKind.SOUNDTRACK:
+            upload = self.audio.store(job.project.owner, result)
+            job.upload = upload
+        else:
+            job.file_path = self._store_clip(job, result)
+        job.status = JobStatus.READY
+        job.model = model[:200]
+        job.error = ""
+        job.finished_at = timezone.now()
+        job.save(update_fields=["upload", "file_path", "status", "model", "error", "finished_at"])
+        return job
+
+    def fail(self, job_id: Identifier, error: str) -> VideoJob:
+        """Record why the worker could not finish a running job."""
+        job = self._running(job_id)
+        job.status = JobStatus.FAILED
+        job.error = (error.strip() or "The worker failed without a message.")[:500]
+        job.finished_at = timezone.now()
+        job.save(update_fields=["status", "error", "finished_at"])
+        return job
+
+    def clip_file(self, user: Actor, job_id: Identifier) -> Path:
+        """Resolve a ready clip of an owned project inside the media root.
+
+        Raises NOT_FOUND for a foreign, unfinished or missing clip.
+        """
+        authenticated(user)
+        job = VideoJob.objects.filter(
+            pk=identifier(job_id),
+            project__owner=user,
+            kind=JobKind.CLIP,
+            status=JobStatus.READY,
+        ).first()
+        if job is None or job.file_path is None:
+            raise DomainError("NOT_FOUND", "The clip is unavailable.")
+        return self.contained(job.file_path)
+
+    def contained(self, relative: str) -> Path:
+        """Return an existing file below the media root; raise NOT_FOUND otherwise."""
+        path = (self.root / relative).resolve()
+        if not path.is_relative_to(self.root) or not path.is_file():
+            raise DomainError("NOT_FOUND", "The clip is unavailable.")
+        return path
+
+    def _running(self, job_id: Identifier) -> VideoJob:
+        """Return a job the worker currently holds; raise NOT_FOUND otherwise."""
+        job = (
+            VideoJob.objects.select_related("project", "project__owner")
+            .filter(pk=identifier(job_id), status=JobStatus.RUNNING)
+            .first()
+        )
+        if job is None:
+            raise DomainError("NOT_FOUND", "The job is not running.")
+        return job
+
+    def _store_clip(self, job: VideoJob, result: WorkerFile) -> str:
+        """Write a clip atomically under media/clips and return its relative path."""
+        if result.size is not None and result.size > MAX_CLIP_BYTES:
+            invalid("A clip may be at most 60 MiB.")
+        clips = self.root / "clips"
+        clips.mkdir(parents=True, exist_ok=True)
+        relative = Path("clips") / f"{job.pk}.mp4"
+        size = 0
+        with tempfile.NamedTemporaryFile(dir=clips, suffix=".part", delete=False) as stream:
+            partial = Path(stream.name)
+            try:
+                for chunk in result.chunks():
+                    if size == 0 and chunk[4:8] != b"ftyp":
+                        invalid("A clip must be an MP4 file.")
+                    size += len(chunk)
+                    if size > MAX_CLIP_BYTES:
+                        invalid("A clip may be at most 60 MiB.")
+                    stream.write(chunk)
+            except DomainError:
+                stream.close()
+                partial.unlink(missing_ok=True)
+                raise
+        if size == 0:
+            partial.unlink(missing_ok=True)
+            invalid("A clip must be an MP4 file.")
+        partial.replace(self.root / relative)
+        return relative.as_posix()
+
+
+def latest_clips(template: VideoTemplate) -> dict[int, VideoJob]:
+    """Return the newest ready clip per scene of a template."""
+    clips: dict[int, VideoJob] = {}
+    jobs = template.jobs.filter(kind=JobKind.CLIP, status=JobStatus.READY).order_by("-created_at")
+    for job in jobs:
+        if job.scene is not None:
+            clips.setdefault(job.scene, job)
+    return clips
