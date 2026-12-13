@@ -85,7 +85,7 @@ export function optimize(rows: CreatorPackageInput[], evidence: Evidence, cap: n
   return selected ? rows.map((row, i) => ({ ...row, included: !!(selected & (1 << i)) })) : null
 }
 
-export interface Scenario {
+interface Scenario {
   label: string
   views: number | null
   cpm: number | null

@@ -27,7 +27,6 @@ from backend.core.common.types import JsonObject
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import GenerationResult, OllamaClient
-from backend.core.outreach import services as outreach
 from backend.core.projects.models import Project
 from backend.core.schema import schema
 
@@ -473,12 +472,10 @@ class CampaignTests(TestCase):
     def test_generated_invitation_does_not_duplicate_the_editor_greeting(
         self, generate: Mock
     ) -> None:
-        """Verify generated invitation does not duplicate the editor greeting."""
-        dto = self.generate()
-        run = CampaignRun.objects.get(pk=dto["id"])
-        greeting = outreach.greeting(self.saved.creator)
-        body = outreach.invitation_for(self.saved.project, self.saved.creator.pk, run)
-        self.assertEqual(body.count(greeting), 1)
+        """The generated campaign contains a single greeting for its intended recipient."""
+        result = self.generate()["result"]
+        self.assertEqual(result["invitationCreatorId"], str(self.saved.creator.pk))
+        self.assertEqual(result["invitationBody"].count(f"Hello, @{self.saved.creator.handle}!"), 1)
 
     @patch("backend.core.integrations.ollama.OllamaClient.generate", return_value=model_response())
     def test_old_search_is_validation_error_even_when_shortlist_has_creator(

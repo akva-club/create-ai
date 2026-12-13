@@ -20,7 +20,8 @@ import {
   type ChatItem,
   type Section,
 } from '../sessions/persist'
-import { DomainError, getApiClient } from '../api/client'
+import { getApiClient } from '../api/client'
+import { DomainError } from '../api/errors'
 import CreditsUsage from '../integrations/CreditsUsage'
 import VideoProgressPanel from '../videos/VideoProgressPanel'
 

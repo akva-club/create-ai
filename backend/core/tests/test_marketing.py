@@ -542,7 +542,7 @@ class ModelBudgetTests(SimpleTestCase):
     """Check both structured generation transports without invoking inference."""
 
     def test_per_request_token_cap(self) -> None:
-        """Both clients must forward the reduced marketing cap to their provider."""
+        """Check the marketing request budget including Claude’s adaptive thinking reserve."""
         claude = ClaudeClient("test-key", "test-model")
         ollama = OllamaClient("https://example.org", "test-model")
         copy = strategy()
@@ -565,7 +565,9 @@ class ModelBudgetTests(SimpleTestCase):
         message = SimpleNamespace(stop_reason="end_turn", parsed_output=copy)
         with patch.object(claude.client.messages, "parse", return_value=message) as parse:
             claude.generate({}, Strategy, task="marketing", timeout_seconds=60, max_tokens=850)
-            self.assertEqual(parse.call_args.kwargs["max_tokens"], 850)
+            self.assertEqual(
+                parse.call_args.kwargs["max_tokens"], 850 + ClaudeClient.THINKING_TOKENS
+            )
             parse.assert_called_once()
         for client in (claude, ollama):
             with self.assertRaisesMessage(DomainError, "Invalid generation token limit"):

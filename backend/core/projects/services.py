@@ -4,6 +4,7 @@ from django.db import transaction
 
 from backend.core.common.types import Actor, Identifier
 from backend.core.common.validation import clean_list, identifier, invalid
+from backend.core.errors import DomainError
 from backend.core.projects.contracts import ProjectData
 from backend.core.projects.models import Project
 from backend.core.sessions.services import authenticated
@@ -12,13 +13,17 @@ from backend.core.uploads.models import Upload
 SOURCE_URL_VALIDATOR = URLValidator(schemes=["http", "https"])
 
 
+class ProjectUnavailable(DomainError):
+    """Keep the same public error for missing projects and projects owned by another user."""
+
+
 def owned(user: Actor, project_id: Identifier, *, lock: bool = False) -> Project:
     """Authorize access to a project, optionally locking its row in the caller transaction."""
     authenticated(user)
     projects = Project.objects.select_for_update() if lock else Project.objects
     project = projects.filter(pk=identifier(project_id), owner=user).first()
     if project is None:
-        invalid("The project is unavailable.")
+        raise ProjectUnavailable("VALIDATION_ERROR", "The project is unavailable.")
     return project
 
 

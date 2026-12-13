@@ -8,8 +8,8 @@ from pydantic import ValidationError
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.parsing import VideoPage
-from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
-from backend.core.research.planning import QueryPlanner, ResearchRequest
+from backend.core.research.contracts import ResearchIdeaCopy
+from backend.core.research.planning import ResearchRequest, suggest_queries
 from backend.core.research.redaction import redact
 from backend.core.research.report import ResearchReport
 from backend.core.research.sampling import MergedSample, PageMerger, QueryPage, ResearchSample
@@ -90,33 +90,20 @@ def idea(**overrides: str | list[str]) -> ResearchIdeaCopy:
 
 class RequestAndPlanTests(SimpleTestCase):
     def test_suggestions(self) -> None:
-        """Suggest seed, genre and POV variants within the query limit."""
-        planner = QueryPlanner()
+        """Use only the first three keywords and avoid repeating the genre or clipped text."""
         self.assertEqual(
-            planner.suggest("romanian indie", ["x"], "Dream Pop"),
+            suggest_queries(["romanian", "indie"], "Dream Pop"),
             ["romanian indie", "romanian indie Dream Pop", "romanian indie POV"],
         )
         self.assertEqual(
-            planner.suggest("romanian indie", [], "Indie"), ["romanian indie", "romanian indie POV"]
+            suggest_queries(["romanian indie"], "Indie"), ["romanian indie", "romanian indie POV"]
         )
         self.assertEqual(
-            planner.suggest(" ", ["  diaspora ", "London", "indie pop", "extra"], ""),
+            suggest_queries(["  diaspora ", "London", "indie pop", "extra"], ""),
             ["diaspora London indie pop", "diaspora London indie pop POV"],
         )
-        self.assertEqual(planner.suggest("", [], "pop"), [])
-        self.assertTrue(all(len(q) <= 180 for q in planner.suggest("word " * 60, [], "pop")))
-
-    def test_plan(self) -> None:
-        """Estimate one credit per query."""
-        self.assertEqual(
-            QueryPlanner.plan(ResearchRequest.validated(["a", "b"], 7)).payload(),
-            {
-                "queries": ["a", "b"],
-                "maxQueries": 3,
-                "estimatedCredits": 2,
-                "maxVideos": 30,
-            },
-        )
+        self.assertEqual(suggest_queries([], "pop"), [])
+        self.assertEqual(suggest_queries(["x" * 200], "pop"), ["x" * 180])
 
     def test_request_validation(self) -> None:
         """Accept 1-3 unique queries over 7 or 30 days only."""
@@ -245,20 +232,20 @@ class IdeaValidatorTests(SimpleTestCase):
     def test_schema(self) -> None:
         """Reject malformed model output at the schema boundary."""
         valid = idea().model_dump()
-        ResearchCopy.model_validate({"ideas": [valid]})
+        self.assertEqual(ResearchIdeaCopy.model_validate(valid), idea())
         bad: list[JsonObject] = [
-            {"ideas": []},
-            {"ideas": [valid] * 4},
-            {"ideas": [{**valid, "video_ids": ["V1"]}]},
-            {"ideas": [{**valid, "video_ids": ["V01", "V01"]}]},
-            {"ideas": [{**valid, "video_ids": []}]},
-            {"ideas": [{**valid, "score": 99}]},
-            {"ideas": [{**valid, "title": "abc"}]},
+            {"ideas": [valid]},
+            {**valid, "video_ids": ["V1"]},
+            {**valid, "video_ids": ["V01", "V01"]},
+            {**valid, "video_ids": []},
+            {**valid, "video_ids": [f"V0{i}" for i in range(1, 7)]},
+            {**valid, "score": 99},
+            {**valid, "title": "abc"},
         ]
         for payload in bad:
             with self.subTest(payload=payload), self.assertRaises(ValidationError):
-                ResearchCopy.model_validate(payload)
-        self.assertFalse(ResearchCopy.model_json_schema()["additionalProperties"])
+                ResearchIdeaCopy.model_validate(payload)
+        self.assertFalse(ResearchIdeaCopy.model_json_schema()["additionalProperties"])
 
     def test_issues(self) -> None:
         """Report each rule violation with a stable code."""
@@ -282,15 +269,6 @@ class IdeaValidatorTests(SimpleTestCase):
         self.assertEqual(
             allowed.issues(idea(title="First song in Bucharest", video_ids=[aliases["1"]])), []
         )
-
-    def test_validate_keeps_valid_ideas_or_fails(self) -> None:
-        """Keep valid ideas and raise LLM_UNAVAILABLE when none remain."""
-        validator = IdeaValidator(self.sample(), [])
-        good, bad = idea(), idea(video_ids=["V09"])
-        self.assertEqual(validator.validate(ResearchCopy(ideas=[bad, good])), [good])
-        with self.assertRaises(DomainError) as raised:
-            validator.validate(ResearchCopy(ideas=[bad]))
-        self.assertEqual(raised.exception.code, "LLM_UNAVAILABLE")
 
     def test_aliases_beyond_llm_sample_are_unknown(self) -> None:
         """Reject aliases the model never saw."""

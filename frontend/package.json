@@ -12,7 +12,6 @@
     "preview": "vite preview",
     "check:activity": "node scripts/aiActivity.check.ts",
     "check:marketing": "node scripts/marketing.check.ts",
-    "check:links": "node scripts/musicLink.check.ts",
     "check:budget": "node scripts/budget.check.ts",
     "check:brief": "node scripts/brief.check.ts",
     "check:board": "node scripts/board.check.ts",

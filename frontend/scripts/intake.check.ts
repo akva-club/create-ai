@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { browserStatus, browserTarget, pointerPosition } from '../src/browser/contracts.ts'
 import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, paidLink, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
-import { parse, EMPTY } from '../src/sessions/persist.ts'
+import { storedSession } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
 import { localDate } from '../src/common/format.ts'
@@ -101,8 +101,9 @@ for (const value of [{}, { draft, result: preview }, { draft: { ...draft, next: 
 const messages: IntakeMessage[] = [{ role: 'user', content: 'Explain the budget.' }, { role: 'assistant', content: 'It covers two clips.' }]
 const release = { title: source.title, url: source.url, source: source.provider, cover: null, artistHint: null, projectId: owned.projectId }
 const history = { text: source.url, release, conversation: { id: 'c1', facts: [] }, intake: { result: owned, messages } }
-assert.deepEqual(parse(JSON.stringify(history)), history)
-assert.equal(parse(JSON.stringify({ ...history, release: { ...release, projectId: 'another' } })), EMPTY)
+assert.deepEqual(storedSession(history), history)
+assert.equal(storedSession({ ...history, release: { ...release, projectId: 'another' } }), null)
+assert.equal(storedSession({ ...history, conversation: { id: 'another', facts: [] } }), null)
 const context = chatContext(Array.from({ length: 10 }, () => messages).flat(), 'Focus on video.')
 assert.equal(context.length, 15)
 assert.equal(context[0].role, 'user')

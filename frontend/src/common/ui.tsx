@@ -6,7 +6,7 @@ import type { Notice } from './notices'
 const TONE: Record<string, string> = {
   LIVE: 'ok', READY: 'ok', OLLAMA: 'ok', GENERATED: 'ok',
   FAILED: 'err',
-  PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn', TEMPLATE_FALLBACK: 'warn',
+  PARTIAL: 'warn', MIXED: 'warn', EMPTY: 'warn',
   RENDERING: 'info', QUEUED: 'info',
 }
 
@@ -128,7 +128,7 @@ export function Field({ label, narrow, children }: { label: ReactNode; narrow?: 
   )
 }
 
-export type SelectOption = { value: string; label: ReactNode }
+type SelectOption = { value: string; label: ReactNode }
 
 type SelectProps = {
   value: string

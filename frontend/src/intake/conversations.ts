@@ -3,7 +3,7 @@ import { accountChats, addChat, adoptGuestChat, guestConversations, updateChat, 
 import { conversationResult } from './intake.ts'
 
 /** Account conversation operations used to keep browser chats on the server. */
-export interface ConversationApi {
+interface ConversationApi {
   conversations(): Promise<ConversationSummary[]>
   conversation(id: string): Promise<Conversation>
   startConversation(messages: IntakeMessage[], sourceToken?: string): Promise<Conversation>

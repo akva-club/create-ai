@@ -336,7 +336,6 @@ button.pl-cal-cell:hover { box-shadow: var(--hover-shadow); }
   .pl-cal-grid { grid-template-columns: minmax(0, 1fr); }
   .pl-cal-cell { min-height: 0; }
 }
-.pl-options { display: grid; gap: 14px; }
 /* The picked post remounts per day: ease it in; the read view and the editor fade when swapped. */
 .pl-script { animation: appear 0.22s var(--ease); }
 .pl-story, .pl-editor { animation: fade 0.2s var(--ease); }

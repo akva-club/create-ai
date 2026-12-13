@@ -1,19 +1,19 @@
-import type { PlanOptions, PostEditInput } from './types'
+import { isJsonObject } from '../common/json.ts'
 import { AiActivity } from './AiActivity'
 import { DomainError } from './errors'
 import { parseConversation, parseConversationList, parseDraftResponse, parseIntakeResponse } from '../intake/intake'
 import { parseBrowserJob } from '../browser/contracts'
-import type { BrowserJob, BrowserControl, MarketingWorkspace, MarketingAction } from './types'
 import type {
-  AudienceSnapshot, BudgetAdvice, BudgetEditInput, CreatorFiltersInput, BriefDraftRequest, BriefSection, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
-  ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoJob, VideoRender, VideoRenderConfig, VideoTemplate,
+  AudienceSnapshot, BriefDraftRequest, BriefDraftResponse, BriefSection, BrowserControl, BrowserJob,
+  BudgetAdvice, BudgetEditInput, CampaignRun, Conversation, ConversationFact, ConversationSummary,
+  CreatorFiltersInput, DraftRevision, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest,
+  IntakeResponse, MarketingAction, MarketingWorkspace, PlanOptions, PostEditInput, Project, ProviderQuota,
+  SearchProgress, SearchRun, SessionState, TemplateSourceInput, UploadReceipt, VideoJob, VideoRender,
+  VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 import { localDate } from '../common/format'
 import { isTikTokPost } from '../common/tiktok'
-
-export { DomainError } from './errors'
-export { COST } from '../integrations/costs'
 
 const PROVENANCE = 'provider endpoint sourceUrl retrievedAt providerObservedAt snapshotId isCached isStale missingFields'
 const VIDEO = `providerVideoId creatorId url coverUrl caption publishedAt views likes comments shares provenance { ${PROVENANCE} }`
@@ -59,73 +59,14 @@ const PROJECT = `id title artist sourceUrl uploadId filename duration tags creat
   videoJobs { ${JOB} }
   ideaResearchRuns { ${RESEARCH} }`
 
-
 export type CampaignAction =
   | { operation: 'continueCampaign' }
   | { operation: 'saveCampaignPost'; scriptId: string; edit: PostEditInput }
   | { operation: 'refreshCampaignPost' | 'regenerateCampaignPost'; scriptId: string }
 
-export type Palette = VideoRenderConfig['palette']
-
-export type { ReferenceOptions, TemplateSourceInput as TemplateSource } from './types'
-
-/** Video template and card render operations. */
-export interface VideoStudioApi {
-  videoReferenceOptions(projectId: string, searchRunId: string | null): Promise<ReferenceOptions>
-  createVideoTemplate(projectId: string, source: TemplateSource): Promise<VideoTemplate>
-  renderVideo(projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number, palette: Palette): Promise<VideoRender>
-  /** Save the edited video prompts and queue clips of the chosen scenes for the video PC. */
-  generateSceneClips(projectId: string, templateId: string, prompts: string[], scenes: number[]): Promise<VideoJob[]>
-  /** Put the lyrics sung from `startSeconds` on the scenes and queue clips that show them. */
-  matchClipsToLyrics(projectId: string, templateId: string, uploadId: string, startSeconds: number): Promise<VideoJob[]>
-  /** Queue a download of the song from the project link for the video PC. */
-  fetchSoundtrack(projectId: string): Promise<VideoJob>
-}
-
-/** Project operations used by release sections through the configured server. */
-export interface ProjectApi {
-  readonly video: VideoStudioApi
-  project(id: string): Promise<Project>
-  uploadAudio(file: File): Promise<UploadReceipt>
-  suggestCreatorDirections(projectId: string, seed: string): Promise<string[]>
-  searchCreators(projectId: string, query: string, filters: CreatorFiltersInput): Promise<SearchRun>
-  searchProgress(projectId: string): Promise<SearchProgress | null>
-  providerQuota(): Promise<ProviderQuota>
-  refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun>
-  verifyAudience(projectId: string, creatorId: string, refresh: boolean): Promise<AudienceSnapshot>
-  setShortlist(projectId: string, creatorIds: string[]): Promise<Project>
-  applyBudget(projectId: string, input: BudgetEditInput): Promise<Project>
-  recommendBudget(projectId: string, version: string): Promise<BudgetAdvice>
-  generateCampaign(projectId: string, searchRunId: string | null, options: PlanOptions): Promise<CampaignRun>
-  updateCampaign(projectId: string, run: CampaignRun, action: CampaignAction): Promise<CampaignRun>
-  saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision>
-  /** Read keyword suggestions for this brief independently of the provider balance. */
-  suggestVideoQueries(projectId: string): Promise<string[]>
-  runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun>
-  regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun>
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
-export class ApiClient implements ProjectApi {
+class ApiClient {
   readonly ai = new AiActivity()
-  readonly video: VideoStudioApi = {
-    videoReferenceOptions: async (projectId, searchRunId) =>
-      (await this.graphql<{ videoReferenceOptions: ReferenceOptions }>(`query($id:ID!,$search:ID){videoReferenceOptions(projectId:$id,searchRunId:$search){videos { ${VIDEO} } sampleSize rankedSampleSize rankingMetric scope searchRunId}}`, { id: projectId, search: searchRunId })).videoReferenceOptions,
-    createVideoTemplate: async (projectId, source) =>
-      (await this.ai.track(this.graphql<{ createVideoTemplate: VideoTemplate }>(`mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`, { id: projectId, source }, TEMPLATE_TIMEOUT_MS))).createVideoTemplate,
-    renderVideo: async (projectId, templateId, uploadId, texts, startSeconds, palette) =>
-      (await this.graphql<{ renderVideo: VideoRender }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`, { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS)).renderVideo,
-    generateSceneClips: async (projectId, templateId, prompts, scenes) =>
-      (await this.ai.track(this.graphql<{ generateSceneClips: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`, { id: projectId, template: templateId, prompts, scenes }))).generateSceneClips,
-    matchClipsToLyrics: async (projectId, templateId, uploadId, startSeconds) =>
-      (await this.ai.track(this.graphql<{ matchClipsToLyrics: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$start:Float!){matchClipsToLyrics(projectId:$id,templateId:$template,uploadId:$upload,startSeconds:$start){${JOB}}}`, { id: projectId, template: templateId, upload: uploadId, start: startSeconds }, TEMPLATE_TIMEOUT_MS))).matchClipsToLyrics,
-    fetchSoundtrack: async (projectId) =>
-      (await this.graphql<{ fetchSoundtrack: VideoJob }>(`mutation($id:ID!){fetchSoundtrack(projectId:$id){${JOB}}}`, { id: projectId })).fetchSoundtrack,
-  }
 
   constructor(private readonly baseUrl: string) {}
 
@@ -154,7 +95,7 @@ export class ApiClient implements ProjectApi {
         response.ok ? 'The API returned a response that is not JSON.' : `The API is unavailable (HTTP ${response.status}).`,
         { cause: error })
     }
-    if (!object(payload)) throw new DomainError('INVALID_RESPONSE', 'The API returned an invalid response.')
+    if (!isJsonObject(payload)) throw new DomainError('INVALID_RESPONSE', 'The API returned an invalid response.')
     if (!response.ok) {
       if (response.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
       throw new DomainError(typeof payload.code === 'string' ? payload.code : 'HTTP_ERROR',
@@ -185,9 +126,6 @@ export class ApiClient implements ProjectApi {
     if (state.authenticated) throw new DomainError('INVALID_RESPONSE', 'The server did not end the session.')
     return state
   }
-
-  /** Read database-backed service health. */
-  health(): Promise<Health> { return this.request('/health/') }
 
   /** Read or update the current marketing workspace only while the release section is open. */
   async marketing(projectId: string, briefId: string, action?: MarketingAction, signal?: AbortSignal): Promise<MarketingWorkspace> {
@@ -269,19 +207,9 @@ export class ApiClient implements ProjectApi {
     await this.request<undefined>(`/conversations/${encodeURIComponent(id)}/`, 'DELETE')
   }
 
-  /** Read the authenticated account's persisted project list. */
-  async projects(): Promise<Project[]> {
-    return (await this.graphql<{ projects: Project[] }>(`{ projects { ${PROJECT} } }`)).projects
-  }
-
   /** Read one owned project from the database. */
   async project(id: string): Promise<Project> {
     return (await this.graphql<{ project: Project }>(`query($id:ID!){project(id:$id){${PROJECT}}}`, { id })).project
-  }
-
-  /** Create an owned project from exactly one source: a link or an uploaded audio file. */
-  async createProject(input: CreateProjectInput): Promise<Project> {
-    return (await this.graphql<{ createProject: Project }>(`mutation($input:CreateProjectInput!){createProject(input:$input){${PROJECT}}}`, { input })).createProject
   }
 
   /** Upload actual audio bytes for server-side validation and persistent storage. */
@@ -369,6 +297,56 @@ export class ApiClient implements ProjectApi {
   /** Save a new invitation revision for one creator; nothing is sent. */
   async saveOutreachDraft(projectId: string, creatorId: string, body: string): Promise<DraftRevision> {
     return (await this.graphql<{ saveOutreachDraft: DraftRevision }>(`mutation($id:ID!,$c:ID!,$body:String!){saveOutreachDraft(projectId:$id,creatorId:$c,body:$body){id creatorId body createdAt}}`, { id: projectId, c: creatorId, body })).saveOutreachDraft
+  }
+
+  /** Generate the scene template from the selected idea or campaign post. */
+  async createVideoTemplate(projectId: string, source: TemplateSourceInput): Promise<VideoTemplate> {
+    const request = this.graphql<{ createVideoTemplate: VideoTemplate }>(
+      `mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`,
+      { id: projectId, source }, TEMPLATE_TIMEOUT_MS,
+    )
+    return (await this.ai.track(request)).createVideoTemplate
+  }
+
+  /** Render the chosen audio window and scene text as an MP4. */
+  async renderVideo(
+    projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number,
+    palette: VideoRenderConfig['palette'],
+  ): Promise<VideoRender> {
+    const data = await this.graphql<{ renderVideo: VideoRender }>(
+      `mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){
+        renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`,
+      { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS,
+    )
+    return data.renderVideo
+  }
+
+  /** Save prompts and queue only the selected scenes for the video worker. */
+  async generateSceneClips(projectId: string, templateId: string, prompts: string[], scenes: number[]): Promise<VideoJob[]> {
+    const request = this.graphql<{ generateSceneClips: VideoJob[] }>(
+      `mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){
+        generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`,
+      { id: projectId, template: templateId, prompts, scenes },
+    )
+    return (await this.ai.track(request)).generateSceneClips
+  }
+
+  /** Align the scenes with lyrics from the selected audio window and queue their clips. */
+  async matchClipsToLyrics(projectId: string, templateId: string, uploadId: string, startSeconds: number): Promise<VideoJob[]> {
+    const request = this.graphql<{ matchClipsToLyrics: VideoJob[] }>(
+      `mutation($id:ID!,$template:ID!,$upload:ID!,$start:Float!){
+        matchClipsToLyrics(projectId:$id,templateId:$template,uploadId:$upload,startSeconds:$start){${JOB}}}`,
+      { id: projectId, template: templateId, upload: uploadId, start: startSeconds }, TEMPLATE_TIMEOUT_MS,
+    )
+    return (await this.ai.track(request)).matchClipsToLyrics
+  }
+
+  /** Queue the project song for download by the video worker. */
+  async fetchSoundtrack(projectId: string): Promise<VideoJob> {
+    const data = await this.graphql<{ fetchSoundtrack: VideoJob }>(
+      `mutation($id:ID!){fetchSoundtrack(projectId:$id){${JOB}}}`, { id: projectId },
+    )
+    return data.fetchSoundtrack
   }
 
   /** Request only the suggestions derived from the latest brief. */

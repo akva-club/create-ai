@@ -1,5 +1,5 @@
 /** How a video fills the frame: whole picture with bars, or cropped to cover the frame. */
-export type Fit = 'contain' | 'cover'
+type Fit = 'contain' | 'cover'
 
 /** A piece of one source video, in that video's seconds. Segments play back to back in list order. */
 export interface Segment {
@@ -14,7 +14,7 @@ export interface Segment {
 }
 
 /** Output frame size in pixels. */
-export interface Format {
+interface Format {
   width: number
   height: number
 }
@@ -58,8 +58,8 @@ export interface ClipEdit {
   texts: TextItem[]
 }
 
-export const MIN_CLIP = 1
-export const MIN_SEGMENT = 0.2
+const MIN_CLIP = 1
+const MIN_SEGMENT = 0.2
 export const MIN_TEXT = 0.3
 
 export const FORMATS: Record<string, Format> = {

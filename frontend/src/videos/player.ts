@@ -24,7 +24,7 @@ function seekMedia(el: HTMLMediaElement, t: number): Promise<void> {
   })
 }
 
-export interface PlayerHooks {
+interface PlayerHooks {
   /** Wrap to the start at the end (preview) or stop and call `onEnd` (export). */
   loop: boolean
   /** Clip time, on every tick and after every seek. */

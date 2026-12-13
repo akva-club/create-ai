@@ -7,9 +7,8 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.utils import timezone
 from pydantic import BaseModel, ValidationError
 
-from backend.core.api.http import http_error, method_error, read_json
+from backend.core.api.http import http_error, method_error, private_json, read_json
 from backend.core.application import conversation_service, intake_service
-from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import (
     ConversationHistory,
@@ -32,13 +31,6 @@ STATUS = {
     "CONVERSATION_LIMIT": 409,
     "CONVERSATION_CHANGED": 409,
 }
-
-
-def private(payload: JsonObject, status: int = 200) -> JsonResponse:
-    """Return a JSON response that no shared cache may keep."""
-    response = JsonResponse(payload, status=status)
-    response["Cache-Control"] = "private,no-store"
-    return response
 
 
 def failure(error: DomainError) -> JsonResponse:
@@ -86,7 +78,7 @@ def analyze(request: HttpRequest) -> JsonResponse:
         result = intake_service().analyze(payload, request.user, today=user_today(request))
     except DomainError as error:
         return failure(error)
-    return private(result.model_dump(mode="json", by_alias=True))
+    return private_json(result.model_dump(mode="json", by_alias=True))
 
 
 def draft(request: HttpRequest) -> JsonResponse:
@@ -104,7 +96,7 @@ def draft(request: HttpRequest) -> JsonResponse:
         return failure(error)
     # Only the unused top-level member is left out; nested nulls mean unknown values.
     payload = result.model_dump(mode="json", by_alias=True)
-    return private({key: value for key, value in payload.items() if value is not None})
+    return private_json({key: value for key, value in payload.items() if value is not None})
 
 
 @authenticated_http
@@ -115,7 +107,7 @@ def conversations(request: HttpRequest) -> HttpResponse:
     service = conversation_service()
     try:
         if request.method == "GET":
-            return private(
+            return private_json(
                 {
                     "conversations": [
                         conversation_summary(item, item.message_count)
@@ -128,7 +120,7 @@ def conversations(request: HttpRequest) -> HttpResponse:
             ConversationHistory,
             "Use complete alternating turns starting with user; limit 40 messages.",
         )
-        return private(conversation_payload(service.start(request.user, history)), 201)
+        return private_json(conversation_payload(service.start(request.user, history)), 201)
     except DomainError as error:
         return failure(error)
 
@@ -141,7 +133,7 @@ def conversation(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
     service = conversation_service()
     try:
         if request.method == "GET":
-            return private(conversation_payload(service.owned(request.user, conversation_id)))
+            return private_json(conversation_payload(service.owned(request.user, conversation_id)))
         service.delete(request.user, conversation_id)
         return HttpResponse(status=204)
     except DomainError as error:
@@ -158,7 +150,7 @@ def messages(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
         result = conversation_service().send(
             request.user, conversation_id, turn, today=user_today(request)
         )
-        return private(conversation_payload(result))
+        return private_json(conversation_payload(result))
     except DomainError as error:
         return failure(error)
 
@@ -173,6 +165,6 @@ def facts(request: HttpRequest, conversation_id: UUID) -> HttpResponse:
             request, FactsUpdate, "List each known fact once with a value of 1-120 characters."
         )
         result = conversation_service().update_facts(request.user, conversation_id, update)
-        return private(conversation_payload(result))
+        return private_json(conversation_payload(result))
     except DomainError as error:
         return failure(error)

@@ -20,7 +20,7 @@ type Source = SourceFile & { url: string }
 /** A music file opened from the computer, with a URL the page can play. */
 type Track = TrackFile & { url: string }
 /** A template scene whose text can become a timed text. */
-export interface Scene {
+interface Scene {
   startSecond: number
   endSecond: number
   text: string

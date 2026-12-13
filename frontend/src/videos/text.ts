@@ -1,14 +1,14 @@
 import type { TextItem } from './clip'
 
 // Shared with the preview CSS (.ve-text): weight, line height, wrap width, box padding and colour.
-export const TEXT_WEIGHT = 700
-export const LINE_HEIGHT = 1.2
-export const WRAP = 0.9
-export const BOX_PAD = 0.3
-export const BOX_COLOR = 'rgb(0 0 0 / 0.6)'
+const TEXT_WEIGHT = 700
+const LINE_HEIGHT = 1.2
+const WRAP = 0.9
+const BOX_PAD = 0.3
+const BOX_COLOR = 'rgb(0 0 0 / 0.6)'
 
 /** Break `text` into lines no wider than `maxWidth` with the context's current font, keeping its own line breaks. */
-export function wrapLines(g: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+function wrapLines(g: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const lines: string[] = []
   for (const paragraph of text.split('\n')) {
     let line = ''

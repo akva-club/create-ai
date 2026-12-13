@@ -3,7 +3,7 @@ import { loadMedia, SegmentPlayer } from './player'
 import { drawTexts } from './text'
 
 /** Container this browser can record: MP4 where supported (Chrome 126+, Safari), WebM otherwise; '' when none. */
-export function recordingType(): string {
+function recordingType(): string {
   return ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
 }
 
@@ -13,7 +13,6 @@ export function recordingType(): string {
  * videos and every music lane mixed by their volumes.
  * Runs in real time and needs a visible tab, as timers slow in the background. Recording pauses while the player seeks
  * between segments. Reports progress 0..1. Rejects when the browser cannot load, capture or record the media.
- * shortcut: lossy real-time MediaRecorder re-encode in the browser; move export to server ffmpeg once generated videos come from the backend.
  */
 export async function recordClip(
   sources: ReadonlyMap<string, string>,

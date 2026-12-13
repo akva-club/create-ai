@@ -1,12 +1,8 @@
+import { isJsonObject } from '../common/json.ts'
 import { DomainError } from '../api/errors.ts'
 import type { SessionState } from '../../../contracts/types/sessions.ts'
 
 export const SESSION_EXPIRED_EVENT = 'akva:session-expired'
-
-/** Recognize JSON objects without treating arrays or null as session records. */
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** Validate the server-owned canonical origin before using it as a form destination. */
 function authOrigin(value: unknown): value is string {
@@ -25,19 +21,19 @@ function authOrigin(value: unknown): value is string {
 
 /** Reject malformed authentication state instead of manufacturing an anonymous session. */
 export function parseSessionState(value: unknown): SessionState {
-  if (!object(value) || typeof value.authenticated !== 'boolean' || !authOrigin(value.authOrigin) ||
-    !object(value.providers) || typeof value.providers.google !== 'boolean') {
+  if (!isJsonObject(value) || typeof value.authenticated !== 'boolean' || !authOrigin(value.authOrigin) ||
+    !isJsonObject(value.providers) || typeof value.providers.google !== 'boolean') {
     throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid session.')
   }
   const user = value.user
   if (value.authenticated ?
-    !object(user) || typeof user.id !== 'string' || !user.id || typeof user.email !== 'string' || typeof user.displayName !== 'string' :
+    !isJsonObject(user) || typeof user.id !== 'string' || !user.id || typeof user.email !== 'string' || typeof user.displayName !== 'string' :
     user !== null) {
     throw new DomainError('INVALID_RESPONSE', 'The server returned an invalid account identity.')
   }
   return {
     authenticated: value.authenticated,
-    user: object(user) ? { id: user.id as string, email: user.email as string, displayName: user.displayName as string } : null,
+    user: isJsonObject(user) ? { id: user.id as string, email: user.email as string, displayName: user.displayName as string } : null,
     providers: { google: value.providers.google },
     authOrigin: value.authOrigin,
   }

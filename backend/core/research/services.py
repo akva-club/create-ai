@@ -20,7 +20,7 @@ from backend.core.projects.models import Project
 from backend.core.projects.services import owned
 from backend.core.research.ideas import IdeaWriter
 from backend.core.research.models import IdeaResearchRun
-from backend.core.research.planning import QueryPlanner, ResearchPlan, ResearchRequest
+from backend.core.research.planning import ResearchRequest, suggest_queries
 from backend.core.research.report import ResearchReport
 from backend.core.research.runs import ResearchOutcome, ResearchRunRecorder, RunStatus
 from backend.core.research.sampling import PageMerger, QueryPage, ResearchSample
@@ -72,17 +72,16 @@ class IdeaResearch:
     @classmethod
     def plan(
         cls, user: Actor, project_id: Identifier, queries: object, days: object
-    ) -> ResearchPlan:
+    ) -> ResearchRequest:
         """Plan from the current brief without constructing a provider or a model client."""
         project = owned(user, project_id)
         brief = cls._latest_brief(project)
         if queries == []:
             data = brief.data
-            queries = QueryPlanner().suggest("", data["keywords"], data["genre"])
+            queries = suggest_queries(data["keywords"], data["genre"])
             if not queries:
                 invalid("Add brief keywords or enter a query.")
-        request = ResearchRequest.validated(queries, days)
-        return QueryPlanner.plan(request)
+        return ResearchRequest.validated(queries, days)
 
     def run(
         self, user: Actor, project_id: Identifier, queries: object, days: object

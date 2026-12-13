@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -128,13 +129,7 @@ class TrendVideo(BaseModel):
     published_at: str | None
     views: Counter | None
     likes: Counter | None
-    cover_url: str | None = None
-
-    @field_validator("cover_url")
-    @classmethod
-    def public_cover(cls, value: str | None) -> str | None:
-        """Omit unusable image links without discarding the post and its metrics."""
-        return FieldParser.image_url(value)
+    cover_url: Annotated[str | None, AfterValidator(FieldParser.image_url)] = None
 
 
 EXAMPLES_PER_SOURCE = 3

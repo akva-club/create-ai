@@ -18,7 +18,7 @@ export interface TrackFile {
 }
 
 /** What the editor needs to reopen a project's edit. Undo history is not kept. */
-export interface Draft {
+interface Draft {
   edit: ClipEdit
   sources: SourceFile[]
   tracks: TrackFile[]

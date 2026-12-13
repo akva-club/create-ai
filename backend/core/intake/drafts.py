@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.core import signing
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic.alias_generators import to_camel
 
 from backend.core.briefs.promotion import Promotion
@@ -15,14 +15,13 @@ from backend.core.briefs.proposals import (
     Action,
     BudgetEstimate,
     BudgetRationale,
+    CardAction,
     Countries,
     Euros,
     Keywords,
     Languages,
     ReleaseBrief,
-    actionable,
     hundredths,
-    market_codes,
 )
 from backend.core.common.types import JsonObject
 from backend.core.common.validation import MAX_MONEY
@@ -62,12 +61,6 @@ class MarketPart(DraftPart):
     languages: Languages
     target_countries: Countries
     target_region: str = Field(default="", max_length=200)
-
-    @field_validator("target_countries")
-    @classmethod
-    def country_codes(cls, values: list[str]) -> list[str]:
-        """Accept only actual campaign markets."""
-        return market_codes(values)
 
     def writing(self) -> list[str]:
         """Collect the written fields; country codes are checked by their own rule."""
@@ -114,28 +107,16 @@ class IdeaPart(DraftPart):
 class LaunchPart(DraftPart):
     """Card steps for creators, the posting plan and the budget."""
 
-    creators: Action
-    plan: Action
-    budget: Action
-
-    @field_validator("*")
-    @classmethod
-    def actionable_text(cls, value: str) -> str:
-        """Require an instruction on every card."""
-        return actionable(value)
+    creators: CardAction
+    plan: CardAction
+    budget: CardAction
 
 
 class ContentPart(DraftPart):
     """Card steps for the video and marketing."""
 
-    video: Action
-    marketing: Action
-
-    @field_validator("*")
-    @classmethod
-    def actionable_text(cls, value: str) -> str:
-        """Require an instruction on every card."""
-        return actionable(value)
+    video: CardAction
+    marketing: CardAction
 
 
 @dataclass(frozen=True)

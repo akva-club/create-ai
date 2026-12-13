@@ -23,7 +23,8 @@ account menu and never replace the board. An expired session switches to guest d
 until the server confirms the current identity; protected server actions still
 require authentication.
 
-The start screen accepts a single track link. The `POST /api/intake/draft/` sequence
+The start screen accepts one link or a signed-in user’s audio upload. The server
+validates the source and retrieves its metadata. The `POST /api/intake/draft/` sequence
 opens a proposed campaign, its estimated EUR budget and all five cards. TikTok
 requires sign-in and displays the lookup price on the submit button. An error
 keeps the submitted link available for a deliberate retry.
@@ -70,14 +71,13 @@ announces completion once every scene is ready.
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and interactive release budget |
 | `src/research/Research.tsx`, `src/videos/` | Idea research, scene previews, audio selection, MP4 render history and timeline editing |
 | `src/marketing/` | On-demand strategy, TikTok previews, source review, promotion kit and listening links |
-| `src/uploads/musicLink.ts` | Music link parsing |
 | `src/integrations/costs.ts` | Provider credit cost estimates |
 | `src/common/` | UI primitives (`ui.tsx`), formatting (`format.ts`), base styles |
 
 Each domain keeps its stylesheet next to its components; `src/styles.css` only sets the import order.
 
-Use the root README's live HTTP check for runtime acceptance. Pure parser checks
-are separate regression checks and do not stand in for backend integration testing.
+Use the [live HTTP checks](../docs/testing.md) for runtime acceptance.
+The parser checks below cover isolated regressions.
 
 Run the production build and focused regression checks:
 
@@ -86,7 +86,6 @@ npm --prefix frontend run build
 npm --prefix frontend run check:activity
 npm --prefix frontend run check:marketing
 npm --prefix frontend run check:session
-npm --prefix frontend run check:links
 npm --prefix frontend run check:brief
 npm --prefix frontend run check:board
 npm --prefix frontend run check:persist

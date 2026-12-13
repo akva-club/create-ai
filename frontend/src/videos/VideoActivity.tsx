@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { getApiClient, type TemplateSource } from '../api/client'
+import { getApiClient } from '../api/client'
 import { DomainError, errorText } from '../api/errors'
-import type { Project, VideoTemplate } from '../api/types'
+import type { Project, TemplateSourceInput, VideoTemplate } from '../api/types'
 import { Toast } from '../common/Toast'
 import { useExit } from '../common/ui'
 import type { ProjectState } from '../projects/useProject'
@@ -22,7 +22,7 @@ interface VideoActivity {
   focus: VideoProgress | null
   clearFocus(): void
   show(row: VideoProgress): void
-  create(project: Project, source: TemplateSource, title: string): Promise<VideoTemplate>
+  create(project: Project, source: TemplateSourceInput, title: string): Promise<VideoTemplate>
   track(row: VideoProgress): void
   report(project: Project): void
   delayed(projectId: string): void
@@ -130,14 +130,14 @@ export function VideoActivityProvider({ children, openElsewhere }: {
   }
 
   /** Show preparation immediately, even when the user leaves the calling section during inference. */
-  async function create(project: Project, source: TemplateSource, title: string): Promise<VideoTemplate> {
+  async function create(project: Project, source: TemplateSourceInput, title: string): Promise<VideoTemplate> {
     const preparing: VideoProgress = {
       projectId: project.id, templateId: null, post: source.campaignPost ?? undefined,
       status: 'Preparing', done: 0, total: 0, title,
     }
     track(preparing)
     try {
-      const template = await getApiClient().video.createVideoTemplate(project.id, source)
+      const template = await getApiClient().createVideoTemplate(project.id, source)
       track(queued(project.id, template))
       return template
     } catch (error) {

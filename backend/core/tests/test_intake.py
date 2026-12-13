@@ -227,6 +227,7 @@ class IntakeHttpBoundaryTests(TestCase):
                 **csrf_headers(self.client),
             )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private,no-store")
         self.assertEqual(response.json(), answer.model_dump(mode="json", by_alias=True))
         service.return_value.analyze.assert_called_once()
         self.assertFalse(self.client.get("/api/session/").json()["authenticated"])

@@ -4,12 +4,17 @@ from django.contrib.auth import logout
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 
-from backend.core.api.http import http_error, method_error
+from backend.core.api.http import http_error, method_error, private_json
 
 
-def session_state(request: HttpRequest) -> JsonResponse:
-    """Return the current authentication state without creating a session."""
-    response = JsonResponse(
+@ensure_csrf_cookie
+def session(request: HttpRequest) -> JsonResponse:
+    """Read or terminate a session; only provider callbacks can establish authentication."""
+    if request.method not in {"GET", "DELETE"}:
+        return method_error(["GET", "DELETE"])
+    if request.method == "DELETE":
+        logout(request)
+    return private_json(
         {
             "authenticated": request.user.is_authenticated,
             "user": {
@@ -23,18 +28,6 @@ def session_state(request: HttpRequest) -> JsonResponse:
             "authOrigin": settings.SOCIAL_AUTH.backend_origin,
         }
     )
-    response["Cache-Control"] = "private,no-store"
-    return response
-
-
-@ensure_csrf_cookie
-def session(request: HttpRequest) -> JsonResponse:
-    """Read or terminate a session; only provider callbacks can establish authentication."""
-    if request.method not in {"GET", "DELETE"}:
-        return method_error(["GET", "DELETE"])
-    if request.method == "DELETE":
-        logout(request)
-    return session_state(request)
 
 
 def google_login(request: HttpRequest) -> HttpResponse:

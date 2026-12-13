@@ -1,7 +1,7 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown, Clapperboard, Download, Film, History, Lightbulb, Music, RefreshCw, Scissors, Upload as UploadIcon, Wand2 } from 'lucide-react'
-import { getApiClient, type Palette, type TemplateSource } from '../api/client'
-import type { LyricLine, Project, VideoTemplate } from '../api/types'
+import { getApiClient } from '../api/client'
+import type { LyricLine, Project, TemplateSourceInput, VideoRenderConfig, VideoTemplate } from '../api/types'
 import { compact, shortDateTime } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Select, ToolButtons } from '../common/ui'
@@ -19,6 +19,7 @@ function sungPerScene(scenes: VideoTemplate['data']['scenes'], lines: LyricLine[
     .map((l) => l.text).join(' / '))
 }
 // Background/accent pairs from the spec (RGB), the same as in the renderer.
+type Palette = VideoRenderConfig['palette']
 const PALETTES: Record<Palette, { name: string; bg: string; accent: string }> = {
   mint: { name: 'Mint', bg: 'rgb(13 30 30)', accent: 'rgb(163 243 197)' },
   violet: { name: 'Violet', bg: 'rgb(27 21 47)', accent: 'rgb(207 183 255)' },
@@ -136,7 +137,7 @@ function Templates({ active, project, reload, picked, onRendered, template, sele
     setBusy(true)
     setError(null)
     try {
-      const source: TemplateSource = { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
+      const source: TemplateSourceInput = { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
       select((await activity.create(project, source, picked.title)).id)
     } catch (e) {
       setError(errorText(e))
@@ -300,7 +301,7 @@ function Editor({ active, project, template, reload, onRendered }: TemplateProps
     setBusy('clips')
     setError(null)
     try {
-      await getApiClient().video.generateSceneClips(project.id, template.id, prompts, indices)
+      await getApiClient().generateSceneClips(project.id, template.id, prompts, indices)
       track(queued(project.id, template))
     } catch (e) {
       setError(errorText(e))
@@ -315,7 +316,7 @@ function Editor({ active, project, template, reload, onRendered }: TemplateProps
     setBusy('lyrics')
     setError(null)
     try {
-      await getApiClient().video.matchClipsToLyrics(project.id, template.id, uploadId, start)
+      await getApiClient().matchClipsToLyrics(project.id, template.id, uploadId, start)
       track(queued(project.id, template))
     } catch (e) {
       setError(errorText(e))
@@ -329,7 +330,7 @@ function Editor({ active, project, template, reload, onRendered }: TemplateProps
     setBusy('soundtrack')
     setError(null)
     try {
-      await getApiClient().video.fetchSoundtrack(project.id)
+      await getApiClient().fetchSoundtrack(project.id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -343,7 +344,7 @@ function Editor({ active, project, template, reload, onRendered }: TemplateProps
     setBusy('render')
     setError(null)
     try {
-      const result = await getApiClient().video.renderVideo(project.id, template.id, uploadId, texts, start, palette)
+      const result = await getApiClient().renderVideo(project.id, template.id, uploadId, texts, start, palette)
       await reload()
       onRendered(result.id)
     } catch (e) {

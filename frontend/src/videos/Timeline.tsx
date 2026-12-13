@@ -6,7 +6,7 @@ import { clipLength, clock, offsetOf, stackRows, type ClipEdit, type MusicClip, 
 export type Selection = { kind: 'segment' | 'music' | 'text'; index: number }
 
 /** A music lane with what the timeline draws for it. */
-export interface MusicLane {
+interface MusicLane {
   lane: MusicClip
   name: string
   duration: number

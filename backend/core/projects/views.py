@@ -1,13 +1,13 @@
 import json
 
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse
 from pydantic import JsonValue
 
-from backend.core.api.http import method_error
+from backend.core.api.http import http_error, method_error
 from backend.core.common.types import JsonObject
-from backend.core.common.validation import identifier
 from backend.core.errors import DomainError
 from backend.core.projects.serialization import export_payload
+from backend.core.projects.services import ProjectUnavailable
 
 
 def markdown_export(payload: JsonObject) -> str:
@@ -28,26 +28,22 @@ def markdown_export(payload: JsonObject) -> str:
 
 
 def project_export(request: HttpRequest, project_id: str) -> HttpResponse:
-    """Project export."""
+    """Download a private export without revealing whether a foreign project exists."""
     if request.method != "GET":
         return method_error(["GET"])
     if not request.user.is_authenticated:
-        return JsonResponse(
-            {"code": "AUTH_REQUIRED", "message": "Authentication is required."}, status=401
-        )
+        return http_error("AUTH_REQUIRED", "Authentication is required.", 401)
     format_ = request.GET.get("format", "json")
-    try:
-        identifier(project_id)
-        if format_ not in {"json", "md"}:
-            raise DomainError("VALIDATION_ERROR", "The format must be json or md.")
-    except DomainError as error:
-        return JsonResponse({"code": error.code, "message": error.message}, status=400)
+    if format_ not in {"json", "md"}:
+        return http_error("VALIDATION_ERROR", "The format must be json or md.", 400)
     try:
         payload = export_payload(request.user, project_id)
-    except DomainError:
-        return JsonResponse(
-            {"code": "NOT_FOUND", "message": "The project is unavailable."}, status=404
-        )
+    except ProjectUnavailable as error:
+        return http_error("NOT_FOUND", error.message, 404)
+    except DomainError as error:
+        if error.code != "VALIDATION_ERROR":
+            raise
+        return http_error(error.code, error.message, 400)
     if format_ == "json":
         body = json.dumps(payload, ensure_ascii=False, indent=2)
         content_type = "application/json; charset=utf-8"

@@ -5,6 +5,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -30,7 +31,6 @@ type Topic = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 type Keywords = Annotated[list[Topic], Field(min_length=1, max_length=8)]
 type Languages = Annotated[list[Topic], Field(min_length=1, max_length=5)]
 type Country = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
-type Countries = Annotated[list[Country], Field(min_length=1, max_length=5)]
 type Money = Annotated[int, Field(ge=0, le=MAX_MONEY, strict=True)]
 type Reserve = Annotated[int, Field(ge=0, le=10000, strict=True)]
 type Euros = Annotated[int, Field(ge=0, le=MAX_MONEY // 100, strict=True)]
@@ -56,21 +56,21 @@ def market_codes(values: list[str]) -> list[str]:
     return values
 
 
+CardAction = Annotated[Action, AfterValidator(actionable)]
+type Countries = Annotated[
+    list[Country], Field(min_length=1, max_length=5), AfterValidator(market_codes)
+]
+
+
 class BriefActions(BaseModel):
     """One specific proposed next step for each release card."""
 
     model_config = ConfigDict(extra="forbid")
-    creators: Action
-    plan: Action
-    budget: Action
-    video: Action
-    marketing: Action
-
-    @field_validator("*")
-    @classmethod
-    def actionable_text(cls, value: str) -> str:
-        """Require an instruction, not a number or a label, on every card."""
-        return actionable(value)
+    creators: CardAction
+    plan: CardAction
+    budget: CardAction
+    video: CardAction
+    marketing: CardAction
 
 
 class BudgetEstimate(BaseModel):
@@ -132,12 +132,6 @@ class ReleaseBrief(BaseModel):
             raise ValueError("The estimated costs do not match the total.")
         return self
 
-    @field_validator("target_countries")
-    @classmethod
-    def country_codes(cls, values: list[str]) -> list[str]:
-        """Accept only actual campaign markets, excluding regions and unknown codes."""
-        return market_codes(values)
-
     @field_validator("start_date", mode="before")
     @classmethod
     def calendar_date(cls, value: object) -> date:
@@ -193,13 +187,7 @@ class CardEdit(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     card: Section
-    text: Action
-
-    @field_validator("text")
-    @classmethod
-    def actionable_text(cls, value: str) -> str:
-        """Require an instruction, not a number or a label."""
-        return actionable(value)
+    text: CardAction
 
 
 class BriefChanges(BaseModel):

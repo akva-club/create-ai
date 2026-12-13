@@ -3,7 +3,7 @@ import { euro } from '../../common/format.ts'
 
 export type Draft = Omit<BudgetEditInput, 'version'>
 export const categories = ['creators', 'ads', 'production', 'promo'] as const
-export type Category = typeof categories[number]
+type Category = typeof categories[number]
 export type Split = Record<Category, number>
 export const names: Record<Category, string> = {
   creators: 'Creators', ads: 'Spark Ads', production: 'Production', promo: 'Promo pages',

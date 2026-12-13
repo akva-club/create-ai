@@ -267,14 +267,6 @@
     opacity: 1;
   }
 }
-/* Re-attaching the audio file after a reload. */
-.ask-url .btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 8px;
-}
 /* Drag handle on the panel's right edge (wide window only): resizes the panel. */
 .side-resize {
   position: fixed;

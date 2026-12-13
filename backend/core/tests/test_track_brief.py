@@ -205,6 +205,20 @@ class ProposalSchemaTests(SimpleTestCase):
         data["targetCountries"] = ["UK", "US"]
         self.assertEqual(ReleaseBrief.model_validate(data).target_countries, ["GB", "US"])
 
+    def test_draft_parts_and_chat_edits_enforce_the_same_card_and_market_rules(self) -> None:
+        """Reject numeric card labels and unknown markets before publishing a proposal."""
+        draft = parts()
+        for part, key in ((LaunchPart, "budget"), (ContentPart, "video")):
+            with self.subTest(step=part), self.assertRaises(ValidationError):
+                part.model_validate({**draft[part].model_dump(), key: "1200000000000"})
+        with self.assertRaises(ValidationError):
+            BriefChanges(cards=[{"card": "video", "text": "1200000000000"}])
+        market = draft[MarketPart].model_dump()
+        market["target_countries"] = ["UK"]
+        self.assertEqual(MarketPart.model_validate(market).target_countries, ["GB"])
+        with self.assertRaises(ValidationError):
+            MarketPart.model_validate({**market, "target_countries": ["XX"]})
+
     def test_model_schema_requires_a_complete_bounded_proposal(self) -> None:
         """Reject missing actions, invalid dates, fabricated codes, and noninteger money."""
         for values in (

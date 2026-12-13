@@ -212,6 +212,23 @@ class RunTests(ResearchTestCase):
         self.assertEqual((run.result["ideas"], len(run.result["videos"])), ([], 5))
         self.assertFalse(run.result["llmOutputValidated"])
 
+    def test_only_valid_distinct_ideas_survive_successive_calls(self) -> None:
+        """Reject unknown citations and repeated titles without losing a valid idea."""
+        with patch.object(
+            self.generator,
+            "generate",
+            side_effect=[
+                GenerationResult(ideas(alias), "fixture-model", 5)
+                for alias in ("V09", "V01", "V02")
+            ],
+        ) as generate:
+            run = self.start_research()
+        self.assertEqual(generate.call_count, 3)
+        for call in generate.call_args_list:
+            self.assertIs(call.args[1], ResearchIdeaCopy)
+        self.assertEqual(len(run.result["ideas"]), 1)
+        self.assertEqual(run.result["ideas"][0]["referenceVideos"][0]["evidenceAlias"], "V01")
+
     def test_invalid_ideas_fail_generation(self) -> None:
         """Treat output with no valid idea as a failed generation."""
         self.generator.outcome = ideas("V09")
@@ -278,14 +295,14 @@ class PlanTests(ResearchTestCase):
         calls = len(self.vendor.log)
         plan = IdeaResearch.plan(self.user, self.project.pk, ["indie pop", "lofi"], 30)
         self.assertEqual(plan.queries, ["indie pop", "lofi"])
-        self.assertEqual(plan.estimated_credits, 2)
+        self.assertEqual(plan.credit_bound, 2)
         self.assertEqual(len(self.vendor.log), calls)
 
     def test_empty_queries_are_suggested_from_the_brief(self) -> None:
         """Suggest keyword, keyword + genre and POV queries."""
         plan = IdeaResearch.plan(self.user, self.project.pk, [], 7)
         self.assertEqual(plan.queries, ["music", "music indie", "music POV"])
-        self.assertEqual(plan.estimated_credits, 3)
+        self.assertEqual(plan.credit_bound, 3)
 
 
 class RegroupTests(ResearchTestCase):
@@ -373,7 +390,8 @@ class GraphQLTests(ResearchTestCase):
 
     PLAN = (
         "query($p: ID!, $q: [String!]!, $d: Int!) { ideaResearchPlan(projectId: $p,"
-        " queries: $q, days: $d) { queries estimatedCredits availableToSpend } }"
+        " queries: $q, days: $d) { queries maxQueries maxVideos"
+        " estimatedCredits availableToSpend } }"
     )
     RUN = (
         "mutation($p: ID!, $q: [String!]!, $d: Int!) { runIdeaResearch(projectId: $p,"
@@ -413,8 +431,16 @@ class GraphQLTests(ResearchTestCase):
         project = str(self.project.pk)
         with patch("backend.core.research.types.credit_ledger", return_value=self.provider.ledger):
             plan = self.execute(self.PLAN, {"p": project, "q": [], "d": 7})
-        self.assertEqual(plan["data"]["ideaResearchPlan"]["estimatedCredits"], 3)
-        self.assertEqual(plan["data"]["ideaResearchPlan"]["availableToSpend"], 80)
+        self.assertEqual(
+            plan["data"]["ideaResearchPlan"],
+            {
+                "queries": ["music", "music indie", "music POV"],
+                "maxQueries": 3,
+                "maxVideos": 30,
+                "estimatedCredits": 3,
+                "availableToSpend": 80,
+            },
+        )
         run = self.execute(self.RUN, {"p": project, "q": ["indie pop"], "d": 7})
         self.assertNotIn("errors", run)
         saved = run["data"]["runIdeaResearch"]

@@ -5,7 +5,7 @@ from uuid import UUID
 from django.http import HttpRequest, JsonResponse
 from pydantic import ValidationError
 
-from backend.core.api.http import http_error, method_error, read_json
+from backend.core.api.http import http_error, method_error, private_json, read_json
 from backend.core.application import copy_generator, provider_gateway
 from backend.core.common.validation import identifier
 from backend.core.errors import DomainError
@@ -29,13 +29,11 @@ def marketing(request: HttpRequest, project_id: UUID, brief_id: UUID) -> JsonRes
                 request.user, project_id, brief_id, action, copy_generator, provider_gateway
             )
         watch = request.GET.get("watch") if request.method == "GET" else None
-        response = JsonResponse(
+        return private_json(
             progress(request.user, project_id, brief_id, identifier(watch))
             if watch is not None
             else workspace(request.user, project_id, brief_id)
         )
-        response["Cache-Control"] = "private,no-store"
-        return response
     except DomainError as error:
         status = {
             "AUTH_REQUIRED": 401,

@@ -1,14 +1,15 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Copy, Save } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { Project } from '../api/types'
 import { errorText } from '../api/errors'
 import { Empty, Button, Section, Select } from '../common/ui'
+import { invitationFor } from './invitation'
 
 const MAX = 4000
 
 /** Invitation draft for one shortlisted recipient: revisions, copying, no sending. */
-export default function Draft({ project, reload }: { project: Project; reload(): Promise<void> }) {
+export default function Draft({ project, reload }: { project: Project; reload(): Promise<void> }): ReactNode {
   const [to, setTo] = useState<string | null>(null)
   const recipient = project.shortlist.find((x) => x.creatorId === to) ?? project.shortlist[0]
   return (
@@ -29,11 +30,10 @@ export default function Draft({ project, reload }: { project: Project; reload():
   )
 }
 
-function Editor({ project, creatorId, reload }: { project: Project; creatorId: string; reload(): Promise<void> }) {
-  const revisions = project.drafts.filter((d) => d.creatorId === creatorId)
-  const campaign = project.campaigns.find((c) => c.result?.invitationCreatorId === creatorId)?.result?.invitationBody
-  const savedBody = revisions[0]?.body ?? ''
-  const [body, setBody] = useState(savedBody || campaign || '')
+/** Keep unsaved changes local to the selected recipient. */
+function Editor({ project, creatorId, reload }: { project: Project; creatorId: string; reload(): Promise<void> }): ReactNode {
+  const { revisions, savedBody, initialBody } = invitationFor(project, creatorId)
+  const [body, setBody] = useState(initialBody)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ err?: boolean; text: string } | null>(null)
   const dirty = body !== savedBody

@@ -5,7 +5,7 @@ from uuid import UUID
 from django.http import HttpRequest, JsonResponse
 from pydantic import ValidationError
 
-from backend.core.api.http import http_error, method_error, read_json
+from backend.core.api.http import http_error, method_error, private_json, read_json
 from backend.core.browser.contracts import BrowserControl, BrowserRequest
 from backend.core.browser.serialization import present
 from backend.core.errors import DomainError
@@ -26,9 +26,7 @@ def operations(request: HttpRequest, job_id: UUID | None = None) -> JsonResponse
             job = services.control(
                 request.user, job_id, BrowserControl.model_validate(read_json(request))
             )
-        response = JsonResponse(present(job), status=202 if job_id is None else 200)
-        response["Cache-Control"] = "private,no-store"
-        return response
+        return private_json(present(job), status=202 if job_id is None else 200)
     except ValidationError:
         return http_error("VALIDATION_ERROR", "Invalid browser command or target.", 400)
     except DomainError as error:

@@ -60,9 +60,9 @@ class FieldParser:
         return value if isinstance(value, str) else None
 
     @staticmethod
-    def image_url(*values: JsonValue) -> str | None:
+    def image_url(primary: JsonValue, *alternatives: JsonValue) -> str | None:
         """Return the first HTTPS image URL from strings or ``{"url_list": [...]}`` objects."""
-        for value in values:
+        for value in (primary, *alternatives):
             candidates = value.get("url_list") if isinstance(value, dict) else [value]
             for url in candidates if isinstance(candidates, list) else []:
                 if isinstance(url, str) and url.startswith("https://") and len(url) <= 2000:

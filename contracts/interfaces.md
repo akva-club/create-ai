@@ -154,6 +154,9 @@ reported explicitly.
 
 GET /api/projects/<UUID>/export?format=json|md returns the UTF-8 attachment
 akva-<UUID>.json|md containing project/history/sources. JSON is the default.
+Missing and foreign projects both return HTTP 404. If an owned project's stored
+history fails validation, the endpoint returns HTTP 500 with `INTERNAL_ERROR`
+and excludes the stored values from the error response.
 
 ## Public task intake
 

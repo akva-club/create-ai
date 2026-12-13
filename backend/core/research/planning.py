@@ -4,10 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from backend.core.common.text import Keywords, normalize_text
-from backend.core.common.types import JsonObject
 from backend.core.common.validation import invalid
 from backend.core.integrations.scrapecreators.requests import OperationCosts, ProviderRequest
-from backend.core.research.sampling import MAX_SAMPLE
 
 MAX_QUERIES = 3
 
@@ -51,54 +49,25 @@ class ResearchRequest:
         return len(self.queries) * OperationCosts.RESEARCH_PER_QUERY
 
 
-@dataclass(frozen=True)
-class ResearchPlan:
-    """Queries of a research run and their upper credit estimate."""
-
-    queries: list[str]
-    estimated_credits: int
-    max_queries: int = MAX_QUERIES
-    max_videos: int = MAX_SAMPLE
-
-    def payload(self) -> JsonObject:
-        """Return the public ``IdeaResearchPlan`` fields."""
-        return {
-            "queries": list(self.queries),
-            "maxQueries": self.max_queries,
-            "estimatedCredits": self.estimated_credits,
-            "maxVideos": self.max_videos,
-        }
+def suggest_queries(keywords: Sequence[str], genre: str) -> list[str]:
+    """Suggest distinct keyword, genre and POV queries within the provider limits."""
+    base = _clip(" ".join(keywords[:3]))
+    if not base:
+        return []
+    candidates = [base]
+    if normalize_text(genre) and not Keywords([genre]).matched([base]):
+        candidates.append(_clip(f"{base} {genre}"))
+    candidates.append(_clip(f"{base} POV"))
+    unique: dict[str, str] = {}
+    for candidate in candidates:
+        unique.setdefault(normalize_text(candidate), candidate)
+    return list(unique.values())[:MAX_QUERIES]
 
 
-class QueryPlanner:
-    """Suggest seed, seed + genre and seed + POV queries and estimate their cost."""
-
-    def suggest(self, seed: str, keywords: Sequence[str], genre: str) -> list[str]:
-        """Return up to three unique queries; an empty seed uses the first three keywords."""
-        base = self._clip(seed) or self._clip(" ".join(k.strip() for k in list(keywords)[:3]))
-        if not base:
-            return []
-        candidates = [base]
-        if normalize_text(genre) and not Keywords([genre]).matched([base]):
-            candidates.append(self._clip(f"{base} {genre.strip()}"))
-        candidates.append(self._clip(f"{base} POV"))
-        unique: dict[str, str] = {}
-        for candidate in candidates:
-            unique.setdefault(normalize_text(candidate), candidate)
-        return list(unique.values())[:MAX_QUERIES]
-
-    @staticmethod
-    def plan(request: ResearchRequest) -> ResearchPlan:
-        """Return the plan of a validated request with its upper credit estimate."""
-        return ResearchPlan(
-            queries=list(request.queries),
-            estimated_credits=request.credit_bound,
-        )
-
-    @staticmethod
-    def _clip(text: str, limit: int = ProviderRequest.RESEARCH_QUERY_MAX) -> str:
-        """Collapse whitespace and cut at a word boundary within ``limit`` characters."""
-        text = " ".join(text.split())
-        if len(text) <= limit:
-            return text
-        return text[:limit].rsplit(" ", 1)[0] or text[:limit]
+def _clip(text: str) -> str:
+    """Collapse whitespace and cut long suggestions at the last available word boundary."""
+    text = " ".join(text.split())
+    limit = ProviderRequest.RESEARCH_QUERY_MAX
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0]

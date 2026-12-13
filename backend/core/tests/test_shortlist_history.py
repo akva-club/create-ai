@@ -335,29 +335,26 @@ class DraftTests(DomainFixture, TestCase):
         )
         self.assertEqual(self.project.drafts.count(), 1)
 
-    def test_greeting_and_editor_seed_never_cross_recipients_or_projects(self) -> None:
-        """Verify greeting and editor seed never cross recipients or projects."""
-        first, second = self.creators[:2]
-        run = CampaignRun.objects.create(
+    def test_invitation_history_is_scoped_to_the_current_project(self) -> None:
+        """A recipient shared by two projects cannot carry an invitation between them."""
+        recipient = self.creators[0]
+        CampaignRun.objects.create(
             project=self.project,
             brief=self.brief,
             search=self.search,
-            result={"invitationCreatorId": str(first.id), "invitationBody": "You are invited."},
+            result={"invitationCreatorId": str(recipient.id), "invitationBody": "You are invited."},
         )
-        self.assertEqual(
-            outreach.invitation_for(self.project, first.id, run),
-            f"Hello, @{first.handle}!\n\nYou are invited.",
-        )
-        self.assertEqual(
-            outreach.invitation_for(self.project, second.id, run), outreach.greeting(second)
-        )
-        outreach.save_outreach_draft(self.user, self.project.id, second.id, "Personal edit")
-        self.assertEqual(outreach.invitation_for(self.project, second.id, run), "Personal edit")
+        outreach.save_outreach_draft(self.user, self.project.id, recipient.id, "Personal edit")
         other_project = project_for(self.user)
         other_brief = briefs.save_brief(self.user, other_project.id, brief_data())
-        saved_search(other_project, other_brief, [first])
+        saved_search(other_project, other_brief, [recipient])
+        other = read_project(self.user, other_project.id)
+        self.assertEqual(other["drafts"], [])
+        self.assertEqual(other["campaigns"], [])
+        current = read_project(self.user, self.project.id)
+        self.assertEqual(current["drafts"][0]["body"], "Personal edit")
         self.assertEqual(
-            outreach.invitation_for(other_project, first.id, run), outreach.greeting(first)
+            current["campaigns"][0]["result"]["invitationCreatorId"], str(recipient.id)
         )
 
     def test_database_enforces_body_length_and_rate_constraints(self) -> None:
@@ -468,7 +465,8 @@ class HistoryExportTests(DomainFixture, TestCase):
         self.assertEqual(history["videoTemplates"][0]["id"], str(template.id))
         self.assertEqual(history["videoRenders"][0]["id"], str(render.id))
         self.assertEqual(history["videoRenders"][0]["filename"], "original.mp3")
-        self.assertNotIn("fileUrl", history["videoRenders"][0])
+        self.assertIsNone(history["videoRenders"][0]["fileUrl"])
+        self.assertNotIn("/private/audio", json.dumps(history))
         payload = self.client.get(f"/api/projects/{self.project.id}/export").json()
         self.assertEqual(payload["history"], history)
         for key in history:
@@ -549,9 +547,23 @@ class HistoryExportTests(DomainFixture, TestCase):
         missing = self.client.get(f"/api/projects/{uuid.uuid4()}/export")
         denied = self.client.get(f"/api/projects/{foreign.id}/export")
         self.assertEqual(missing.status_code, 404)
+        self.assertEqual(denied.status_code, 404)
+        self.assertEqual(missing.json()["code"], "NOT_FOUND")
         self.assertEqual(denied.json(), missing.json())
         self.client.logout()
         self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_export_reports_corrupt_history_without_exposing_stored_data(self) -> None:
+        """Distinguish unreadable evidence from a missing project for the owner."""
+        self.search.result["matches"][0]["profile"]["provenance"]["retrievedAt"] = "invalid"
+        self.search.save(update_fields=["result"])
+        self.client.raise_request_exception = False
+        response = self.client.get(f"/api/projects/{self.project.id}/export")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.json(), {"code": "INTERNAL_ERROR", "message": "Internal server error."}
+        )
+        self.assertEqual(response["Cache-Control"], "private,no-store")
 
     def test_graphql_full_project_history_and_domain_errors(self) -> None:
         """Verify graphql full project history and domain errors."""

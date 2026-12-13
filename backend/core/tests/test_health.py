@@ -64,6 +64,7 @@ class HttpContractTests(SimpleTestCase):
         response = self.graphql()
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["code"], "CSRF_FAILED")
+        self.assertEqual(response["Cache-Control"], "private,no-store")
 
     @patch("backend.core.health.database_connected", return_value=True)
     def test_graphql_public_health_with_valid_csrf(self, _: Mock) -> None:
@@ -108,6 +109,7 @@ class HttpContractTests(SimpleTestCase):
         token = self.csrf_token()
         for body in [
             "invalid json",
+            b"\xff",
             "null",
             "[]",
             "{}",
@@ -124,6 +126,18 @@ class HttpContractTests(SimpleTestCase):
                 )
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["code"], "VALIDATION_ERROR")
+                self.assertEqual(response["Cache-Control"], "private,no-store")
+
+    def test_graphql_oversized_request_has_a_public_error(self) -> None:
+        """Reject a request over the Django body limit before executing the query."""
+        token = self.csrf_token()
+        with self.settings(DATA_UPLOAD_MAX_MEMORY_SIZE=8):
+            response = self.graphql(HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json(),
+            {"code": "VALIDATION_ERROR", "message": "Invalid JSON request body."},
+        )
 
     def test_methods_and_unknown_paths(self) -> None:
         """Verify methods and unknown paths."""

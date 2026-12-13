@@ -4,7 +4,7 @@ type VideoProject = Pick<Project, 'id' | 'videoJobs' | 'videoTemplates'>
 
 export const SCENE_NAMES = ['Hook', 'Story', 'Question'] as const
 
-export type GenerationStatus = 'Preparing' | 'Queued' | 'Generating' | 'Completed' | 'Failed'
+type GenerationStatus = 'Preparing' | 'Queued' | 'Generating' | 'Completed' | 'Failed'
 
 export interface VideoProgress {
   projectId: string
@@ -44,7 +44,7 @@ export function queued(projectId: string, template: VideoTemplate): VideoProgres
 }
 
 /** Measure actual scene results independently of audio jobs, other templates and previous renders. */
-export function clipProgress(project: VideoProject, template: VideoTemplate): VideoProgress | null {
+function clipProgress(project: VideoProject, template: VideoTemplate): VideoProgress | null {
   const clips = sceneClips(project, template)
   const done = clips.filter(job => job?.status === 'READY').length
   let status: GenerationStatus

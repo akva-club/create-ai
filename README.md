@@ -58,3 +58,10 @@ The budget planner calculates costs from the amounts you enter. You send
 invitations, publish TikTok videos and buy ads outside the app.
 
 **Web stack** · React, TypeScript, Django and PostgreSQL
+
+## Testing
+
+To save time on each deployment, we intentionally excluded end-to-end (E2E)
+and regression tests from GitHub Actions. We ran the full test suite locally.
+
+See [Testing and verification](docs/testing.md) for results and instructions.

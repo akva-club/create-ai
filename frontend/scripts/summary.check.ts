@@ -1,6 +1,7 @@
 // Isolated card-summary regression cases; these fixtures never enter the application runtime.
 import assert from 'node:assert/strict'
 import type { BriefRevision, CreatorMatch, IdeaResearchRun, Project, Provenance, VideoTemplate } from '../src/api/types.ts'
+import { invitationFor } from '../src/outreach/invitation.ts'
 import { creatorResults, splitTopics } from '../src/creators/results.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
 import { planDate, planPeriod, postCount, planSources, planResearch } from '../src/campaigns/planning.ts'
@@ -133,6 +134,23 @@ project = { ...project, campaigns: [{
 assert.deepEqual(plan(project).tiles, [['Days', '7'], ['Posts', '7'], ['Scripts', '2']])
 assert.equal(plan(project).peek[0], 'Plan generated')
 const campaign = project.campaigns[0]
+const greeting = 'Hello, @creator-1!\n\nYou are invited.'
+const invitations = {
+  drafts: [{ id: 'other', createdAt: at, creatorId: 'creator-2', body: 'Other invitation' }],
+  campaigns: [{ ...campaign, result: { ...campaign.result!, invitationCreatorId: 'creator-1', invitationBody: greeting } }],
+}
+assert.deepEqual(invitationFor(invitations, 'creator-1'), { revisions: [], savedBody: '', initialBody: greeting })
+assert.equal(invitationFor(invitations, 'creator-2').initialBody, 'Other invitation')
+assert.equal(invitationFor(invitations, 'creator-3').initialBody, '')
+invitations.drafts.unshift(
+  { id: 'latest', createdAt: at, creatorId: 'creator-1', body: '  My edit  ' },
+  { id: 'earlier', createdAt: at, creatorId: 'creator-1', body: 'Original edit' },
+)
+const edited = invitationFor(invitations, 'creator-1')
+assert.deepEqual(edited.revisions.map(draft => draft.id), ['latest', 'earlier'])
+assert.equal(edited.initialBody, '  My edit  ')
+assert.equal(edited.savedBody, edited.initialBody)
+assert.equal(invitationFor(project, 'creator-1').initialBody, '')
 const archived = campaign.result!
 assert.deepEqual(planPeriod({ ...archived, planItems: [archived.planItems[2], archived.planItems[6]] }),
   { first: '2027-01-10', length: 7 }, 'Archived schedules retain open days before and between posts.')

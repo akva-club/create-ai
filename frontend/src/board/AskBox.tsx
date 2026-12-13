@@ -16,17 +16,15 @@ import type { ProjectState } from '../projects/useProject'
 import { CHAT_MOVE } from './engine'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 
-export type Release = SavedRelease
-
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
 export function AskBox({ release, project, chat, brief, section, onCreate, onSkipBrief, onPlan, onTalk }: {
-  release: Release | null
+  release: SavedRelease | null
   project: ProjectState
   chat: ReleaseChatState
   brief: ReleaseBrief | BriefRevision | null
   /** The release tab open beside the chat, or null on the board. */
   section: BriefSection | null
-  onCreate(release: Release): void
+  onCreate(release: SavedRelease): void
   onSkipBrief?(): void
   onPlan(): void
   /** The chat opens (the board fits the full-size release block) or closes back to the bare field. */

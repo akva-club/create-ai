@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type TouchEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowLeft } from 'lucide-react'
-import { AskBox, type Release } from './AskBox'
+import { AskBox } from './AskBox'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 import { Feed } from './Feed'
 import { sidebarWidths } from '../app/Sidebar'
 import { crossFadeArt, syncArt } from './HeroArt'
-import { load, save } from '../sessions/persist'
+import { load, save, type SavedRelease } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
 import { useBoardVideo } from '../videos/VideoActivity'
@@ -89,7 +89,7 @@ export default function Board() {
     // A release without a project still shows the start field (AskBox), which stays centred on the window.
     return { release, stage: (release?.projectId ? 'brief' : 'intake') as Stage }
   })
-  const [release, setRelease] = useState<Release | null>(boot.release)
+  const [release, setRelease] = useState<SavedRelease | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, ...sidebarWidths()))
   // Cards appear only after the brief; before that the board has only the central block.
   const project = useProject(release?.projectId ?? null)
@@ -244,7 +244,7 @@ export default function Board() {
 
   const stage = useRef<Stage>(boot.stage)
   const submitted = useRef<RowPlace | null>(null)
-  const create = useCallback((r: Release) => {
+  const create = useCallback((r: SavedRelease) => {
     const row = board.current?.querySelector('.ask-row')
     submitted.current = row ? rowPlace(row) : null
     save({ release: r })

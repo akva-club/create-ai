@@ -110,8 +110,6 @@
   .has-brief .ask-head h1 { font-size: 19px; }
   .has-brief .ask .label { font-size: 11px; }
   .has-brief .release-log { max-height: 15dvh; }
-  /* Clear the fixed sidebar toggle on full-width pages. */
-  .hero-top { padding-left: 32px; }
 }
 
 /* Touch screens scroll by swipe, so scrollbars only take space. */

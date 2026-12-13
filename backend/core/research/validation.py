@@ -5,14 +5,13 @@ from collections.abc import Iterable
 
 from backend.core.common.copy import SourceCaptions
 from backend.core.common.text import WORD_TOKEN, normalize_text, word_tokens
-from backend.core.errors import DomainError
-from backend.core.research.contracts import ResearchCopy, ResearchIdeaCopy
+from backend.core.research.contracts import ResearchIdeaCopy
 from backend.core.research.rules import RESEARCH_RULES
 from backend.core.research.sampling import ResearchSample
 
 
 class IdeaValidator:
-    """Drop ideas with unknown evidence, claims, copied hooks or borrowed names."""
+    """Identify unknown evidence, unsupported claims, copied hooks and borrowed names."""
 
     IGNORED_NAMES = frozenset({"pov", "tiktok", "fyp", "foryou", "foryoupage", "viral", "trend"})
     APOSTROPHE = re.compile(r"['’]")
@@ -26,13 +25,6 @@ class IdeaValidator:
         captions.extend(examples)
         self.sources = SourceCaptions(captions)
         self.foreign = self.foreign_names(captions, allowed_texts)
-
-    def validate(self, copy: ResearchCopy) -> list[ResearchIdeaCopy]:
-        """Return the valid ideas; raise LLM_UNAVAILABLE when none remain."""
-        valid = [idea for idea in copy.ideas if not self.issues(idea)]
-        if not valid:
-            raise DomainError("LLM_UNAVAILABLE", "No generated research idea passed validation.")
-        return valid
 
     def issues(self, idea: ResearchIdeaCopy) -> list[str]:
         """Return the rule violations of one idea, in a stable order."""

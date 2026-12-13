@@ -27,11 +27,3 @@ class ResearchIdeaCopy(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("video_ids must be unique")
         return value
-
-
-class ResearchCopy(BaseModel):
-    """The model class passed to the generation adapter."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    ideas: list[ResearchIdeaCopy] = Field(min_length=1, max_length=MAX_IDEAS)

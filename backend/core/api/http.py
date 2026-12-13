@@ -8,11 +8,14 @@ from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 
 
+def private_json(payload: JsonObject, status: int = 200) -> JsonResponse:
+    """Prevent browsers and shared caches from storing private responses."""
+    return JsonResponse(payload, status=status, headers={"Cache-Control": "private,no-store"})
+
+
 def http_error(code: str, message: str, status: int) -> JsonResponse:
-    """Build a non-cacheable public error response without internal details."""
-    response = JsonResponse({"code": code, "message": message}, status=status)
-    response["Cache-Control"] = "private,no-store"
-    return response
+    """Expose only the public error code and message to the caller."""
+    return private_json({"code": code, "message": message}, status)
 
 
 def method_error(allowed: Sequence[str]) -> JsonResponse:
@@ -36,15 +39,15 @@ def read_json(request: HttpRequest) -> JsonObject:
 
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> JsonResponse:
-    """Csrf failure."""
-    return JsonResponse({"code": "CSRF_FAILED", "message": "CSRF verification failed."}, status=403)
+    """Reject an invalid CSRF request without disclosing the verification details."""
+    return http_error("CSRF_FAILED", "CSRF verification failed.", 403)
 
 
 def not_found(request: HttpRequest, exception: Exception) -> JsonResponse:
-    """Not found."""
-    return JsonResponse({"code": "NOT_FOUND", "message": "Resource not found."}, status=404)
+    """Return a uniform error for unknown routes."""
+    return http_error("NOT_FOUND", "Resource not found.", 404)
 
 
 def server_error(request: HttpRequest) -> JsonResponse:
-    """Server error."""
-    return JsonResponse({"code": "INTERNAL_ERROR", "message": "Internal server error."}, status=500)
+    """Keep internal exceptions out of the public error response."""
+    return http_error("INTERNAL_ERROR", "Internal server error.", 500)

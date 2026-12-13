@@ -4,10 +4,10 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig, TooManyFilesSent
 from django.db import transaction
-from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponse
 from django.http.multipartparser import MultiPartParserError
 
-from backend.core.api.http import http_error, method_error
+from backend.core.api.http import http_error, method_error, private_json
 from backend.core.application import audio_storage
 from backend.core.common.types import Identifier
 from backend.core.errors import DomainError
@@ -36,7 +36,7 @@ def upload_audio(request: HttpRequest) -> HttpResponse:
     except (MultiPartParserError, RequestDataTooBig, TooManyFilesSent):
         return http_error("VALIDATION_ERROR", "Invalid multipart upload.", 400)
 
-    response = JsonResponse(
+    return private_json(
         {
             "uploadId": str(upload.id),
             "filename": upload.filename,
@@ -44,8 +44,6 @@ def upload_audio(request: HttpRequest) -> HttpResponse:
             "tags": upload.tags,
         }
     )
-    response["Cache-Control"] = "private,no-store"
-    return response
 
 
 upload_audio.audio_upload = True

@@ -1,7 +1,8 @@
+import { isJsonObject } from '../common/json.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, MousePointer2 } from 'lucide-react'
 import type { BrowserJob } from '../api/types'
-import { browserObject, browserTarget, parseBrowserJob, pointerPosition, type PointerPosition } from './contracts'
+import { browserTarget, parseBrowserJob, pointerPosition, type PointerPosition } from './contracts'
 
 interface SourceIssue {
   url: string
@@ -49,10 +50,10 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
       try {
         if (typeof event.data !== 'string') throw new Error('Invalid browser stream message.')
         const payload: unknown = JSON.parse(event.data)
-        if (!browserObject(payload)) throw new Error('Invalid browser stream message.')
+        if (!isJsonObject(payload)) throw new Error('Invalid browser stream message.')
         if (payload.type === 'state') setJob(parseBrowserJob(payload.job))
         if (payload.type === 'error') setError(String(payload.message))
-        if (payload.type === 'event' && browserObject(payload.data)) {
+        if (payload.type === 'event' && isJsonObject(payload.data)) {
           const data = payload.data
           if (payload.kind === 'pointer') setCursor(pointerPosition(data))
           if (payload.kind === 'navigation' && typeof data.url === 'string') {
@@ -72,7 +73,7 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
           if (payload.kind === 'guidance_applied') setActivity('Guidance applied.')
           if (payload.kind === 'search_results' && Array.isArray(data.results)) {
             setResults(data.results.filter((item: unknown): item is { title: string; url: string } =>
-              browserObject(item) && typeof item.title === 'string' && typeof item.url === 'string' && /^https:\/\//.test(item.url)))
+              isJsonObject(item) && typeof item.title === 'string' && typeof item.url === 'string' && /^https:\/\//.test(item.url)))
           }
         }
       } catch (failure: unknown) {

@@ -37,9 +37,8 @@ def history_payload(project: Project) -> JsonObject:
     }
 
 
-def project_payload(project: Project) -> JsonObject:
+def _project_payload(project: Project, history: JsonObject) -> JsonObject:
     """Assemble the public project record, history, shortlist, and current budget."""
-    history = history_payload(project)
     items = list(project.shortlist.select_related("creator"))
     brief = project.briefs.first()
     revision = latest_budget(project)
@@ -83,7 +82,8 @@ def project_payload(project: Project) -> JsonObject:
 @transaction.atomic
 def read_project(user: Actor, project_id: Identifier) -> JsonObject:
     """Authorize and lock the project while reading a consistent public payload."""
-    return presentation(project_payload(owned(user, project_id, lock=True)))
+    project = owned(user, project_id, lock=True)
+    return presentation(_project_payload(project, history_payload(project)))
 
 
 @transaction.atomic
@@ -96,7 +96,7 @@ def read_history(user: Actor, project_id: Identifier) -> JsonObject:
 def export_payload(user: Actor, project_id: Identifier) -> JsonObject:
     """Read an authorized project and redact internal fields from its export."""
     project = owned(user, project_id, lock=True)
-    payload = project_payload(project)
+    history = history_payload(project)
     sources = [
         {
             **stamp(s),
@@ -110,23 +110,8 @@ def export_payload(user: Actor, project_id: Identifier) -> JsonObject:
     ]
     return presentation(
         {
-            "project": payload,
-            "history": {key: payload[key] for key in history_payload_keys()},
+            "project": _project_payload(project, history),
+            "history": history,
             "sources": sources,
         }
-    )
-
-
-def history_payload_keys() -> tuple[str, ...]:
-    """List the supported historical record collections in export order."""
-    return (
-        "briefs",
-        "searches",
-        "campaigns",
-        "drafts",
-        "audiences",
-        "ideaResearchRuns",
-        "videoTemplates",
-        "videoRenders",
-        "videoJobs",
     )

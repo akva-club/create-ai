@@ -4,6 +4,8 @@ from strawberry.types import Info
 from backend.core.api.graphql import domain_resolver, to_api
 from backend.core.api.serialization import presentation
 from backend.core.application import idea_research
+from backend.core.research.planning import MAX_QUERIES
+from backend.core.research.sampling import MAX_SAMPLE
 from backend.core.research.serialization import research_payload
 from backend.core.research.services import IdeaResearch
 from backend.core.research.types import IdeaResearchPlan, IdeaResearchRun
@@ -18,7 +20,12 @@ class ResearchQuery:
     ) -> IdeaResearchPlan:
         """Estimate research credits; with no queries, suggest them from the latest brief."""
         plan = IdeaResearch.plan(info.context.request.user, project_id, queries, days)
-        return to_api(IdeaResearchPlan, plan.payload())
+        return IdeaResearchPlan(
+            queries=plan.queries,
+            max_queries=MAX_QUERIES,
+            estimated_credits=plan.credit_bound,
+            max_videos=MAX_SAMPLE,
+        )
 
 
 @strawberry.type

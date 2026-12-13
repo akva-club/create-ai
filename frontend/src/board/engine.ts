@@ -8,8 +8,8 @@ export const CARD_W = 368
 /** Below this width the compact board stacks the cards under the chat (responsive.css). */
 export const SPLIT_WIDTH = 980
 /** Card padding in card px: the title and the status line keep it from the card edge (.peek uses the same value). */
-export const CARD_INSET = 30
-export const CARD_H = 380
+const CARD_INSET = 30
+const CARD_H = 380
 /** Tallest wide-board card: beyond it a card stops reading as a card, so a tall window leaves room around the pyramid. */
 const CARD_MAX_H = 480
 
@@ -229,7 +229,7 @@ export function reveal(g: Geo, o: number) {
   return { sx, sy, r, clip: `scale(${sx},${sy})`, pg: `scale(${g.k / sx},${g.k / sy})`, radius: `${r / sx}px / ${r / sy}px` }
 }
 
-export interface Pose {
+interface Pose {
   dx: number
   dy: number
   s: number
@@ -242,7 +242,7 @@ export interface Poses {
   pm: Pose
 }
 
-export const poseAt = (p: Pose, o: number) => `translate(${p.dx * (1 - o)}px,${p.dy * (1 - o)}px) scale(${1 + (p.s - 1) * (1 - o)})`
+const poseAt = (p: Pose, o: number) => `translate(${p.dx * (1 - o)}px,${p.dy * (1 - o)}px) scale(${1 + (p.s - 1) * (1 - o)})`
 
 /** Layout offset of an element relative to root: offsetLeft/Top ignore transform, unlike getBoundingClientRect. */
 function offsetIn(el: HTMLElement, root: HTMLElement) {
@@ -286,7 +286,7 @@ export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
 }
 
 /** Card elements animated during the reveal. */
-export interface CardEls {
+interface CardEls {
   root: HTMLElement
   clip: HTMLElement
   pg: HTMLElement
