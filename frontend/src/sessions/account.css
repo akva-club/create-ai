@@ -16,3 +16,11 @@ body:not(:has(.side)) .account-menu {
   width: min(250px, calc(100vw - 16px));
 }
 .account-skeleton { flex: 1; height: 36px; border-radius: 8px; }
+/* Phone: the start field and chat input take the window bottom, so sign-in moves to the top. */
+@media (max-width: 979px) {
+  body:not(:has(.side)) .account-menu { top: 8px; bottom: auto; }
+  /* Outside the sidebar, sign-in is a round logo button; the label stays for screen readers. */
+  body:not(:has(.side)) .account-menu { width: auto; }
+  body:not(:has(.side)) .account-provider { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+  body:not(:has(.side)) .account-provider-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

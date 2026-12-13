@@ -43,7 +43,11 @@ export function sidebarWidths(): [reserved: number, visible: number] {
 export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   useSyncExternalStore(subscribe, getVersion)
   // Wide window: the panel sits at the side and its collapsed state is remembered. Narrow window: a drawer over the board, closed at first.
-  const [open, setOpen] = useState(() => matchMedia(WIDE).matches && localStorage.getItem(SIDE_KEY) !== 'closed')
+  // First launch without releases: closed until the user opens it.
+  const [open, setOpen] = useState(() => {
+    const saved = localStorage.getItem(SIDE_KEY)
+    return matchMedia(WIDE).matches && saved !== 'closed' && (saved === 'open' || chats().length > 0)
+  })
   useEffect(() => {
     const wide = matchMedia(WIDE)
     /** A desktop panel must not cover the brief when the viewport becomes narrow. */
@@ -58,8 +62,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
   const archived = all.filter((c) => c.archived)
   const secs = sections()
   const [menu, setMenu] = useState<MenuAt | null>(null)
-  // While there are no releases (archived ones included), there is no panel at all.
-  const on = all.length > 0 && open
+  const on = open
   // The board reads both the visibility and width on its first render.
   document.documentElement.classList.toggle('side-on', on)
   const [width, setWidth] = useState(() => {
@@ -107,7 +110,6 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
     const btn = e.type === 'click'
     setMenu({ ...at, x: btn ? r.left : e.clientX, y: btn ? r.bottom + 4 : e.clientY })
   }
-  if (!all.length) return null
   const row = (c: ChatItem) => (
     <li key={c.id} className="side-row" onContextMenu={(e) => openMenu(e, { chat: c })}>
       <button type="button" className="side-item" title={c.title} aria-current={c.active || undefined} onClick={() => (c.active ? toBottom() : go(() => openChat(c.id)))}>

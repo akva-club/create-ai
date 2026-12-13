@@ -46,6 +46,18 @@
   background: none;
   box-shadow: none;
 }
+/* Phone: the start field sits at the window bottom (board units = screen px / --chatZ). */
+@media (max-width: 979px) {
+  .app:not(.has-brief) .intake:not(.has-result) {
+    top: calc((50dvh - 24px) / var(--chatZ, 1));
+    transform: translateY(-100%);
+  }
+  /* The greeting stays centred on the window: its bottom is lifted from the field's bottom to the board centre. */
+  .app:not(.has-brief) .intake:not(.has-result) .greet {
+    bottom: calc((50dvh - 24px) / var(--chatZ, 1));
+    transform: translateY(50%);
+  }
+}
 .ask.intake .greet {
   position: absolute;
   bottom: 100%;
@@ -65,9 +77,9 @@
 }
 .has-brief .ask.intake > .err { position: static; }
 @media (max-width: 979px) {
-  body:not(:has(.side)) .has-brief .board:has(.ask.intake) {
-    padding-bottom: calc(var(--account-h, 36px) + 29px);
-  }
+  /* The skipped-brief chat keeps its field at the window bottom (prompt centring: responsive.css). */
+  /* Bottom padding puts the field where the start screen had it, so skipping does not jump it. */
+  .has-brief .ask.intake { justify-content: flex-end; padding-bottom: 44px; }
 }
 /* One animated frame for the start field, draft and chat. */
 .ask-row {
@@ -127,11 +139,11 @@
 .ask-row > input:placeholder-shown { text-overflow: ellipsis; }
 @media (max-width: 440px) {
   .ask-row { gap: 6px; }
-  .ask-row > input::placeholder { font-size: 12px; }
+  .ask-row > input::placeholder { font-size: 14px; }
 }
 @media (max-width: 374px) {
   .ask.intake:not(.has-result) .ask-row { margin-inline: -16px; gap: 4px; }
-  .ask-row > input[type='url']::placeholder { font-size: 11px; }
+  .ask-row > input[type='url']::placeholder { font-size: 13px; }
 }
 .ask-row .square {
   width: 34px;

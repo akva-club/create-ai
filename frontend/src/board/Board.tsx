@@ -14,24 +14,23 @@ import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
   CARD_W, CHAT_MOVE, EASE_UI, SPLIT_WIDTH, animateReveal, askFrame, camPath, camTransform, cardEls, deckTransform, ease3, farTransform, finished, fitCam, flight, geometry,
-  linkPath, linkPoint, measure, reveal, setOpenInline, sleevePoses, dealSleeves, type Geo, type Poses, type Stage,
+  linkPath, linkPoint, measure, reveal, setOpenInline, sleevePoses, dealSleeves, type Cam, type Geo, type Poses, type Stage,
 } from './engine'
 
-/** Compact cards have no camera flight, even when motion is enabled. */
+/** Compact cards have no board camera moves, even when motion is enabled; their card flight is phoneFlight. */
 const reduced = (): boolean => innerWidth < SPLIT_WIDTH || matchMedia('(prefers-reduced-motion: reduce)').matches
-/** Compact cards with motion on: the page grows out of the card and shrinks back into it instead of the camera flight. */
-const cardZoom = (): boolean => innerWidth < SPLIT_WIDTH && !matchMedia('(prefers-reduced-motion: reduce)').matches
-const ZOOM_MS = 420
-
-/** The page laid over a card's on-screen box: scaled to the card width and clipped to its height, rounded like the card. */
-function overCard(card: DOMRect, pageLeft: number): Keyframe {
-  const s = card.width / (innerWidth - pageLeft)
-  return {
-    transform: `translate(${card.left - pageLeft}px,${card.top}px) scale(${s})`,
-    clipPath: `inset(0 0 ${innerHeight - card.height / s}px 0 round ${12 / s}px)`,
-  }
+/** Compact cards with motion on: the same flight as the wide board, with a camera in screen px over the stacked grid. */
+const phoneFlight = (): boolean => innerWidth < SPLIT_WIDTH && !matchMedia('(prefers-reduced-motion: reduce)').matches
+/** Phone camera at rest: the grid as laid out. */
+const restCam = (G: Geo): Cam => ({ x: G.vw / 2, y: G.vh / 2, s: 1 })
+/** Phone camera on a card (its on-screen box at rest): the card's top left at the screen origin and the page at 1:1. */
+function phoneCardCam(G: Geo, card: DOMRect): Cam {
+  const s = CARD_W / (card.width * G.k)
+  return { x: card.left + G.vw / (2 * s), y: card.top + G.vh / (2 * s), s }
 }
-const FULL_PAGE: Keyframe = { transform: 'none', clipPath: 'inset(0 0 0 0 round 0px)' }
+/** Deck transform (origin 0 0, board.css) that shows the grid, whose box at rest is d, through the phone camera c. */
+const phoneDeck = (G: Geo, d: DOMRect, c: Cam): string =>
+  `translate(${G.vw / 2 - d.left + c.s * (d.left - c.x)}px,${G.vh / 2 - d.top + c.s * (d.top - c.y)}px) scale(${c.s})`
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
 // On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
@@ -259,6 +258,11 @@ export default function Board() {
     setReady(true)
     setG(geometry(innerWidth, innerHeight, 'board', ...sidebarWidths()))
   }, [])
+  // On a phone, skipping scrolls on to the Board screen; the chat it leaves matches the start screen's layout.
+  const skipBrief = useCallback(() => {
+    showBoard()
+    if (innerWidth < SPLIT_WIDTH) requestAnimationFrame(() => deck.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }))
+  }, [showBoard])
   useLayoutEffect(() => {
     if (hasBrief) showBoard()
   }, [hasBrief, showBoard])
@@ -340,6 +344,19 @@ export default function Board() {
     setLanded(true)
   }
 
+  /** The camera moves of a flight: the wide board's deck and parallax layer, or only the phone grid (box at rest from phone). */
+  const cameraFlight = (cams: Cam[], phone: DOMRect | null, lin: KeyframeAnimationOptions): Animation[] => {
+    const G = gRef.current
+    if (phone) {
+      const d = deck.current!.getBoundingClientRect()
+      return [deck.current!.animate(cams.map((cm) => ({ transform: phoneDeck(G, d, cm) })), lin)]
+    }
+    return [
+      deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
+      far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
+    ]
+  }
+
   /** snap: no flight, open state at once (direct #p= link / reload). */
   const flyIn = useCallback(async (i: number, snap = false) => {
     const el = cards.current[i]
@@ -355,21 +372,9 @@ export default function Board() {
     // The header tabs (page.css) start sliding in at this delay: halfway through the flight, at once without one.
     const app = page.current!.parentElement!
     app.style.setProperty('--tabsAt', '0ms')
+    app.style.removeProperty('--landIn')
 
-    if (!snap && cardZoom()) {
-      // The grid card keeps its own look under the growing page: no open-state poses on it.
-      el.classList.remove('open')
-      const from = overCard(el.getBoundingClientRect(), G.pageLeft)
-      showPage()
-      await page.current!.animate([{ ...from, opacity: 0 }, { opacity: 1, offset: 0.35 }, { ...FULL_PAGE, opacity: 1 }], { duration: ZOOM_MS, easing: EASE_UI }).finished
-      flying.current = false
-      const next = pendingTab.current
-      pendingTab.current = null
-      if (next != null) goToRef.current(next)
-      return
-    }
-
-    if (snap || reduced()) {
+    if (snap || (reduced() && !phoneFlight())) {
       setOpenInline(c, G)
       tint.current!.style.opacity = '.18'
       showPage()
@@ -378,13 +383,16 @@ export default function Board() {
       return
     }
 
-    const { cams, D } = flight(G, G.overview, fitCam(G, i))
+    const phone = phoneFlight() ? el.getBoundingClientRect() : null
+    const { cams, D } = phone ? flight(G, restCam(G), phoneCardCam(G, phone)) : flight(G, G.overview, fitCam(G, i))
     app.style.setProperty('--tabsAt', `${D / 2}ms`)
+    // The content mounts halfway (arrive below), a frame or two late, and its entrance (page.css) ends before the card lands,
+    // so it never settles after.
+    app.style.setProperty('--landIn', `${D / 2 - 100}ms`)
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
-      deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
-      far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
+      ...cameraFlight(cams, phone, lin),
       tint.current!.animate([{ opacity: 0 }, { opacity: 0.18 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
       ...animateReveal(c, G, poses.current[i], 0, 1, D),
       ...crossFadeArt(el, D, true),
@@ -395,13 +403,16 @@ export default function Board() {
     const pg = page.current!
     const cardMain = el.querySelector<HTMLElement>('.page-main')!
     let follow = 0
+    // The content's own box, read once before the first transform: fractional, unlike offsetTop/offsetWidth, so it lands on the card to the subpixel.
+    let base: DOMRect | null = null
     const ride = (): void => {
       const main = pg.querySelector<HTMLElement>('.page-main')
       if (main) {
         // All reads before the writes: one style and layout pass per frame.
+        base ??= main.getBoundingClientRect()
         const r = cardMain.getBoundingClientRect()
         const k = c.clip.getBoundingClientRect()
-        main.style.transform = `translate(${r.left - G.pageLeft - main.offsetLeft}px,${r.top - main.offsetTop}px) scale(${r.width / main.offsetWidth})`
+        main.style.transform = `translate(${r.left - base.left}px,${r.top - base.top}px) scale(${r.width / base.width})`
         pg.style.clipPath = `inset(${k.top}px ${innerWidth - k.right}px ${innerHeight - k.bottom}px ${k.left - G.pageLeft}px)`
       }
       follow = requestAnimationFrame(ride)
@@ -464,22 +475,13 @@ export default function Board() {
       flying.current = false
     }
 
-    if (cardZoom()) {
-      const to = overCard(el.getBoundingClientRect(), G.pageLeft)
-      // fill: the page keeps its last frame until done() hides it, so it never flashes full-size.
-      await pg.animate([{ ...FULL_PAGE, opacity: 1 }, { opacity: 1, offset: 0.65 }, { ...to, opacity: 0 }], { duration: ZOOM_MS, easing: EASE_UI, fill: 'forwards' }).finished
-      done()
-      pg.getAnimations().forEach((a) => a.cancel())
-      return
-    }
-
-    if (reduced()) {
+    if (reduced() && !phoneFlight()) {
       await pg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200 }).finished
       return done()
     }
 
-    const a = fitCam(G, i)
-    const { cams, D } = flight(G, a, G.overview)
+    const phone = phoneFlight() ? el.getBoundingClientRect() : null
+    const { cams, D } = phone ? flight(G, phoneCardCam(G, phone), restCam(G)) : flight(G, fitCam(G, i), G.overview)
     // Within the first half of the flight the header tabs slide back up, last one first, and the back button slides out left.
     const tabs = [...document.querySelectorAll<HTMLElement>('.sec-tabs .sec-tab')]
     const step = 40
@@ -491,15 +493,16 @@ export default function Board() {
     tabs.forEach((t, n) =>
       t.animate([{ translate: '0 -120%' }], { duration: up, delay: (tabs.length - 1 - n) * step, easing: EASE_UI, fill: 'forwards' }),
     )
-    const [cl, ct] = [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
+    // The card's top left in camera space and its px per card px: board px on the wide board, screen px on the phone grid.
+    const [cl, ct] = phone ? [phone.left, phone.top] : [G.centers[i][0] - CARD_W / 2, G.centers[i][1] - G.cardH / 2]
+    const unit = phone ? phone.width / CARD_W : 1
     const lin: KeyframeAnimationOptions = { duration: D, easing: 'linear', fill: 'forwards' }
     deck.current!.style.willChange = far.current!.style.willChange = 'transform'
     const anims = [
-      deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
-      far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
+      ...cameraFlight(cams, phone, lin),
       // The live page rides over its thumbnail and fades out by 55% of the flight.
       pg.animate(
-        cams.map((cm) => ({ transform: `translate(${G.vw / 2 - G.pageLeft + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k})` })),
+        cams.map((cm) => ({ transform: `translate(${G.vw / 2 - G.pageLeft + (cl - cm.x) * cm.s}px,${G.vh / 2 + (ct - cm.y) * cm.s}px) scale(${cm.s * G.k * unit})` })),
         lin,
       ),
       pg.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0, offset: 0.55 }, { opacity: 0, offset: 1 }], lin),
@@ -744,7 +747,7 @@ export default function Board() {
             brief={brief}
             section={open != null ? SECTIONS[open].id : null}
             onCreate={create}
-            onSkipBrief={ready ? undefined : showBoard}
+            onSkipBrief={ready ? undefined : skipBrief}
             onPlan={() => openSection(SECTIONS.findIndex(section => section.id === 'plan'))}
             onTalk={talk}
           />

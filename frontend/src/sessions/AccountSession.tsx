@@ -151,7 +151,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
           <input type="hidden" name="csrfmiddlewaretoken" />
           <button className="btn-ghost account-provider" disabled={!session?.providers.google || signingIn} aria-describedby={session && !session.providers.google ? 'google-unavailable' : undefined}>
             <GoogleIcon />
-            {signingIn ? 'Connecting to Google…' : 'Sign in with Google'}
+            <span className="account-provider-label">{signingIn ? 'Connecting to Google…' : 'Sign in with Google'}</span>
           </button>
         </form>
         {connectionError && <>

@@ -59,6 +59,8 @@
     scroll-padding-top: 56px;
   }
   .has-brief .ask, .has-brief .deck { scroll-snap-align: start; }
+  /* A card flight scales the deck and its snap area with it: snapping would scroll the board under the camera. */
+  .flying .has-brief .board { scroll-snap-type: none; }
   /* Each screen hides the other's edge that would peek in under the header. */
   .has-brief .board :is(.ask, .bcard) { transition: opacity 0.2s var(--ease); }
   .has-brief .board[data-screen="cards"] .ask,
@@ -74,9 +76,7 @@
   .has-brief .ask { --chatZ: 1; --padR: 16px; grid-column: 1 / -1; padding: 16px; gap: 12px; }
   .has-brief .ask-bg { border: 0; }
   /* The start field in a grid cell: its greeting sits in the flow above it instead of hanging off the cell top. */
-  .has-brief .ask.intake .greet { position: static; margin: 0 0 8px; font-size: 26px; }
-  /* Signed out, the account menu is pinned to the window bottom: the last cards scroll out from under it. */
-  body:not(:has(.side)) .has-brief .board { --jump-b: calc(var(--account-h, 36px) + 23px); }
+  .has-brief .ask.intake .greet { position: static; margin: auto 0; text-align: center; font-size: 26px; }
   /* The desktop card itself, zoomed down to a grid cell. */
   .has-brief .bcard { width: var(--cardW); height: var(--cardH); zoom: var(--mk); box-shadow: var(--rest-shadow); }
   .has-brief .bcard:last-child { grid-column: 1 / -1; justify-self: center; }

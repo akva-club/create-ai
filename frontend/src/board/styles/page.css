@@ -272,8 +272,9 @@
 }
 .page-content {
   padding: 24px 48px 32px;
-  /* A soft curve: --ease reaches half opacity in a few frames, which reads as the content popping in. */
-  animation: fade-up 0.7s ease both;
+  /* A soft curve: --ease reaches half opacity in a few frames, which reads as the content popping in.
+     In a card flight it lasts the rest of the flight (--landIn, Board.tsx). */
+  animation: fade-up var(--landIn, 0.7s) ease both;
 }
 @keyframes fade-up {
   from {
