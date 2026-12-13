@@ -179,7 +179,9 @@ class PromotionTests(TestCase):
             result = drafted(self.service, IntakeRequest(messages=link(VIDEO)))
             self.generator.generate.side_effect = None
             self.generator.generate.return_value = GenerationResult(
-                BriefDiscussion(reply="Show a second example.", changes={"budgetEur": 0}),
+                BriefDiscussion(
+                    intent="edit", reply="Show a second example.", changes={"budgetEur": 0}
+                ),
                 "isolated-model",
                 1,
             )
