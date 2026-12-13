@@ -42,6 +42,8 @@ type Props = {
   draftKey: string
   /** Template scenes offered as ready-made texts. */
   scenes: Scene[]
+  /** A rendered MP4 to open on the video track once, matched by file name. */
+  video?: { name: string; url: string }
 }
 
 /**
@@ -49,8 +51,7 @@ type Props = {
  * clip, text or music, and a timeline with text, video and music tracks. Undo/redo, keyboard shortcuts, file drop,
  * a draft kept in this browser, and in-browser export.
  */
-export default function ClipEditor({ draftKey, scenes }: Props) {
-  // shortcut: media comes from local files; open generated videos here once the backend serves their files.
+export default function ClipEditor({ draftKey, scenes, video }: Props) {
   const [sources, setSources] = useState<Source[]>([])
   const [tracks, setTracks] = useState<Track[]>([])
   const [edit, setEdit] = useState<ClipEdit | null>(null)
@@ -130,6 +131,18 @@ export default function ClipEditor({ draftKey, scenes }: Props) {
     ).finally(() => alive && setRestoring(false))
     return () => void (alive = false)
   }, [store])
+
+  // Open the rendered MP4 after the draft is restored, unless the draft already has it.
+  const imported = useRef<string | null>(null)
+  useEffect(() => {
+    if (restoring || !video || imported.current === video.name || sources.some((s) => s.name === video.name)) return
+    imported.current = video.name
+    void run(async () => {
+      const response = await fetch(video.url, { credentials: 'same-origin' })
+      if (!response.ok) throw new Error(`Could not open the rendered video (${response.status}).`)
+      await addFiles([new File([await response.blob()], video.name, { type: 'video/mp4' })])
+    })
+  }, [restoring, video, sources])
 
   // Save the draft shortly after each change; a failed restore never overwrites it, because nothing is open then.
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Clapperboard, Film, Music, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
-import { getApiClient, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
+import { getApiClient, type Palette, type TemplateSource } from '../api/client'
 import type { LyricLine, Project, VideoJob, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
@@ -38,66 +38,79 @@ export default function Video({ project, reload }: Props) {
     const timer = window.setInterval(() => void reload(), POLL_MS)
     return () => window.clearInterval(timer)
   }, [working, reload])
+  // One step is open at a time: pick an idea, make the clip, then edit it.
+  const rendered = project.videoRenders.find((r) => r.status === 'READY' && r.fileUrl) ?? null
+  const [stage, setStage] = useState<Stage>(() => (rendered ? 'edit' : project.videoTemplates.length ? 'clip' : 'idea'))
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
+  const template = project.videoTemplates[0] ?? null
+  const ideaTitle = picked?.title ?? template?.data.inspiration?.title ?? null
+  const use = (idea: PickedIdea) => {
+    setPicked(idea)
+    setStage('clip')
+  }
   return (
     <div className="cr">
       {project.brief.actions?.video && <p>{project.brief.actions.video}</p>}
-      <Research project={project} reload={reload} onUse={setPicked} />
-      <Templates project={project} reload={reload} picked={picked} />
-      {!!project.videoRenders.length && <Renders project={project} />}
-      <ClipEditor key={project.id} draftKey={project.id} scenes={project.videoTemplates[0]?.data.scenes ?? []} />
+      {stage === 'idea' ? (
+        <Research project={project} reload={reload} onUse={use} />
+      ) : (
+        <Step n={1} title="Idea" summary={ideaTitle ?? 'Not chosen'} action="Change idea" onOpen={() => setStage('idea')} />
+      )}
+      {stage === 'clip' ? (
+        <Templates project={project} reload={reload} picked={picked} onRendered={() => setStage('edit')} onPickIdea={() => setStage('idea')} />
+      ) : (
+        (picked || template) && <Step n={2} title="Clip" summary={template?.data.name ?? 'Not generated yet'} action="Open" onOpen={() => setStage('clip')} />
+      )}
+      {stage === 'edit' ? (
+        <>
+          <Renders project={project} />
+          <ClipEditor
+            key={project.id}
+            draftKey={project.id}
+            scenes={template?.data.scenes ?? []}
+            video={rendered?.fileUrl ? { name: `${template?.data.name ?? 'clip'} ${rendered.id.slice(0, 8)}.mp4`, url: rendered.fileUrl } : undefined}
+          />
+        </>
+      ) : (
+        rendered && <Step n={3} title="Clip editor" summary={`${project.videoRenders.length} MP4 made`} action="Open" onOpen={() => setStage('edit')} />
+      )}
     </div>
   )
 }
 
-type Base = 'idea' | 'reference' | 'own'
+type Stage = 'idea' | 'clip' | 'edit'
 
-function Templates({ project, reload, picked }: Props & { picked: PickedIdea | null }) {
-  const [base, setBase] = useState<Base>('own')
-  const [refs, setRefs] = useState<ReferenceOptions | null>(null)
-  const [refId, setRefId] = useState<string | null>(null)
+/** A finished or later step, folded into one line with a button that opens it. */
+function Step({ n, title, summary, action, onOpen }: { n: number; title: string; summary: string; action: string; onOpen(): void }) {
+  return (
+    <div className="vd-step">
+      <span className="vd-step-n">{n}</span>
+      <strong>{title}</strong>
+      <span className="cr-small">{summary}</span>
+      <Button variant="ghost" onClick={onOpen}>
+        {action}
+      </Button>
+    </div>
+  )
+}
+
+function Templates({ project, reload, picked, onRendered, onPickIdea }: Props & { picked: PickedIdea | null; onRendered(): void; onPickIdea(): void }) {
   const languageName = project.brief?.languages[0]?.toLowerCase()
   const [language, setLanguage] = useState<string>(LANGS.find(([code, label]) => code === languageName || label.toLowerCase() === languageName)?.[0] ?? 'en')
   const [templateId, setTemplateId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const latestSearch = project.searches[0]?.id ?? null
   const studio = getApiClient().video
 
-  // References are read from the DB (no HTTP); by default, the first one known by views.
-  useEffect(() => {
-    let alive = true
-    studio.videoReferenceOptions(project.id, null).then(
-      (o) => {
-        if (!alive) return
-        setRefs(o)
-        setRefId(o.videos[0]?.providerVideoId ?? null)
-      },
-      (e) => alive && setError(errorText(e)),
-    )
-    return () => void (alive = false)
-  }, [project.id, latestSearch])
-
-  useEffect(() => {
-    if (picked) setBase('idea')
-  }, [picked])
-
   const template = project.videoTemplates.find((t) => t.id === templateId) ?? project.videoTemplates[0] ?? null
-  // Two sources are never sent at once.
-  const source = (): TemplateSource =>
-    base === 'idea' && picked
-      ? { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
-      : base === 'reference' && refId
-        ? { language, searchRunId: refs?.searchRunId ?? null, referenceVideoId: refId, researchRunId: null, ideaId: null }
-        : { language, searchRunId: null, referenceVideoId: null, researchRunId: null, ideaId: null }
-  const blocked = (base === 'idea' && !picked) || (base === 'reference' && !refId)
-
+  // Templates are made only from a picked research idea.
   const create = async () => {
-    if (busy || blocked) return
+    if (busy || !picked) return
     setBusy(true)
     setError(null)
     try {
-      setTemplateId((await studio.createVideoTemplate(project.id, source())).id)
+      const source: TemplateSource = { language, searchRunId: null, referenceVideoId: null, researchRunId: picked.researchRunId, ideaId: picked.ideaId }
+      setTemplateId((await studio.createVideoTemplate(project.id, source)).id)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -107,35 +120,19 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
   }
 
   return (
-    <Section title="Template" className="cr dr">
-      {(picked || !!refs?.videos.length) && <fieldset className="vd-seg vd-base">
-        <legend>Start from</legend>
-        {picked && <label>
-          <input type="radio" name="base" checked={base === 'idea'} onChange={() => setBase('idea')} /> {picked.title}
-        </label>}
-        {!!refs?.videos.length && <label>
-          <input type="radio" name="base" checked={base === 'reference'} onChange={() => setBase('reference')} /> Saved video
-        </label>}
-        <label>
-          <input type="radio" name="base" checked={base === 'own'} onChange={() => setBase('own')} /> My brief
-        </label>
-      </fieldset>}
-      {base === 'reference' && refs && refs.videos.length > 0 && (
-        <Field label="Reference video">
-          <Select
-            value={refId ?? ''}
-            onChange={setRefId}
-            options={refs.videos.map((v) => ({ value: v.providerVideoId, label: `${compact(v.views)} views · ${v.caption.slice(0, 70)}` }))}
-          />
-        </Field>
-      )}
+    <Section title="Clip" className="cr dr">
+      <p className="cr-small">{picked ? <>From the idea <strong>{picked.title}</strong>.</> : 'Pick an idea to make a new clip; the clips made before stay below.'}</p>
       <div className="dr-bar">
         <Field narrow label="Template language">
           <Select value={language} onChange={setLanguage} options={LANGS.map(([value, label]) => ({ value, label }))} />
         </Field>
-        <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to 90 s'} disabled={blocked} onClick={create}>
-          Create video template
-        </Button>
+        {picked ? (
+          <Button variant="primary" icon={<Wand2 size={14} />} busy={busy && 'Adapting… up to 90 s'} onClick={create}>
+            Create the clip from this idea
+          </Button>
+        ) : (
+          <Button onClick={onPickIdea}>Pick an idea</Button>
+        )}
       </div>
       <ErrorText>{error}</ErrorText>
       {template && (
@@ -151,7 +148,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
           </div>
           {template.error && <p className="cr-small">{template.error}</p>}
           <details><summary>Template source</summary><Source t={template} /></details>
-          <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}:${template.data.audio?.startSeconds ?? ''}:${template.data.scenes.map((s) => s.text).join('|')}`} project={project} template={template} reload={reload} />
+          <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}:${template.data.audio?.startSeconds ?? ''}:${template.data.scenes.map((s) => s.text).join('|')}`} project={project} template={template} reload={reload} onRendered={onRendered} />
         </>
       )}
     </Section>
@@ -184,7 +181,7 @@ interface Audio {
   duration: number | null
 }
 
-function Editor({ project, template, reload }: Props & { template: VideoTemplate }) {
+function Editor({ project, template, reload, onRendered }: Props & { template: VideoTemplate; onRendered(): void }) {
   // Restore: the last saved config of this template (from a render), otherwise the template scenes.
   const last = project.videoRenders.find((r) => r.templateId === template.id)
   const [texts, setTexts] = useState(() => last?.config.texts ?? template.data.scenes.map((s) => s.text))
@@ -299,6 +296,8 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     setError(null)
     try {
       await getApiClient().video.renderVideo(project.id, template.id, uploadId, texts, start, palette)
+      await reload()
+      onRendered()
     } catch (e) {
       setError(errorText(e))
     } finally {
