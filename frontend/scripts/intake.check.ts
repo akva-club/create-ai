@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { browserTarget, pointerPosition } from '../src/browser/contracts.ts'
-import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
+import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, paidLink, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
@@ -124,3 +124,7 @@ console.log('conversation contract: ok')
 
 assert.equal(localDate(new Date(2026, 11, 13, 1, 30)), '2026-12-13')
 assert.equal(localDate(new Date(987, 0, 5)), '0987-01-05')
+assert.equal(paidLink('https://www.tiktok.com/@a/video/1234567890'), true)
+assert.equal(paidLink('make it like https://m.tiktok.com/@a/video/1234567890 please'), true)
+assert.equal(paidLink('make it like https://www.youtube.com/watch?v=abc'), false)
+assert.equal(paidLink('see notes.tiktok.com.example.org/x'), false)

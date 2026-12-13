@@ -65,10 +65,14 @@ OPEN_TAB = (
 )
 REFERENCE_LINKS = (
     "Links in messages are references you cannot open; never claim to have watched or read "
-    "them, and never guess their content from the address, handle or wording. When the user "
-    "asks to match a link without describing it, use intent clarify and ask what they like "
-    "about it, offering two or three options such as the hook, pacing or visual style. To "
-    "plan another campaign the user starts a new project. "
+    "them, and never guess their content from the address, handle or wording. reference, "
+    "when present, holds the public metadata of the TikTok link in the latest message: the "
+    "video caption, its sound title and author, or a profile bio. It describes an example, "
+    "never this release; you still cannot see or hear it, so build only on those values and "
+    "name what you used. When the user asks to match a link without describing it and "
+    "reference does not show what to take from it, use intent clarify and ask what they "
+    "like about it, offering two or three options such as the hook, pacing or visual "
+    "style. To plan another campaign the user starts a new project. "
 )
 MEMORY_RULES = (
     "Respect the facts in memory and the preferences and constraints the user stated in "
@@ -243,13 +247,15 @@ class IntakeService:
         *,
         today: date,
         tab: JsonObject | None = None,
+        reference: SourceObservation | None = None,
     ) -> GenerationResult[BriefDiscussion]:
         """Answer in the chosen section and apply requested changes, corrections and preferences.
 
         Only the in-memory proposal changes; a pure question or an ambiguous request, which
         gets a clarifying question with options, leaves it intact. Links in messages are
-        references the model cannot open; they never replace the release source. ``tab``
-        holds read-only saved data of the open section, which the model can only describe.
+        references the model cannot open; they never replace the release source, and
+        ``reference`` carries the metadata of a TikTok one read for this turn. ``tab`` holds
+        read-only saved data of the open section, which the model can only describe.
         """
         context: JsonObject = {
             "today": today.isoformat(),
@@ -259,6 +265,7 @@ class IntakeService:
             "memory": memory,
             "section": section,
             "tab": tab,
+            "reference": source_facts(reference) if reference else None,
             "instructions": (
                 guidance(release.brief.promotion)
                 + "You are the user's campaign assistant for this project. "

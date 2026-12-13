@@ -5,7 +5,11 @@ from backend.core.common.models import Record
 
 
 class Conversation(Record):
-    """An account conversation with the facts and sources confirmed during it."""
+    """An account conversation with the facts and sources confirmed during it.
+
+    ``sources`` ends with the release source; ``references`` keeps TikTok links read as
+    examples in release chat, so each is paid for once.
+    """
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, related_name="conversations", on_delete=models.CASCADE
@@ -18,6 +22,7 @@ class Conversation(Record):
     task = models.CharField(max_length=32, blank=True)
     facts = models.JSONField(default=dict)
     sources = models.JSONField(default=list)
+    references = models.JSONField(default=list)
     asked = models.JSONField(default=list)
 
     class Meta:

@@ -59,6 +59,11 @@ export function isReleaseBrief(value: unknown): value is ReleaseBrief {
 }
 
 const TASKS = ['release_planning', 'creator_analysis', 'clarification']
+/** Whether a message names a TikTok link, which the server reads for one provider credit. */
+export function paidLink(text: string): boolean {
+  return /(?:^|\s)https?:\/\/(?:(?:www|m)\.)?tiktok\.com(?::(?:80|443))?\//i.test(text.trim())
+}
+
 export const FACT_KEYS = ['goal', 'niche', 'region', 'available_time', 'budget'] as const
 export const FACT_LABELS: Record<ConversationFact['key'], string> = {
   goal: 'Goal', niche: 'Niche', region: 'Region', available_time: 'Available time', budget: 'Budget',

@@ -257,8 +257,8 @@ export class ApiClient implements ProjectApi {
   }
 
   /** Answer the next message with the stored facts and recent turns as context. */
-  async sendConversationMessage(id: string, content: string, signal: AbortSignal, revisionId?: string, section?: BriefSection): Promise<Conversation> {
-    return parseConversation(await this.ai.track(this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, revisionId, section }, RELEASE_TIMEOUT_MS, signal)))
+  async sendConversationMessage(id: string, content: string, signal: AbortSignal, revisionId?: string, section?: BriefSection, allowPaidSources = false): Promise<Conversation> {
+    return parseConversation(await this.ai.track(this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, revisionId, section, allowPaidSources }, RELEASE_TIMEOUT_MS, signal)))
   }
 
   /** Keep exactly these facts; a fact left out is removed. */

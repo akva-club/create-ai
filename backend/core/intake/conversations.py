@@ -44,6 +44,7 @@ class ConversationService:
     EARLIER_REQUESTS = 8
     EARLIER_CHARS = 300
     MAX_SOURCES = 5
+    MAX_REFERENCES = 5
     MAX_ASKED = 12
     TITLE_CHARS = 80
 
@@ -123,8 +124,15 @@ class ConversationService:
                 raise DomainError("STALE_BRIEF", "The brief changed. Reload the release.")
             previous = release.brief
             tab = tab_view(conversation.project, request.section) if request.section else None
+            reference = self.reference(user, conversation, request)
             result = self.intake.discuss(
-                history[start:], release, request.section, memory, today=today, tab=tab
+                history[start:],
+                release,
+                request.section,
+                memory,
+                today=today,
+                tab=tab,
+                reference=reference,
             )
             if previous != release.brief:
                 changed = release.brief
@@ -247,6 +255,34 @@ class ConversationService:
             if item["url"] == target.url:
                 return SourceObservation.model_validate(item)
         return self.intake.inspect(target, conversation.owner, allow_paid)
+
+    def reference(
+        self, user: Actor, conversation: Conversation, request: TurnRequest
+    ) -> SourceObservation | None:
+        """Read the TikTok link of a release message as an example, at most once per URL.
+
+        Other links, or several in one message, stay unread references. A new lookup uses
+        one provider credit and raises SPEND_CONFIRMATION_REQUIRED unless the message
+        allows it. The result is stored at once, so a failed reply never pays twice.
+        """
+        try:
+            target = source_target(request.content)
+        except DomainError:
+            return None
+        if target is None or target.provider != "TikTok":
+            return None
+        for item in conversation.references:
+            if item["url"] == target.url:
+                return SourceObservation.model_validate(item)
+        observation = self.intake.inspect(target, user, request.allow_paid_sources)
+        with transaction.atomic():
+            locked = self.owned(user, conversation.pk, lock=True)
+            locked.references = [
+                *(item for item in locked.references if item["url"] != observation.url),
+                observation.model_dump(mode="json", by_alias=True),
+            ][-self.MAX_REFERENCES :]
+            locked.save(update_fields=["references"])
+        return observation
 
     def grounded(
         self, analysis: TurnAnalysis | BriefDiscussion, history: list[IntakeMessage], start: int

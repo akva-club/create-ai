@@ -8,6 +8,7 @@ import Brief from '../briefs/Brief'
 import { Loading } from '../common/ui'
 import { ArtistBrowser } from '../intake/ArtistBrowser'
 import { BriefProgress } from '../intake/BriefProgress'
+import { paidLink } from '../intake/intake'
 import { releaseFromResult } from '../intake/conversations'
 import { ReleaseChat, type ReleaseChatState } from '../intake/ReleaseChat'
 import { load, save, type SavedRelease } from '../sessions/persist'
@@ -43,7 +44,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   const [briefOpen, setBriefOpen] = useState(false)
   const request = useRef<AbortController | null>(null)
   const result = chat.conversation?.result
-  const paid = /^https?:\/\/(?:(?:www|m)\.)?tiktok\.com(?::(?:80|443))?\//i.test(text.trim())
+  const paid = paidLink(text)
 
   useEffect((): void => save({ text }), [text])
   useEffect(() => (): void => { request.current?.abort() }, [])

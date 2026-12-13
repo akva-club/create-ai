@@ -3,7 +3,7 @@ import { ArrowUp, Square } from 'lucide-react'
 import type { BriefSection, Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
 import { getApiClient } from '../api/client'
 import { DomainError, errorText } from '../api/errors'
-import { chatContext } from './intake'
+import { chatContext, paidLink } from './intake'
 import { ConversationFacts } from './ConversationFacts'
 import { conversationSession, importable } from './conversations'
 import { load, save, type Session, type ReleaseConversation } from '../sessions/persist'
@@ -105,7 +105,8 @@ export function useReleaseChat(reload: () => Promise<void>): ReleaseChatState {
         const revisionId = load().intake?.result?.revisionId ?? undefined
         let updated: Conversation
         try {
-          updated = await getApiClient().sendConversationMessage(account.id, content.trim(), controller.signal, revisionId, section ?? undefined)
+          // Sending a TikTok link from an account is the confirmation to read it for one credit.
+          updated = await getApiClient().sendConversationMessage(account.id, content.trim(), controller.signal, revisionId, section ?? undefined, paidLink(content))
         } catch (failure: unknown) {
           if (failure instanceof DomainError && (failure.code === 'STALE_BRIEF' || failure.code === 'CONVERSATION_CHANGED')) {
             await resync(account.id)
@@ -254,6 +255,9 @@ export function ReleaseChat({ chat, label, section }: {
     }
   }, [messages.length])
 
+  // Only an account can pay; a guest's TikTok link stays an unread reference.
+  const paid = !!chat.account && paidLink(text)
+
   /** Show the message in the log while it is sent; a failed message returns to the field for an intentional retry. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -281,7 +285,8 @@ export function ReleaseChat({ chat, label, section }: {
         value={text} onChange={(event): void => setText(event.target.value)} disabled={chat.pending} />
       {/* Keep the stop button from becoming a submit button during the same click. */}
       {chat.pending ? <button key="stop" type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={14} fill="currentColor" /></button>
-        : <button key="send" type="submit" className="btn-primary square" aria-label="Send message" disabled={!text.trim()}><ArrowUp size={18} /></button>}
+        : <button key="send" type="submit" className={paid ? 'btn-primary paid-link' : 'btn-primary square'} disabled={!text.trim()}
+          aria-label={paid ? 'Send and read the TikTok link for one credit' : 'Send message'}>{paid && '1 credit'}<ArrowUp size={18} /></button>}
     </form>
   </div>
 }

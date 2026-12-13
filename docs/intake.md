@@ -128,7 +128,14 @@ The response also includes the task, English reply and actual model name.
   An edit appends a validated revision only when values changed. A stale revision
   fails with `STALE_BRIEF`. Reload the conversation before resubmitting.
 - A release discussion reuses the verified observation. Links in chat messages are
-  references: they are never inspected and never replace the release source. Another
+  references and never replace the release source. In account chat, a message with
+  one TikTok video, sound or profile link and `allowPaidSources: true` reads that link
+  through ScrapeCreators for one credit; without consent the turn fails with
+  `SPEND_CONFIRMATION_REQUIRED` before any lookup. The result is stored on the
+  conversation at once, so the same link is never paid for twice, and the model gets
+  its caption, sound or bio as `reference`. Other links stay unread, and guests cannot
+  pay for a lookup. The chat send button shows the credit when the message has a
+  TikTok link. Another
   source requires a new project. At sign-in, importing complete turns with the guest
   token saves the latest proposal without another provider request or generation.
 - Each release reply first names its intent: `edit`, `answer` or `clarify`. Only an

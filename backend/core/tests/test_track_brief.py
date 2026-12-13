@@ -407,6 +407,64 @@ class TrackBriefTests(TestCase):
         self.assertEqual(failure.exception.code, "STALE_BRIEF")
         self.generator.generate.assert_not_called()
 
+    def test_tiktok_link_in_release_chat_is_read_once_after_consent(self) -> None:
+        """Read a linked TikTok video as an example, never as the release, and pay once."""
+        owner = User.objects.create_user(username="owner")
+        initial = drafted(self.service, self.link, owner)
+        conversation_id = UUID(initial.conversation_id)
+        self.generator.reset_mock()
+        self.generator.generate.side_effect = None
+        self.reader.reset_mock()
+        self.reader.inspect.side_effect = lambda target: SourceObservation(
+            kind="video",
+            provider="ScrapeCreators",
+            url=target.url,
+            retrieved_at="2026-12-12T12:00:00+00:00",
+            title="Nightcall",
+            artist="Kavinsky",
+            description="neon dashboard pov #nightdrive",
+            handle=target.handle,
+        )
+        request = TurnRequest(
+            content="Make it like https://www.tiktok.com/@nightdriver/video/7234567890123456789",
+            revisionId=initial.revision_id,
+        )
+        with self.assertRaises(DomainError) as failure:
+            self.chats.send(owner, conversation_id, request, today=TODAY)
+        self.assertEqual(failure.exception.code, "SPEND_CONFIRMATION_REQUIRED")
+        self.reader.inspect.assert_not_called()
+        self.generator.generate.assert_not_called()
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(
+                intent="edit",
+                reply="I based the video card on its neon dashboard caption.",
+                changes=BriefChanges(
+                    cards=[{"card": "video", "text": "Open on a neon dashboard at night."}]
+                ),
+            ),
+            "model",
+            1,
+        )
+        request.allow_paid_sources = True
+        release = conversation_payload(
+            self.chats.send(owner, conversation_id, request, today=TODAY)
+        )["release"]
+        reference = self.generator.generate.call_args.args[0]["reference"]
+        self.assertEqual(reference["description"], "neon dashboard pov #nightdrive")
+        self.assertEqual(release["source"]["url"], initial.source.url)
+        self.assertEqual(release["brief"]["actions"]["video"], "Open on a neon dashboard at night.")
+        self.generator.generate.return_value = GenerationResult(
+            BriefDiscussion(intent="answer", reply="It uses a neon dashboard shot.", changes=None),
+            "model",
+            1,
+        )
+        request.revision_id = release["revisionId"]
+        self.chats.send(owner, conversation_id, request, today=TODAY)
+        self.reader.inspect.assert_called_once()
+        self.assertEqual(
+            self.generator.generate.call_args.args[0]["reference"]["title"], "Nightcall"
+        )
+
     def test_forged_cross_account_and_cross_track_context_fails_before_io(self) -> None:
         """Bind the continuation to the original source and enforce current ownership."""
         owner = User.objects.create_user(username="owner")
