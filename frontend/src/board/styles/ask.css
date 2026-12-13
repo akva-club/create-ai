@@ -32,7 +32,8 @@
   border: calc(1px / var(--chatZ, 1)) solid var(--line);
 }
 /* Start: only the field over the background, no backdrop; narrower than the release block (width = INTAKE_W in engine.ts). */
-.ask.intake {
+.app:not(.has-brief) .intake,
+.intake.has-result {
   left: -280px;
   width: 560px;
   height: auto;
@@ -54,6 +55,18 @@
   font: 500 34px/1.2 var(--f-text);
   text-transform: none;
   transition: opacity 0.3s, transform 0.45s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+/* After skipping, keep the prompt inside the board's input panel. */
+.has-brief .ask.intake .greet {
+  position: static;
+  margin-bottom: 0;
+  font-size: clamp(18px, 5vw, 28px);
+}
+.has-brief .ask.intake > .err { position: static; }
+@media (max-width: 979px) {
+  body:not(:has(.side)) .has-brief .board:has(.ask.intake) {
+    padding-bottom: calc(var(--account-h, 36px) + 29px);
+  }
 }
 /* One animated frame for the start field, draft and chat. */
 .ask-row {
@@ -166,9 +179,25 @@
   right: 0;
 }
 .ask.intake > .greet,
+.skip-brief,
 .ask.intake .err {
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
+.skip-brief {
+  zoom: calc(1 / var(--chatZ));
+  text-align: center;
+  text-wrap: balance;
+  color: var(--muted);
+}
+.skip-brief button {
+  padding: 0;
+  min-height: 24px;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skip-brief button:is(:hover, :focus-visible) { color: var(--rose); }
 .ask h1 {
   font: 600 52px/1 var(--f-head);
   text-transform: uppercase;
@@ -300,7 +329,6 @@ button:active {
 }
 
 /* Only the draft owns the board while its controls and live stream are visible. */
-.viewport:has(.release-chat.opening) .skip-brief { display: none; }
 .viewport .board:has(.release-chat.opening) {
   inset: 0;
   transform: none !important;

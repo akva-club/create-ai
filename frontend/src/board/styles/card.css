@@ -9,6 +9,15 @@
 .bcard:focus-visible {
   outline-offset: 6px;
 }
+.card-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+body:not(.flying) .card-face {
+  transform: var(--card-tilt, none);
+  transition: transform 0.3s var(--ease);
+}
 /* Keep the chat above the moving deck. */
 .ask {
   z-index: 1;
@@ -16,6 +25,7 @@
 /* Static contact shadow underneath the card. */
 .bfloor {
   position: absolute;
+  pointer-events: none;
   left: 24px;
   right: 24px;
   bottom: -26px;

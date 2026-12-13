@@ -23,6 +23,7 @@ export function BriefProgress({ draft, pending, error, onRetry, onSkip, onChoose
           {PROMOTIONS[key]}
         </button>)}
     </div>
+    {pending && <div className="request-line" aria-hidden />}
     {error && <p className="err" role="alert">{error}</p>}
   </section>
 
@@ -39,5 +40,6 @@ export function BriefProgress({ draft, pending, error, onRetry, onSkip, onChoose
       {search && <button type="button" onClick={onSkip}>Skip research</button>}
       {!pending && draft && <button type="button" onClick={onRetry}>Try again</button>}
     </div>
+    {pending && <div className="request-line" aria-hidden />}
   </section>
 }

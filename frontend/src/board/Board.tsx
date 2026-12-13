@@ -27,6 +27,14 @@ let lastRow: RowPlace | null = null
 
 const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; brief: ReleaseBrief | BriefRevision | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
   const [cx, cy] = g.centers[i]
+  /** Tilt the card face up to six degrees around each axis using the stationary button bounds. */
+  const tilt = (e: PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType === 'touch' || reduced() || document.body.classList.contains('flying')) return
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
+    const x = ((e.clientX - left) / width - 0.5) * 12
+    const y = ((e.clientY - top) / height - 0.5) * 12
+    e.currentTarget.style.setProperty('--card-tilt', `perspective(900px) rotateX(${-y}deg) rotateY(${x}deg)`)
+  }
   // Header glyphs speed up under the pointer; updatePlaybackRate keeps their place, unlike a new animation-duration.
   const drift = (e: PointerEvent<HTMLDivElement>, rate: number) =>
     e.currentTarget.querySelector('.ha-card')?.getAnimations({ subtree: true }).forEach((a) => a.updatePlaybackRate(rate))
@@ -41,14 +49,20 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
       onPointerEnter={(e) => drift(e, 1.8)}
-      onPointerLeave={(e) => drift(e, 1)}
+      onPointerMove={tilt}
+      onPointerLeave={(e) => {
+        e.currentTarget.style.removeProperty('--card-tilt')
+        drift(e, 1)
+      }}
     >
       <div className="bfloor" />
       <span className="compact-card" aria-hidden><span>0{i + 1}</span>{sec.title}</span>
-      <div className="bshadow" />
-      <div className="clip">
-        <div className="pg" inert>
-          <SectionPage sec={sec} mini data={data} brief={brief} />
+      <div className="card-face">
+        <div className="bshadow" />
+        <div className="clip">
+          <div className="pg" inert>
+            <SectionPage sec={sec} mini data={data} brief={brief} />
+          </div>
         </div>
       </div>
     </div>
@@ -222,7 +236,7 @@ export default function Board() {
     stage.current = open ? 'brief' : 'intake'
     setG(geometry(innerWidth, innerHeight, stage.current, ...sidebarWidths()))
   }, [])
-  // Brief ready, or skipped for this page load (Skip brief): the section cards appear.
+  // Skipping the brief shows the cards only for this page load.
   const showBoard = useCallback(() => {
     stage.current = 'board'
     setReady(true)
@@ -669,6 +683,7 @@ export default function Board() {
             brief={brief}
             section={open != null ? SECTIONS[open].id : null}
             onCreate={create}
+            onSkipBrief={ready ? undefined : showBoard}
             onPlan={() => openSection(SECTIONS.findIndex(section => section.id === 'plan'))}
             onTalk={talk}
           />
@@ -684,7 +699,6 @@ export default function Board() {
             {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
           </div>
         </div>
-        {!ready && <button type="button" className="skip-brief" onClick={showBoard}>Skip brief</button>}
       </div>
       <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}

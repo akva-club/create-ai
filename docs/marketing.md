@@ -1,15 +1,14 @@
 # Campaign marketing
 
 Marketing opens on **Promotion plan**. The buttons at the top switch between
-the plan, audience ideas, places to share, TikTok trends, copy and results.
+the plan, audience ideas, places to share, TikTok trends and copy.
 Guests see their existing brief recommendation. Account holders can explore
-public pages, generate a strategy, save drafts, publish listening links and
-enter results independently.
+public pages, generate a strategy, save drafts and publish listening links.
 
 ## Costs and evidence
 
-Music projects include listening links, music outlets and listener reports.
-Other campaigns use topic-specific searches, pitches and results without music metrics.
+Music projects include listening links and music outlets.
+Other campaigns use topic-specific searches and pitches.
 
 **Create promotion plan** makes one structured request for the current brief. It requests
 at most 850 output tokens from the configured Ollama or Claude client with a
@@ -28,6 +27,10 @@ The strategy covers launch stages, geography, participation, organic and paid
 experiments, a decision rule, two audience hypotheses and reusable English
 promotion copy. A placement draft combines this copy with the inspected domain,
 matching terms and a channel-specific request. Only saved placement edits persist.
+
+**Captions and pitches** offers six copy formats. Switching formats keeps each
+local edit until the user leaves this tab. **Restore original** resets only the
+selected format. Copy the text before leaving to keep changes.
 The application never sends drafts or purchases ads.
 
 In **Where to share**, pick a channel tag and a flag from the brief, or choose
@@ -80,6 +83,12 @@ request. Provider errors leave earlier samples intact. Each page contains up to
 marks and count each tag once per post regardless of case. These counts
 describe the sample and cannot establish growth over time.
 
+Both views display the saved posts as a grid. The API includes the HTTPS
+`coverUrl` when available. Posts with missing or expired thumbnails show a
+caption preview. Clicking a tile loads one [TikTok embedded player](https://developers.tiktok.com/docs/en/embed-player)
+for that public post. Closing the dialog removes the player. **Open on TikTok**
+links to the original post when playback is unavailable.
+
 When the user requests a strategy, video ideas or scripts, up to three distinct
 captions per source provide creative context. Topic posts are ranked by likes
 and views. Feed posts retain provider order. Contact details are redacted and
@@ -118,10 +127,8 @@ and service choices. Each destination counts outbound requests atomically before
 redirecting to a stored, canonical track URL. Counts include repeat requests
 and bots. They cannot establish unique listeners or streams.
 
-The seven-day report compares user-entered daily increments by channel. The
-report computes cost per new listener only when all entries contain measured
-listener counts and the total is positive. Week-over-week recommendations
-require complete comparable periods. The arithmetic uses no model requests.
+Daily entries remain available through the API. The marketing workspace
+does not show a daily entry form or reports.
 There is no background polling of third-party analytics or ad account access.
 
 ## Verification

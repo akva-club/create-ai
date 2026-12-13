@@ -42,7 +42,7 @@ type ButtonProps = ComponentPropsWithRef<'button'> & {
 /** Section action button. Defaults to `type="button"` so it never submits a form by accident. */
 export function Button({ variant = 'ghost', icon, busy, className, disabled, children, type = 'button', ...rest }: ButtonProps) {
   return (
-    <button type={type} className={`btn-${variant} cr-btn${className ? ` ${className}` : ''}`} disabled={disabled || !!busy} {...rest}>
+    <button type={type} className={`btn-${variant} cr-btn${className ? ` ${className}` : ''}`} aria-busy={!!busy} disabled={disabled || !!busy} {...rest}>
       {icon}
       {icon && ' '}
       {busy || children}

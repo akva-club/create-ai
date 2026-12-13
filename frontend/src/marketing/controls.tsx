@@ -3,12 +3,13 @@ import { ArrowUpRight, Check, Copy, Sparkles } from 'lucide-react'
 import type { MarketingAction, MarketingWorkspace, Project } from '../api/types'
 import { Button, ErrorText } from '../common/ui'
 
+export type WorkspaceAction = Exclude<MarketingAction, { action: 'result' }>
+
 export interface WorkspaceProps {
   project: Project
   data: MarketingWorkspace
-  busy: MarketingAction['action'] | null
-  refresh(): void
-  save(action: MarketingAction): Promise<boolean>
+  busy: WorkspaceAction['action'] | null
+  save(action: WorkspaceAction): Promise<boolean>
 }
 
 export interface EvidenceNavigation {

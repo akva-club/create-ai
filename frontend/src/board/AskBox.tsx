@@ -18,7 +18,7 @@ import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 export type Release = SavedRelease
 
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
-export function AskBox({ release, project, chat, brief, section, onCreate, onPlan, onTalk }: {
+export function AskBox({ release, project, chat, brief, section, onCreate, onSkipBrief, onPlan, onTalk }: {
   release: Release | null
   project: ProjectState
   chat: ReleaseChatState
@@ -26,6 +26,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onPla
   /** The release tab open beside the chat, or null on the board. */
   section: BriefSection | null
   onCreate(release: Release): void
+  onSkipBrief?(): void
   onPlan(): void
   /** The chat opens (the board fits the full-size release block) or closes back to the bare field. */
   onTalk(open: boolean): void
@@ -203,8 +204,13 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onPla
     {browser?.jobId && <ArtistBrowser search={browser} sources={draft?.source.artistSources} />}
   </form>
 
+  const skipBrief = onSkipBrief && <p className="skip-brief">
+    If you want to try it out, you can <button type="button" onClick={onSkipBrief}>skip the brief</button>.
+  </p>
+
   if (!release && chat.account) return <section className="ask intake has-result">
     <ReleaseChat chat={chat} label="Continue this conversation" section={null} />
+    {skipBrief}
   </section>
 
   if (!release || (!brief && !release.projectId)) return (
@@ -215,6 +221,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onPla
         {result.source && <p className="small"><a href={result.source.url} target="_blank" rel="noreferrer">{result.source.provider}</a></p>}
       </div>}
       {linkRow}
+      {skipBrief}
       {fileError && <p className="err" role="alert">{fileError}</p>}
     </form>
   )
@@ -242,5 +249,6 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onPla
       {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
     </div>
     {result?.brief && <ReleaseChat chat={chat} label="Ask a question or add details" section={section} />}
+    {skipBrief}
   </section>
 }

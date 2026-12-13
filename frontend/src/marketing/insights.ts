@@ -1,6 +1,6 @@
 import { isMusic } from '../briefs/promotion.ts'
 import { countryName } from '../common/format.ts'
-import type { DailyResult, MarketingChannel, MarketingSearch, MarketingStrategy, Opportunity, Project, TrendSearch, TrendVideo } from '../api/types'
+import type { MarketingChannel, MarketingSearch, MarketingStrategy, Opportunity, Project, TrendSearch, TrendVideo } from '../api/types'
 
 /** Describe the actual job outcome using only the review cards linked to that search. */
 export function searchStatus(row: MarketingSearch): { text: string; tone: 'info' | 'ok' | 'warn' | 'err' } {
@@ -139,29 +139,4 @@ export function sampleFor(project: Project): { tags: [string, number][]; size: n
     size: unique.length, date: useResearch ? research.createdAt : search?.createdAt,
     references: unique.filter(v => v.url.startsWith('https://')).sort((a, b) => byCount(a.views, b.views)).slice(0, 3),
   }
-}
-
-export const metrics = {
-  impressions: 'Impressions', reactions: 'Reactions', shares: 'Shares', clicks: 'Clicks',
-  listeners: 'New listeners', mentions: 'Mentions', soundUses: 'Sound uses', playlistAdds: 'Playlist adds',
-}
-export type Metric = keyof typeof metrics
-export const metricKeys = Object.keys(metrics) as Metric[]
-
-/** Treat blanks as missing and restrict cost calculations to days with measured listeners. */
-export function summarize(rows: DailyResult[]): { spend: number; cost: number | null; totals: Record<Metric, number | null> } {
-  const totals = {} as Record<Metric, number | null>
-  for (const key of metricKeys) {
-    const values = rows.flatMap(row => row[key] === null ? [] : [row[key]])
-    totals[key] = values.length ? values.reduce((sum, n) => sum + n, 0) : null
-  }
-  const spend = rows.reduce((sum, row) => sum + row.spendMinor, 0)
-  return { spend, totals, cost: totals.listeners && rows.every(row => row.listeners !== null) ? Math.round(spend / totals.listeners) : null }
-}
-
-/** Return dates relative to the selected local calendar day without DST shifts. */
-export function shiftDay(day: string, delta: number): string {
-  const d = new Date(day + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + delta)
-  return d.toISOString().slice(0, 10)
 }

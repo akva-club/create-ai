@@ -117,10 +117,11 @@ class MarketingTests(TestCase):
             "aweme_id": "91",
             "create_time": now - 60,
             "desc": "#dance",
+            "video": {"cover": {"url_list": ["https://cdn.example.org/post.jpg"]}},
             "author": {"unique_id": "music", "nickname": "private"},
             "statistics": {"digg_count": 0, "play_count": 9007199254740993},
         }
-        old = {**post, "aweme_id": "92", "create_time": now - 8 * 86400}
+        old = {**post, "aweme_id": "92", "create_time": now - 8 * 86400, "video": {}}
         undated = {**post, "aweme_id": "93", "create_time": None}
         paid = {"success": True, "credits_charged": 1}
         keywords = {
@@ -147,6 +148,7 @@ class MarketingTests(TestCase):
             self.assertEqual(video["likes"], "0")
             self.assertEqual(video["views"], "9007199254740993")
             self.assertEqual(video["url"], "https://www.tiktok.com/@music/video/91")
+            self.assertEqual(video["coverUrl"], "https://cdn.example.org/post.jpg")
             self.assertNotIn("private", json.dumps(result))
             self.assertEqual(
                 parse_qs(urlsplit(provider.client.opener.requests[-1].full_url).query),
@@ -155,6 +157,8 @@ class MarketingTests(TestCase):
             samples = self.send(regional).json()["trends"]
             self.assertEqual(samples[1], result)
             self.assertEqual([v["providerVideoId"] for v in samples[0]["videos"]], ["92", "91"])
+            self.assertIsNone(samples[0]["videos"][0]["coverUrl"])
+            self.assertEqual(samples[0]["videos"][1]["coverUrl"], video["coverUrl"])
             self.assertEqual(
                 urlsplit(provider.client.opener.requests[-1].full_url).query, "region=GB"
             )

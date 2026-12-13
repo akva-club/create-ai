@@ -89,7 +89,7 @@ export type TrendSearch =
   | { source: 'topic'; topic: string; days: 7 | 30 }
   | { source: 'feed'; region: string }
 
-export type TrendVideo = Pick<VideoSnapshot, 'providerVideoId' | 'url' | 'caption' | 'publishedAt' | 'views' | 'likes'>
+export type TrendVideo = Pick<VideoSnapshot, 'providerVideoId' | 'url' | 'coverUrl' | 'caption' | 'publishedAt' | 'views' | 'likes'>
 
 export interface MarketingTrend {
   id: string

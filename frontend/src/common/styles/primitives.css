@@ -1,4 +1,41 @@
 /* ---------- Primitives ---------- */
+.request-line, .cr-btn[aria-busy=true] {
+  position: relative;
+  overflow: hidden;
+}
+.request-line {
+  height: 4px;
+  background: var(--surface-2);
+  pointer-events: none;
+}
+.ai-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 300;
+  background: var(--accent);
+}
+.request-line::after, .cr-btn[aria-busy=true]::after {
+  content: '';
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 42%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--rose) 35%, #ffe1c1 65%, transparent);
+  animation: request-sweep 1.35s ease-in-out infinite;
+}
+.request-line::after { height: 100%; }
+.cr-btn[aria-busy=true]:disabled { opacity: 1; cursor: progress; }
+@keyframes request-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(240%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .request-line::after, .cr-btn[aria-busy=true]::after {
+    animation: none;
+    width: 100%;
+    background: var(--rose);
+  }
+}
 /* Thin pill scrollbars everywhere. Chrome ignores ::-webkit-scrollbar when scrollbar-color is set, so the standard properties are only for Firefox. */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-button { display: none; }

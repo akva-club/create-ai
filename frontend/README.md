@@ -40,14 +40,17 @@ See [intake](../docs/intake.md).
 
 Each account card opens directly from a saved brief. Opening a card never starts
 generation, paid discovery or a Chromium job. Paid actions show their credit cost.
+During AI requests a line moves across the top of the screen and stays visible
+until all pending model requests finish. Video jobs show their own progress line
+while queued or running.
 
 | Card | Starting point and optional data |
 | --- | --- |
-| Creators | Browse TikTok profiles, recent videos and saved audience reports. Shortlist creators and draft invitations. |
+| Creators | Set activity and reach filters with presets or custom values. Browse TikTok profiles, recent videos and saved audience reports. Shortlist creators and draft invitations. |
 | Content plan | Choose a goal, resources and cadence for 7, 14 or 30 days. Edit, lock, reschedule or rewrite individual posts. Link published videos and request metrics explicitly. |
 | Budget | [Plan a budget](../docs/budget.md), compare packages, simulate outcomes and track payments in integer EUR cents. |
 | Video | Explore the proposed concept and research video descriptions. Templates and rendering are unavailable. |
-| Marketing | [Find opportunities](../docs/marketing.md), build one saved strategy and promotion kit, track pitches, publish smart links and compare channel results. |
+| Marketing | [Find opportunities](../docs/marketing.md), preview TikTok posts, build a strategy and promotion kit, track pitches and publish smart links. |
 
 | Module | Responsibility |
 | --- | --- |
@@ -65,7 +68,7 @@ generation, paid discovery or a Chromium job. Paid actions show their credit cos
 | `src/creators/Creators.tsx`, `src/creators/CreatorProfile.tsx`, `src/outreach/Draft.tsx` | Creator search, TikTok profiles, audience, shortlist, and invitation draft |
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and interactive release budget |
 | `src/research/Research.tsx`, `src/videos/Video.tsx` | Video concept and idea research |
-| `src/marketing/` | On-demand strategy, source review, promotion kit, listening links and daily reports |
+| `src/marketing/` | On-demand strategy, TikTok previews, source review, promotion kit and listening links |
 | `src/uploads/musicLink.ts` | Music link parsing |
 | `src/integrations/costs.ts` | Provider credit cost estimates |
 | `src/common/` | UI primitives (`ui.tsx`), formatting (`format.ts`), base styles |
@@ -79,6 +82,8 @@ Run the production build and focused regression checks:
 
 ```sh
 npm --prefix frontend run build
+npm --prefix frontend run check:activity
+npm --prefix frontend run check:marketing
 npm --prefix frontend run check:session
 npm --prefix frontend run check:links
 npm --prefix frontend run check:brief

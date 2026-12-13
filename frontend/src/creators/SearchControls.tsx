@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Search, SlidersHorizontal, Sparkles, X } from 'lucide-react'
+import { Search, Sparkles, X } from 'lucide-react'
 import type { CreatorFiltersInput } from '../api/types'
 import { Button, ErrorText } from '../common/ui'
 import { COST } from '../integrations/costs'
+import ActivityFilters from './ActivityFilters'
 import { splitTopics } from './results'
 
 interface Props {
@@ -16,14 +17,6 @@ interface Props {
   onSuggest(): void
   onSearch(topics: string, filters: CreatorFiltersInput): void
 }
-
-const limits = [
-  ['activeDays', 'Last post within (days)', 1, 30, 14],
-  ['minPosts', 'Posts in 30 days', 1, 10, 3],
-  ['minFollowers', 'Min. followers', 0, 1_000_000_000, 1000],
-  ['minViews', 'Min. median views', 0, 1_000_000_000, 500],
-  ['minErPercent', 'Min. engagement (%)', 0, 100, 2],
-] as const
 
 /** Keep search costs visible and require an explicit click after editing topics or limits. */
 export default function SearchControls({ query, busy, watching, disabled, hasHistory, markets, onChange, onSuggest, onSearch }: Props): ReactNode {
@@ -81,20 +74,23 @@ export default function SearchControls({ query, busy, watching, disabled, hasHis
     <p className="cr-small" id="cr-topic-help">{longTopic
       ? 'Try shorter phrases describing the videos you want. AI can suggest topics before you spend credits.'
       : 'Separate topics with commas. AI suggestions won’t start a paid search.'}</p>
-    <div className="cr-settings">
-      <details className="cr-limits" onInvalidCapture={event => { event.currentTarget.open = true }}>
-        <summary><SlidersHorizontal size={15} /> Activity &amp; reach</summary>
-        <div className="cr-thresholds">
-          {limits.map(([key, label, min, max, initial]) => <label key={key}>{label}
-            <input name={key} type="number" min={min} max={max} step={key === 'minErPercent' ? 0.1 : 1}
-              defaultValue={initial} required disabled={locked} />
-          </label>)}
-          <small>Only active, public creators qualify. Engagement needs three posts with complete stats. Set a follower, view or engagement minimum to zero to skip it.</small>
-          {markets.length > 0 && <small>Target markets · {markets.join(', ')}. Check audience countries separately on each profile.</small>}
-        </div>
-      </details>
-      {hasHistory && <label><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} disabled={locked} /> Skip previously checked creators</label>}
-      <label><input type="checkbox" checked={expanded} onChange={e => setExpanded(e.target.checked)} disabled={locked} /> Extended search · up to {COST.expandedSearch} credits</label>
+    <div className="cr-settings" onKeyDown={event => {
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+        event.preventDefault()
+        event.target.reportValidity()
+      }
+    }}>
+      <ActivityFilters disabled={locked} markets={markets} />
+      <div className="cr-search-options">
+        {hasHistory && <label>
+          <input type="checkbox" role="switch" checked={skip} onChange={e => setSkip(e.target.checked)} disabled={locked} />
+          Skip previously checked creators
+        </label>}
+        <label>
+          <input type="checkbox" role="switch" checked={expanded} onChange={e => setExpanded(e.target.checked)} disabled={locked} />
+          Extended search <span>Up to {COST.expandedSearch} credits</span>
+        </label>
+      </div>
     </div>
   </form>
 }

@@ -1,21 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { ExternalLink, Search, TrendingUp } from 'lucide-react'
-import type { MarketingTrend, TrendSearch, TrendVideo } from '../api/types'
-import { compact, shortDate, shortDateTime } from '../common/format'
-import { Badge, Button, Field, Section } from '../common/ui'
+import { Search, TrendingUp } from 'lucide-react'
+import type { MarketingTrend, TrendSearch } from '../api/types'
+import { shortDateTime } from '../common/format'
+import { Badge, Button, ChoiceChip, Field, Section } from '../common/ui'
 import { COST } from '../integrations/costs'
 import { ResearchLinks, type EvidenceNavigation, type WorkspaceProps } from './controls'
 import { postCount, trendLabel, trendSample } from './insights'
-
-/** Present a direct TikTok reference with exact counters kept distinct from missing data. */
-function Post({ video }: { video: TrendVideo }): ReactNode {
-  return <a className="mk-post" href={video.url} target="_blank" rel="noreferrer">
-    <span dir="auto">{video.caption.slice(0, 140) || 'View TikTok post'}</span>
-    <ExternalLink size={15} aria-hidden="true" />
-    <span className="cr-small">{compact(video.likes)} likes · {compact(video.views)} views
-      {video.publishedAt && ' · ' + shortDate(video.publishedAt)}</span>
-  </a>
-}
+import { TrendGrid } from './TrendGrid'
 
 /** Filter only the saved feed in the browser. Label each sample by its original request. */
 function Results({ row, navigate }: EvidenceNavigation & { row: MarketingTrend }): ReactNode {
@@ -37,11 +28,7 @@ function Results({ row, navigate }: EvidenceNavigation & { row: MarketingTrend }
         <div className="cr-filters">{tags.map(([tag, count]) => <span key={tag}>{tag} · {count} posts</span>)}</div>
         <p className="cr-small">Hashtags repeated in these posts. This sample alone cannot show growth.</p>
       </> : <p className="muted">No hashtags repeat in this sample.</p>}
-      <div>{videos.slice(0, 3).map(video => <Post key={video.providerVideoId} video={video} />)}</div>
-      {videos.length > 3 && <details>
-        <summary>More posts ({videos.length - 3})</summary>
-        {videos.slice(3).map(video => <Post key={video.providerVideoId} video={video} />)}
-      </details>}
+      <TrendGrid videos={videos} />
     </> : <p className="muted" role="status">{filter.trim()
       ? 'No matching captions. Clear the filter or search by topic.'
       : feed ? 'TikTok returned no posts for this feed.' : 'No posts in this window. Try another topic or a longer period.'}</p>}
@@ -89,9 +76,13 @@ export function Trends({ project, data, busy, save, navigate, source, setSource 
         </Field> : <>
           <Field label="Topic"><input required value={topic} list="mk-topics" maxLength={180} placeholder="e.g. house dance"
             onChange={event => setTopic(event.target.value)} disabled={!!busy} /></Field>
-          <Field label="Posted within"><select value={days} disabled={!!busy} onChange={event => setDays(event.target.value === '7' ? 7 : 30)}>
-            <option value="7">7 days</option><option value="30">30 days</option>
-          </select></Field>
+          <fieldset className="mk-window" disabled={!!busy}>
+            <legend>Posted within</legend>
+            <div className="choice-row">
+              {([7, 30] as const).map(value => <ChoiceChip key={value} group="trend-days" value={value}
+                selected={days === value} choose={() => setDays(value)}>{value} days</ChoiceChip>)}
+            </div>
+          </fieldset>
         </>}
         <Button type="submit" variant="primary" icon={feed ? <TrendingUp size={15} /> : <Search size={15} />}
           disabled={!!busy || !ready} busy={busy === 'trends' && 'Loading posts…'}>{feed ? 'Load feed' : 'Find trends'}</Button>

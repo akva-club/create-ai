@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import type { DailyResult, MarketingSearch, MarketingStrategy, Opportunity, Project, TrendVideo } from '../src/api/types'
-import { channelsFor, pitchFor, queryFor, repeatedTags, sampleFor, searchStatus, shiftDay, summarize, trendLabel, trendSample } from '../src/marketing/insights.ts'
+import type { MarketingSearch, MarketingStrategy, Opportunity, Project, TrendVideo } from '../src/api/types'
+import { channelsFor, pitchFor, queryFor, repeatedTags, sampleFor, searchStatus, trendLabel, trendSample } from '../src/marketing/insights.ts'
 
 const project = {
   title: 'Night Light', artist: 'North', sourceUrl: 'https://open.spotify.com/track/abc',
@@ -41,7 +41,7 @@ assert.deepEqual(sample.tags, [['#house', 2]])
 assert.equal(sample.references[0].views, '9007199254740993')
 const posts: TrendVideo[] = ['0', '9007199254740992', '9007199254740993', null].map((likes, index) => ({
   providerVideoId: String(index + 1), url: 'https://www.tiktok.com/@artist/video/' + (index + 1),
-  likes, views: null, publishedAt: null, caption: ['#House #HOUSE', 'Night #house', 'Night #dance', '#dance'][index],
+  likes, coverUrl: null, views: null, publishedAt: null, caption: ['#House #HOUSE', 'Night #house', 'Night #dance', '#dance'][index],
 }))
 // Combining marks belong to the tag. Distinct vowel signs must never collapse into a shared stem.
 const music = '#\u0928\u0943\u0924\u094D\u092F'
@@ -62,13 +62,4 @@ const pitch = pitchFor(project, { channel: 'Press', url: 'https://www.editor.exa
 assert.match(pitch, /Hello editor.example.org team/)
 assert.match(pitch, /sound for midnight/)
 assert.match(pitch, /release roundup/)
-const day: DailyResult = { action: 'result', day: '2026-03-01', channel: 'Press', spendMinor: 501,
-  impressions: 1200, clicks: 0, listeners: 2, reactions: null, shares: null, mentions: null, soundUses: null, playlistAdds: null }
-assert.equal(summarize([day]).cost, 251)
-assert.equal(summarize([day, { ...day, listeners: null }]).cost, null)
-assert.equal(summarize([{ ...day, listeners: 0 }]).cost, null)
-assert.equal(summarize([day]).totals.clicks, 0)
-assert.equal(summarize([day]).totals.shares, null)
-assert.equal(shiftDay(day.day, -1), '2026-02-28')
-assert.equal(shiftDay('2024-03-01', -1), '2024-02-29')
 console.log('Marketing checks passed.')

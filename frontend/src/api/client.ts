@@ -1,4 +1,5 @@
 import type { PlanOptions, PostEditInput } from './types'
+import { AiActivity } from './AiActivity'
 import { DomainError } from './errors'
 import { parseConversation, parseConversationList, parseDraftResponse, parseIntakeResponse } from '../intake/intake'
 import { parseBrowserJob } from '../browser/contracts'
@@ -109,17 +110,18 @@ function object(value: unknown): value is Record<string, unknown> {
 
 /** Own the actual HTTP boundary, including cookies, CSRF rotation, and explicit failures. */
 export class ApiClient implements ProjectApi {
+  readonly ai = new AiActivity()
   readonly video: VideoStudioApi = {
     videoReferenceOptions: async (projectId, searchRunId) =>
       (await this.graphql<{ videoReferenceOptions: ReferenceOptions }>(`query($id:ID!,$search:ID){videoReferenceOptions(projectId:$id,searchRunId:$search){videos { ${VIDEO} } sampleSize rankedSampleSize rankingMetric scope searchRunId}}`, { id: projectId, search: searchRunId })).videoReferenceOptions,
     createVideoTemplate: async (projectId, source) =>
-      (await this.graphql<{ createVideoTemplate: VideoTemplate }>(`mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`, { id: projectId, source }, TEMPLATE_TIMEOUT_MS)).createVideoTemplate,
+      (await this.ai.track(this.graphql<{ createVideoTemplate: VideoTemplate }>(`mutation($id:ID!,$source:TemplateSourceInput!){createVideoTemplate(projectId:$id,source:$source){${TEMPLATE}}}`, { id: projectId, source }, TEMPLATE_TIMEOUT_MS))).createVideoTemplate,
     renderVideo: async (projectId, templateId, uploadId, texts, startSeconds, palette) =>
       (await this.graphql<{ renderVideo: VideoRender }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`, { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS)).renderVideo,
     generateSceneClips: async (projectId, templateId, prompts, scenes) =>
-      (await this.graphql<{ generateSceneClips: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`, { id: projectId, template: templateId, prompts, scenes })).generateSceneClips,
+      (await this.ai.track(this.graphql<{ generateSceneClips: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`, { id: projectId, template: templateId, prompts, scenes }))).generateSceneClips,
     matchClipsToLyrics: async (projectId, templateId, uploadId, startSeconds) =>
-      (await this.graphql<{ matchClipsToLyrics: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$start:Float!){matchClipsToLyrics(projectId:$id,templateId:$template,uploadId:$upload,startSeconds:$start){${JOB}}}`, { id: projectId, template: templateId, upload: uploadId, start: startSeconds }, TEMPLATE_TIMEOUT_MS)).matchClipsToLyrics,
+      (await this.ai.track(this.graphql<{ matchClipsToLyrics: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$start:Float!){matchClipsToLyrics(projectId:$id,templateId:$template,uploadId:$upload,startSeconds:$start){${JOB}}}`, { id: projectId, template: templateId, upload: uploadId, start: startSeconds }, TEMPLATE_TIMEOUT_MS))).matchClipsToLyrics,
     fetchSoundtrack: async (projectId) =>
       (await this.graphql<{ fetchSoundtrack: VideoJob }>(`mutation($id:ID!){fetchSoundtrack(projectId:$id){${JOB}}}`, { id: projectId })).fetchSoundtrack,
   }
@@ -190,12 +192,15 @@ export class ApiClient implements ProjectApi {
   async marketing(projectId: string, briefId: string, action?: MarketingAction, signal?: AbortSignal): Promise<MarketingWorkspace> {
     const path = `/marketing/${encodeURIComponent(projectId)}/${encodeURIComponent(briefId)}/`
     const external = action?.action === 'generate' || action?.action === 'trends'
-    const state = await this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, external ? RELEASE_TIMEOUT_MS : 15000, signal)
+    const request = this.request<MarketingWorkspace>(path, action ? 'POST' : 'GET', action, external ? RELEASE_TIMEOUT_MS : 15000, signal)
+    const state = await (action?.action === 'generate' ? this.ai.track(request) : request)
     if (state.briefId !== briefId || !Array.isArray(state.searches) || !Array.isArray(state.results)
       || !Array.isArray(state.opportunities) || !Array.isArray(state.links)
       || typeof state.trendWarning !== 'boolean' || (state.plan && typeof state.plan.canUpdateFromTrends !== 'boolean')
       || !Array.isArray(state.trends) || state.trends.some(row => !Array.isArray(row.videos)
         || row.videos.some(video => typeof video.caption !== 'string' || !/^https:\/\/www\.tiktok\.com\/@[\w.]*\/video\/\d+$/.test(video.url)
+          || typeof video.providerVideoId !== 'string' || video.url.split('/').pop() !== video.providerVideoId
+          || (video.coverUrl != null && (typeof video.coverUrl !== 'string' || !video.coverUrl.startsWith('https://')))
           || [video.likes, video.views].some(count => count !== null && !/^\d+$/.test(count))))
       || state.searches.some(row => typeof row.requestKey !== 'string' || !Array.isArray(row.captureIds)
         || row.captureIds.some(id => !state.opportunities.some(item => item.captureId === id)))
@@ -227,13 +232,13 @@ export class ApiClient implements ProjectApi {
   /** Start a campaign brief from the link, or run its next step; each call makes at most one model request. */
   async draftBrief(input: BriefDraftRequest, signal: AbortSignal): Promise<BriefDraftResponse> {
     if ('messages' in input) await this.session()
-    return parseDraftResponse(await this.request<unknown>('/intake/draft/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
+    return parseDraftResponse(await this.ai.track(this.request<unknown>('/intake/draft/', 'POST', input, RELEASE_TIMEOUT_MS, signal)))
   }
 
   /** Submit a user-initiated message in the current release, or a link that is not a track. */
   async analyzeIntake(input: IntakeRequest, signal: AbortSignal): Promise<IntakeResponse> {
     await this.session()
-    return parseIntakeResponse(await this.request<unknown>('/intake/', 'POST', input, RELEASE_TIMEOUT_MS, signal))
+    return parseIntakeResponse(await this.ai.track(this.request<unknown>('/intake/', 'POST', input, RELEASE_TIMEOUT_MS, signal)))
   }
 
   /** List the account's stored conversations, newest activity first. */
@@ -253,7 +258,7 @@ export class ApiClient implements ProjectApi {
 
   /** Answer the next message with the stored facts and recent turns as context. */
   async sendConversationMessage(id: string, content: string, signal: AbortSignal, revisionId?: string, section?: BriefSection): Promise<Conversation> {
-    return parseConversation(await this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, revisionId, section }, RELEASE_TIMEOUT_MS, signal))
+    return parseConversation(await this.ai.track(this.request<unknown>(`/conversations/${encodeURIComponent(id)}/messages/`, 'POST', { content, revisionId, section }, RELEASE_TIMEOUT_MS, signal)))
   }
 
   /** Keep exactly these facts; a fact left out is removed. */
@@ -300,10 +305,10 @@ export class ApiClient implements ProjectApi {
 
   /** Ask for editable video topics separately from a paid TikTok search. */
   async suggestCreatorDirections(projectId: string, seed: string): Promise<string[]> {
-    return (await this.graphql<{ suggestCreatorDirections: string[] }>(
+    return (await this.ai.track(this.graphql<{ suggestCreatorDirections: string[] }>(
       'mutation($id:ID!,$seed:String!){suggestCreatorDirections(projectId:$id,seed:$seed)}',
       { id: projectId, seed }, RELEASE_TIMEOUT_MS,
-    )).suggestCreatorDirections
+    ))).suggestCreatorDirections
   }
 
   /** Search creators for the latest brief within the selected credit ceiling. */
@@ -336,18 +341,18 @@ export class ApiClient implements ProjectApi {
 
   /** Ask the configured model for a suggestion only after an explicit request. */
   async recommendBudget(projectId: string, version: string): Promise<BudgetAdvice> {
-    return (await this.graphql<{ recommendBudget: BudgetAdvice }>(
+    return (await this.ai.track(this.graphql<{ recommendBudget: BudgetAdvice }>(
       'mutation($id:ID!,$version:String!){recommendBudget(projectId:$id,version:$version){strategy reason nextStep}}',
       { id: projectId, version }, RELEASE_TIMEOUT_MS,
-    )).recommendBudget
+    ))).recommendBudget
   }
 
   /** Start a plan with the selected sources and production constraints. */
   async generateCampaign(projectId: string, searchRunId: string | null, options: PlanOptions): Promise<CampaignRun> {
-    return (await this.graphql<{ generateCampaign: CampaignRun }>(
+    return (await this.ai.track(this.graphql<{ generateCampaign: CampaignRun }>(
       `mutation($projectId:ID!,$searchRunId:ID,$options:PlanOptionsInput!){
         generateCampaign(projectId:$projectId,searchRunId:$searchRunId,options:$options){${CAMPAIGN}}}`,
-      { projectId, searchRunId, options }, 90000)).generateCampaign
+      { projectId, searchRunId, options }, 90000))).generateCampaign
   }
 
   /** Send an explicit versioned edit, model batch or paid refresh. */
@@ -355,10 +360,12 @@ export class ApiClient implements ProjectApi {
     const { operation, ...params } = action
     const script = 'scriptId' in action
     const edit = 'edit' in action
-    return (await this.graphql<{ updated: CampaignRun }>(
+    const request = this.graphql<{ updated: CampaignRun }>(
       `mutation($projectId:ID!,$runId:ID!,$revision:Int!${script ? ',$scriptId:String!' : ''}${edit ? ',$edit:PostEditInput!' : ''}){
         updated:${operation}(projectId:$projectId,runId:$runId,revision:$revision${script ? ',scriptId:$scriptId' : ''}${edit ? ',edit:$edit' : ''}){${CAMPAIGN}}}`,
-      { projectId, runId: run.id, revision: run.result?.revision, ...params }, 90000)).updated
+      { projectId, runId: run.id, revision: run.result?.revision, ...params }, 90000)
+    const writing = operation === 'continueCampaign' || operation === 'regenerateCampaignPost'
+    return (await (writing ? this.ai.track(request) : request)).updated
   }
 
   /** Save a new invitation revision for one creator; nothing is sent. */
@@ -376,12 +383,12 @@ export class ApiClient implements ProjectApi {
 
   /** Research ideas for the latest brief; spends one credit per query. */
   async runIdeaResearch(projectId: string, queries: string[], days: number): Promise<IdeaResearchRun> {
-    return (await this.graphql<{ runIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$q:[String!]!,$d:Int!){runIdeaResearch(projectId:$id,queries:$q,days:$d){${RESEARCH}}}`, { id: projectId, q: queries, d: days }, RESEARCH_TIMEOUT_MS)).runIdeaResearch
+    return (await this.ai.track(this.graphql<{ runIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$q:[String!]!,$d:Int!){runIdeaResearch(projectId:$id,queries:$q,days:$d){${RESEARCH}}}`, { id: projectId, q: queries, d: days }, RESEARCH_TIMEOUT_MS))).runIdeaResearch
   }
 
   /** Regroup a saved run's videos into new ideas without provider calls. */
   async regroupIdeaResearch(projectId: string, researchRunId: string): Promise<IdeaResearchRun> {
-    return (await this.graphql<{ regroupIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$run:ID!){regroupIdeaResearch(projectId:$id,researchRunId:$run){${RESEARCH}}}`, { id: projectId, run: researchRunId }, REGROUP_TIMEOUT_MS)).regroupIdeaResearch
+    return (await this.ai.track(this.graphql<{ regroupIdeaResearch: IdeaResearchRun }>(`mutation($id:ID!,$run:ID!){regroupIdeaResearch(projectId:$id,researchRunId:$run){${RESEARCH}}}`, { id: projectId, run: researchRunId }, REGROUP_TIMEOUT_MS))).regroupIdeaResearch
   }
 }
 

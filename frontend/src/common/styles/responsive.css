@@ -52,7 +52,7 @@
   .has-brief .ask { --chatZ: 1; grid-column: 1 / -1; padding: 16px; gap: 12px; }
   .has-brief .bcard { background: var(--card); box-shadow: var(--rest-shadow); }
   .has-brief .bcard:last-child { grid-column: 1 / -1; }
-  .has-brief .links, .has-brief .grid, .has-brief .bcard > :is(.bfloor, .bshadow, .clip) { display: none; }
+  .has-brief .links, .has-brief .grid, .has-brief .bcard > :is(.bfloor, .card-face) { display: none; }
   .compact-card {
     display: flex;
     align-items: center;

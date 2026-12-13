@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChartColumn, CircleAlert, CircleCheck, ClipboardList, PenLine, Search, Send, TrendingUp, UsersRound, X } from 'lucide-react'
+import { CircleAlert, CircleCheck, ClipboardList, PenLine, Search, Send, TrendingUp, UsersRound, X } from 'lucide-react'
 import { DomainError, getApiClient } from '../api/client'
-import type { MarketingAction, MarketingWorkspace, Project, TrendSearch } from '../api/types'
+import type { MarketingWorkspace, Project, TrendSearch } from '../api/types'
 import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
 import { Button, Empty, ErrorText, Loading, ToolButtons } from '../common/ui'
 import { refreshQuota } from '../integrations/quota'
-import type { EvidenceNavigation } from './controls'
+import type { EvidenceNavigation, WorkspaceAction } from './controls'
 import { Opportunities, type ResultsView } from './Opportunities'
 import { searchStatus } from './insights'
 import { Audience, PromotionKit, Strategy } from './Plan'
-import { Performance } from './Performance'
 import { Trends } from './Trends'
 import './marketing.css'
 
@@ -20,14 +19,13 @@ const tabs = [
   { id: 'Strategy', label: 'Promotion plan', Icon: ClipboardList },
   { id: 'Audience', label: 'Who to reach', Icon: UsersRound },
   { id: 'Promotion kit', label: 'Captions and pitches', Icon: PenLine },
-  { id: 'Performance', label: 'My results', Icon: ChartColumn },
 ] as const
 type Tab = typeof tabs[number]['id']
 
 type Notice = ReturnType<typeof searchStatus> & { jobId?: string }
 const confirmations = {
   generate: 'Plan saved', trends: 'TikTok sample saved', placement: 'Placement saved',
-  result: 'Results saved', publish: 'Smart link published', disable: 'Smart link disabled',
+  publish: 'Smart link published', disable: 'Smart link disabled',
 }
 
 /** Mount above the transformed board so feedback stays centered in the viewport. */
@@ -64,7 +62,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   const [tab, setTab] = useState<Tab>('Strategy')
   const [trendSource, setTrendSource] = useState<TrendSearch['source'] | null>(null)
   const [data, setData] = useState<MarketingWorkspace | null>(null)
-  const [busy, setBusy] = useState<MarketingAction['action'] | null>(null)
+  const [busy, setBusy] = useState<WorkspaceAction['action'] | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -107,7 +105,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   }, [api, project.id, revision, busy, data, active, refresh])
 
   /** Serialize writes and prevent late search responses from replacing newer state. */
-  async function save(action: MarketingAction): Promise<boolean> {
+  async function save(action: WorkspaceAction): Promise<boolean> {
     if (!revision || writing.current) return false
     writing.current = true
     ++sequence.current
@@ -152,7 +150,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   }
 
   if (!revision) return <Empty title="Save a brief first">Add a link to get started.</Empty>
-  const props = data && { project, data, busy, save, refresh: () => setRefresh(count => count + 1) }
+  const props = data && { project, data, busy, save }
   return <div className="cr mk">
     <ToolButtons label="Marketing tools" tools={tabs} active={tab} onSelect={selectTab}
       buttonRefs={{ 'TikTok trends': trendsButton }} />
@@ -164,10 +162,9 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
       {data?.trendWarning && <p role="status" className="cr-small">A saved TikTok sample could not be read. Try the search again later.</p>}
       {tab === 'TikTok trends' && <Trends key={props.data.trends[0]?.id ?? 'draft'} {...props} navigate={navigate}
         source={trendSource ?? props.data.trends[0]?.search.source ?? 'topic'} setSource={setTrendSource} />}
-      {tab === 'Strategy' && <Strategy {...props} />}
+      {tab === 'Strategy' && <Strategy {...props} openCopy={() => selectTab('Promotion kit')} />}
       {tab === 'Audience' && <Audience {...props} navigate={navigate} openTrends={openTrends} />}
       {tab === 'Promotion kit' && <PromotionKit {...props} />}
-      {tab === 'Performance' && <Performance {...props} />}
     </>}
   </div>
 }

@@ -50,6 +50,7 @@ export default function Video({ project, reload }: Props) {
   }
   return (
     <div className="cr">
+      {working && <div className="request-line" role="progressbar" aria-label="Processing video jobs" />}
       {project.brief.actions?.video && <p>{project.brief.actions.video}</p>}
       {stage === 'idea' ? (
         <Research project={project} reload={reload} onUse={use} />
@@ -340,6 +341,7 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
                 {readyClips[i] ? 'Regenerate clip' : 'Generate clip'}
               </Button>
             </span>
+            {clips[i] && pending(clips[i]!) && <span className="request-line" aria-hidden />}
           </Field>
         ))}
         <div className="dr-bar">

@@ -18,6 +18,7 @@ from pydantic.alias_generators import to_camel
 from backend.core.briefs.countries import valid_country_code
 from backend.core.common.types import JsonObject
 from backend.core.common.validation import MAX_MONEY
+from backend.core.integrations.scrapecreators.parsing import FieldParser
 from backend.core.integrations.scrapecreators.requests import ProviderRequest
 
 type Copy = Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=280)]
@@ -118,7 +119,7 @@ type Counter = Annotated[str, StringConstraints(max_length=40, pattern=r"^[0-9]+
 
 
 class TrendVideo(BaseModel):
-    """Expose only the public link, caption and metrics used in the marketing workspace."""
+    """Expose the public link, optional thumbnail, caption and metrics for a saved post."""
 
     model_config = ConfigDict(alias_generator=to_camel, strict=True)
     provider_video_id: Counter
@@ -127,6 +128,13 @@ class TrendVideo(BaseModel):
     published_at: str | None
     views: Counter | None
     likes: Counter | None
+    cover_url: str | None = None
+
+    @field_validator("cover_url")
+    @classmethod
+    def public_cover(cls, value: str | None) -> str | None:
+        """Omit unusable image links without discarding the post and its metrics."""
+        return FieldParser.image_url(value)
 
 
 EXAMPLES_PER_SOURCE = 3

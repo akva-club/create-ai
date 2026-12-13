@@ -6,7 +6,8 @@ import { compact, hue, initials, pct, shortDate, shortDateTime } from '../common
 import { Badge, Button, Notices, Stats } from '../common/ui'
 import { humanize, notice, type Notice } from '../common/notices'
 import AudienceCountries from './AudienceCountries'
-import tiktok from './tiktok.svg'
+import { TikTokImage } from '../common/TikTokImage'
+import tiktok from '../common/tiktok.svg'
 
 const DAY = 86_400_000
 const COLUMNS = 3
@@ -35,13 +36,6 @@ interface CardProps {
   onToggle(): void
   onRefresh(): void
   onAudience(refresh: boolean): void
-}
-
-/** Keep the saved text available when a signed image URL has expired. */
-function ProfileImage({ url, children }: { url: string | null; children: ReactNode }): ReactNode {
-  const [failed, setFailed] = useState<string | null>(null)
-  if (!url || url === failed) return children
-  return <img src={url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(url)} />
 }
 
 /** Copy the public profile link without sharing any campaign information. */
@@ -124,7 +118,7 @@ function Post({ video }: { video: VideoSnapshot }): ReactNode {
   return (
     <a className="cr-post" href={video.url} target="_blank" rel="noreferrer" title={caption}
       aria-label={`${caption} · ${views} views · ${likes} likes · Open on TikTok`}>
-      <ProfileImage url={video.coverUrl}><span dir="auto" className="cr-caption">{caption}</span></ProfileImage>
+      <TikTokImage url={video.coverUrl}><span dir="auto" className="cr-caption">{caption}</span></TikTokImage>
       <span className="cr-views"><Play size={14} strokeWidth={2.5} />{views}</span>
       <span className="cr-likes"><Heart size={13} />{likes}</span>
     </a>
@@ -211,7 +205,7 @@ export default function CreatorProfile({ m, source, audience, saved, full, busy,
       </header>
       <a className="cr-identity" href={p.profileUrl} target="_blank" rel="noreferrer">
         <span className="cr-ava" style={{ background: `hsl(${hue(p.handle)} 38% 30%)` }} aria-hidden>
-          <ProfileImage url={p.avatarUrl}>{initials(p.displayName) || initials(p.handle)}</ProfileImage>
+          <TikTokImage url={p.avatarUrl}>{initials(p.displayName) || initials(p.handle)}</TikTokImage>
         </span>
         <span>@{p.handle}</span>
       </a>
