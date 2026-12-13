@@ -7,7 +7,7 @@ from functools import wraps
 from urllib.parse import unquote
 
 from django.conf import settings
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from backend.core.api.http import http_error, method_error
@@ -71,6 +71,16 @@ def job_result(request: HttpRequest, job_id: Identifier) -> HttpResponse:
             status = 500
         return http_error(error.code, error.message, status)
     return JsonResponse({"id": str(job.pk), "status": job.status})
+
+
+@worker_http
+def job_audio(request: HttpRequest, job_id: Identifier) -> HttpResponse:
+    """Send the song of a running lyrics job to the worker."""
+    try:
+        path = video_jobs().lyrics_audio(job_id)
+    except DomainError as error:
+        return http_error(error.code, error.message, 404)
+    return FileResponse(path.open("rb"), content_type="audio/mpeg")
 
 
 @worker_http

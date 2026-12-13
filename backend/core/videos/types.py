@@ -45,6 +45,13 @@ class VideoRender:
 
 
 @strawberry.type
+class LyricLine:
+    start: float
+    end: float
+    text: str
+
+
+@strawberry.type
 class VideoJob:
     id: strawberry.ID
     created_at: str
@@ -60,6 +67,8 @@ class VideoJob:
     upload_id: str | None
     filename: str | None
     audio_duration: float | None
+    start_seconds: float | None
+    lyrics: list[LyricLine]
 
 
 @strawberry.type

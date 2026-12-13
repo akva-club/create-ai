@@ -44,3 +44,7 @@ class VideoJob(Record):
     error = models.TextField(blank=True)
     claimed_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
+    # Where the soundtrack's loudest 15 seconds begin; set when a soundtrack is stored.
+    start_seconds = models.FloatField(null=True)
+    # Transcribed lines of a lyrics job: [{"start": float, "end": float, "text": str}].
+    lyrics = models.JSONField(default=list)

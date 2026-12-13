@@ -1,5 +1,7 @@
 """The fixed card video format and the model output contract of a video template."""
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 DURATION_SECONDS = 15
@@ -38,3 +40,29 @@ class TemplateCopy(BaseModel):
     scenes: list[SceneCopy] = Field(min_length=len(SCENES), max_length=len(SCENES))
     caption: str = Field(min_length=1, max_length=220)
     assumptions: list[str] = Field(max_length=4)
+
+
+MAX_LYRIC_LINES = 600
+MAX_LYRIC_CHARS = 200
+
+
+class LyricLine(BaseModel):
+    """One transcribed line of the song with its time span in seconds."""
+
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    text: str = Field(min_length=1, max_length=MAX_LYRIC_CHARS)
+
+
+class LyricsResult(BaseModel):
+    """What the worker's speech-to-text model heard in the song."""
+
+    lines: list[LyricLine] = Field(max_length=MAX_LYRIC_LINES)
+
+
+class LyricScenePrompts(BaseModel):
+    """Model output: one visual prompt per scene that shows what its lyrics say."""
+
+    prompts: list[Annotated[str, Field(min_length=1, max_length=MAX_VISUAL_PROMPT_CHARS)]] = Field(
+        min_length=len(SCENES), max_length=len(SCENES)
+    )

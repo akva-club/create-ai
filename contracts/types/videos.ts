@@ -85,6 +85,8 @@ export interface VideoTemplateData {
   referenceScope: string;
   inspiration: TemplateInspiration | null;
   assumptions: string[];
+  /** The song and start the scene texts were matched to; absent until then. */
+  audio?: { uploadId: string; startSeconds: number };
 }
 
 export interface VideoRenderConfig {
@@ -104,7 +106,7 @@ export interface VideoRenderConfig {
 export interface VideoJob {
   id: string;
   createdAt: string;
-  kind: "SOUNDTRACK" | "CLIP";
+  kind: "SOUNDTRACK" | "LYRICS" | "CLIP";
   templateId: string | null;
   scene: number | null;
   prompt: string;
@@ -116,4 +118,14 @@ export interface VideoJob {
   uploadId: string | null;
   filename: string | null;
   audioDuration: number | null;
+  /** Where the loudest 15 seconds of a stored soundtrack begin. */
+  startSeconds: number | null;
+  /** Transcribed lines of a ready lyrics job; empty otherwise. */
+  lyrics: LyricLine[];
+}
+
+export interface LyricLine {
+  start: number;
+  end: number;
+  text: string;
 }

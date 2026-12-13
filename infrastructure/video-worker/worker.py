@@ -1,8 +1,10 @@
 """Video PC worker: claims jobs from the site and runs them on this machine.
 
-SOUNDTRACK jobs download the song from the project link with yt-dlp and convert it to
-MP3; CLIP jobs render a vertical clip with LTX-Video through the local ComfyUI API.
-Only the standard library is used, so the ComfyUI portable Python can run this file.
+The PC does only what the server cannot: SOUNDTRACK jobs download the audio track of
+the project link with yt-dlp (YouTube blocks server addresses) and send it unchanged;
+LYRICS jobs transcribe the song with Whisper; CLIP jobs render a vertical clip with
+LTX-Video through the local ComfyUI API. The server converts, measures and matches.
+Run it with the ComfyUI portable Python, which has PyTorch and Whisper.
 
 Settings come from the environment, or from a `.env` file next to this script.
 """
@@ -24,7 +26,8 @@ HERE = Path(__file__).resolve().parent
 IDLE_SECONDS = 10
 ERROR_SECONDS = 30
 CLIP_TIMEOUT_SECONDS = 25 * 60
-MAX_SONG_SECONDS = 600
+MAX_SONG_BYTES = 60 * 1024 * 1024
+NO_SPEECH_LIMIT = 0.6
 STREAMING_ONLY_HOSTS = ("spotify.com", "music.apple.com")
 NEGATIVE_PROMPT = (
     "low quality, worst quality, blurry, jittery, distorted, deformed, watermark, text, "
@@ -43,7 +46,7 @@ def load_settings() -> dict[str, str]:
         "LTX_CHECKPOINT": "ltxv-13b-0.9.8-distilled-fp8.safetensors",
         "LTX_TEXT_ENCODER": "t5xxl_fp8_e4m3fn_scaled.safetensors",
         "YT_DLP": "yt-dlp",
-        "FFMPEG": "ffmpeg",
+        "WHISPER_MODEL": "turbo",
     }
     env_file = HERE / ".env"
     if env_file.exists():
@@ -114,7 +117,10 @@ def report_failure(job_id: str, message: str) -> None:
 
 
 def soundtrack(job: dict, work: Path) -> None:
-    """Download the song from the project link and send it as a 192 kbps MP3."""
+    """Download only the audio track of the song and send it to the site unchanged.
+
+    The site converts it to MP3, finds the chorus and queues the lyrics job.
+    """
     source = job.get("sourceUrl") or ""
     if not source:
         raise JobError("The project has no link to download the song from.")
@@ -134,8 +140,9 @@ def soundtrack(job: dict, work: Path) -> None:
             "--js-runtimes",
             "node",
             "--no-playlist",
+            # Audio only: no video stream is downloaded.
             "-f",
-            "bestaudio/best",
+            "bestaudio",
             "-o",
             str(work / "%(title).80B.%(ext)s"),
             source,
@@ -152,32 +159,41 @@ def soundtrack(job: dict, work: Path) -> None:
             "yt-dlp could not download the song: "
             + (download.stderr.strip().splitlines() or ["no output"])[-1]
         )
-    original = files[0]
+    song = files[0]
+    if song.stat().st_size > MAX_SONG_BYTES:
+        raise JobError("The downloaded song is larger than 60 MiB.")
+    upload(job["id"], song, song.name, "yt-dlp")
+
+
+def lyrics(job: dict, work: Path) -> None:
+    """Transcribe the song the site sends with Whisper and return timed lines as JSON."""
+    import torch  # noqa: PLC0415 - heavy GPU imports load only for lyrics jobs.
+    import whisper  # noqa: PLC0415
+
     song = work / "song.mp3"
-    convert = subprocess.run(
-        [
-            SETTINGS["FFMPEG"],
-            "-y",
-            "-v",
-            "error",
-            "-i",
-            str(original),
-            "-vn",
-            "-t",
-            str(MAX_SONG_SECONDS),
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            "192k",
-            str(song),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=600,
+    request = urllib.request.Request(
+        SETTINGS["VIDEO_API"].rstrip("/") + job["audioPath"],
+        data=b"",
+        method="POST",
+        headers={"Authorization": f"Bearer {SETTINGS['VIDEO_WORKER_TOKEN']}"},
     )
-    if convert.returncode != 0:
-        raise JobError("ffmpeg could not convert the song: " + convert.stderr.strip()[-300:])
-    upload(job["id"], song, original.stem + ".mp3", "yt-dlp")
+    with urllib.request.urlopen(request, timeout=300) as response, song.open("wb") as out:
+        shutil.copyfileobj(response, out)
+    model = whisper.load_model(SETTINGS["WHISPER_MODEL"], device="cuda")
+    try:
+        result = model.transcribe(str(song), condition_on_previous_text=False, fp16=True)
+    finally:
+        del model
+        torch.cuda.empty_cache()
+    lines = [
+        {"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()[:200]}
+        for s in result["segments"]
+        # Whisper invents words over instrumental parts; drop segments it doubts.
+        if s["text"].strip() and s["no_speech_prob"] < NO_SPEECH_LIMIT
+    ]
+    target = work / "lyrics.json"
+    target.write_text(json.dumps({"lines": lines}), encoding="utf-8")
+    upload(job["id"], target, "lyrics.json", f"whisper-{SETTINGS['WHISPER_MODEL']}")
 
 
 def comfy(path: str, payload: dict | None = None) -> dict:
@@ -312,6 +328,9 @@ def clip(job: dict, work: Path) -> None:
     upload(job["id"], target, "clip.mp4", model)
 
 
+HANDLERS = {"SOUNDTRACK": soundtrack, "LYRICS": lyrics, "CLIP": clip}
+
+
 def run_once() -> bool:
     """Claim and run one job; return False when the queue is empty."""
     status, body = site("claim")
@@ -323,7 +342,7 @@ def run_once() -> bool:
     log(f"{job['kind'].lower()} {job['id']}")
     with tempfile.TemporaryDirectory(prefix="akva-video-") as folder:
         try:
-            (soundtrack if job["kind"] == "SOUNDTRACK" else clip)(job, Path(folder))
+            HANDLERS[job["kind"]](job, Path(folder))
             log(f"{job['id']} done")
         except (JobError, subprocess.TimeoutExpired, OSError) as error:
             log(f"{job['id']} failed: {error}")

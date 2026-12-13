@@ -42,6 +42,8 @@ def job_payload(job: VideoJob) -> JsonObject:
     """Serialize a worker job with the link to its clip or the soundtrack it produced."""
     ready = job.status == JobStatus.READY
     upload = job.upload if ready and job.kind == JobKind.SOUNDTRACK else None
+    # A lyrics job names the song it transcribes from the start.
+    song_id = job.upload_id if job.kind == JobKind.LYRICS else (upload.pk if upload else None)
     clip = ready and job.kind == JobKind.CLIP and job.file_path is not None
     return public(
         "VideoJob",
@@ -56,8 +58,10 @@ def job_payload(job: VideoJob) -> JsonObject:
             "model": job.model,
             "finishedAt": job.finished_at.isoformat() if job.finished_at else None,
             "fileUrl": f"/api/videos/clips/{job.pk}/file" if clip else None,
-            "uploadId": str(upload.pk) if upload else None,
+            "uploadId": str(song_id) if song_id else None,
             "filename": upload.filename if upload else None,
             "audioDuration": upload.duration if upload else None,
+            "startSeconds": job.start_seconds,
+            "lyrics": job.lyrics,
         },
     )

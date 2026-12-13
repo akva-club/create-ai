@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { Clapperboard, Film, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
+import { Clapperboard, Film, Music, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
 import { getApiClient, type Palette, type ReferenceOptions, type TemplateSource } from '../api/client'
-import type { Project, VideoJob, VideoTemplate } from '../api/types'
+import type { LyricLine, Project, VideoJob, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Field, Section, Select } from '../common/ui'
@@ -11,6 +11,13 @@ import Research, { LANGS, when, type PickedIdea } from '../research/Research'
 const CLIP = 15
 const POLL_MS = 5000
 const pending = (j: VideoJob) => j.status === 'QUEUED' || j.status === 'RUNNING'
+// Scene windows in seconds, as the server defines them.
+const SCENE_SPANS: [number, number][] = [[0, 3], [3, 11], [11, 15]]
+
+/** The lyrics sung during each scene when the clip starts at `start`. */
+function sungPerScene(lines: LyricLine[], start: number): string[] {
+  return SCENE_SPANS.map(([from, to]) => lines.filter((l) => l.start < start + to && l.end > start + from).map((l) => l.text).join(' / '))
+}
 // Background/accent pairs from the spec (RGB), the same as in the renderer.
 const PALETTES: Record<Palette, { name: string; bg: string; accent: string }> = {
   mint: { name: 'Mint', bg: 'rgb(13 30 30)', accent: 'rgb(163 243 197)' },
@@ -144,7 +151,7 @@ function Templates({ project, reload, picked }: Props & { picked: PickedIdea | n
           </div>
           {template.error && <p className="cr-small">{template.error}</p>}
           <details><summary>Template source</summary><Source t={template} /></details>
-          <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}`} project={project} template={template} reload={reload} />
+          <Editor key={`${template.id}:${project.videoRenders.find((r) => r.templateId === template.id)?.id ?? ''}:${template.data.audio?.startSeconds ?? ''}:${template.data.scenes.map((s) => s.text).join('|')}`} project={project} template={template} reload={reload} />
         </>
       )}
     </Section>
@@ -189,10 +196,12 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
   const [prompts, setPrompts] = useState(() => template.data.scenes.map((s) => s.visualPrompt ?? ''))
   const clips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i) ?? null)
   const readyClips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i && j.status === 'READY') ?? null)
-  const [offset, setOffset] = useState(String(last?.config.startSeconds ?? 0))
+  const matched = template.data.audio
+  // Start where the scenes were matched, else at the downloaded song's chorus.
+  const [offset, setOffset] = useState(String(last?.config.startSeconds ?? matched?.startSeconds ?? fetched?.startSeconds ?? 0))
   const [scene, setScene] = useState(0)
   const [added, setAdded] = useState<Record<string, Audio>>({})
-  const [busy, setBusy] = useState<'upload' | 'render' | 'clips' | 'soundtrack' | null>(null)
+  const [busy, setBusy] = useState<'upload' | 'render' | 'clips' | 'soundtrack' | 'lyrics' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const audios: Record<string, Audio> = {}
@@ -203,10 +212,18 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
   const audio = uploadId ? audios[uploadId] : null
   const soundtrack = soundtracks[0] ?? null
 
-  // Pick the downloaded song as soon as it arrives, unless audio is already chosen.
+  // Pick the downloaded song as soon as it arrives, unless audio is already chosen, and start at its chorus.
   useEffect(() => {
-    if (!uploadId && fetched?.uploadId) setUploadId(fetched.uploadId)
-  }, [uploadId, fetched?.uploadId])
+    if (uploadId || !fetched?.uploadId) return
+    setUploadId(fetched.uploadId)
+    if (!last && !matched && fetched.startSeconds != null) setOffset(String(fetched.startSeconds))
+  }, [uploadId, fetched?.uploadId, fetched?.startSeconds, last, matched])
+
+  // Lyrics the video PC transcribed for the chosen song, newest first.
+  const lyricsJob = project.videoJobs.find((j) => j.kind === 'LYRICS' && j.uploadId === uploadId) ?? null
+  const lyrics = lyricsJob?.status === 'READY' ? lyricsJob.lyrics : []
+  const sung = sungPerScene(lyrics, Number(offset) || 0)
+  const clipsPending = clips.some((c) => c && pending(c))
 
   const start = Number(offset)
   const problem = texts.some((t) => !t.trim())
@@ -217,11 +234,13 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
         : 'Pick or upload a WAV or MP3.'
       : !offset.trim() || !Number.isFinite(start) || start < 0
         ? 'The offset must be 0 or more seconds.'
-        : audio.duration == null
-          ? null
-          : audio.duration + 0.02 < start + CLIP
-            ? `The audio is ${audio.duration.toFixed(1)} s; a ${CLIP} s clip from ${start} s needs ${(start + CLIP).toFixed(1)} s.`
-            : null
+        : audio.duration != null && audio.duration + 0.02 < start + CLIP
+          ? `The audio is ${audio.duration.toFixed(1)} s; a ${CLIP} s clip from ${start} s needs ${(start + CLIP).toFixed(1)} s.`
+          : clipsPending
+            ? 'The scene clips are still generating on the video PC.'
+            : readyClips.some((c) => !c)
+              ? 'Every scene needs a generated clip before the MP4.'
+              : null
 
   const upload = async (file: File) => {
     setBusy('upload')
@@ -242,6 +261,19 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
     setError(null)
     try {
       await getApiClient().video.generateSceneClips(project.id, template.id, prompts, scenes)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      await reload()
+      setBusy(null)
+    }
+  }
+  const matchLyrics = async () => {
+    if (busy || !uploadId) return
+    setBusy('lyrics')
+    setError(null)
+    try {
+      await getApiClient().video.matchClipsToLyrics(project.id, template.id, uploadId, start)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -282,7 +314,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
         {texts.map((t, i) => (
           <Field key={i} label={`${SCENE_LABEL[i]} · ${t.length}/120`}>
             <input value={t} maxLength={120} onFocus={() => setScene(i)} onChange={(e) => setTexts(texts.map((x, j) => (j === i ? e.target.value : x)))} />
-            <small className="cr-small">{template.data.scenes[i]?.direction}</small>
+            {sung[i] ? <small className="vd-sung">♪ {sung[i]}</small> : <small className="cr-small">{template.data.scenes[i]?.direction}</small>}
             <textarea
               className="vd-prompt"
               aria-label={`Video prompt, scene ${i + 1}`}
@@ -338,10 +370,22 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
             </Button>
           )}
           {soundtrack?.status === 'FAILED' && <small className="err">{soundtrack.error}</small>}
+          {lyricsJob && pending(lyricsJob) && <span className="cr-small">Transcribing the lyrics on the video PC...</span>}
+          {lyricsJob?.status === 'FAILED' && <small className="err">{lyricsJob.error}</small>}
           <Field narrow label="Clip starts at, s">
             <input type="number" min={0} step={0.5} value={offset} onChange={(e) => setOffset(e.target.value)} />
           </Field>
         </div>
+        {lyrics.length > 0 && (
+          <div className="dr-bar vd-lyrics-bar">
+            <span className="cr-small">
+              {sung.some(Boolean) ? 'The lines sung from this start are shown under each scene. Matching puts them on screen and writes clips that show them.' : 'Nothing is sung in these 15 seconds; change the start.'}
+            </span>
+            <Button variant="primary" icon={<Music size={14} />} busy={busy === 'lyrics' && 'Writing prompts...'} disabled={!!busy || !sung.some(Boolean) || clipsPending} onClick={matchLyrics}>
+              Match clips to the lyrics
+            </Button>
+          </div>
+        )}
         {problem && <p className="pl-missing">{problem}</p>}
         <ErrorText>{error}</ErrorText>
         <div className="dr-bar">

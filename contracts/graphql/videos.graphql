@@ -50,6 +50,14 @@ type VideoJob {
   uploadId: String
   filename: String
   audioDuration: Float
+  startSeconds: Float
+  lyrics: [LyricLine!]!
+}
+
+type LyricLine {
+  start: Float!
+  end: Float!
+  text: String!
 }
 
 type ReferenceOptions {
@@ -89,5 +97,6 @@ extend type Mutation {
     prompts: [String!]!
     scenes: [Int!]!
   ): [VideoJob!]!
+  matchClipsToLyrics(projectId: ID!, templateId: ID!, uploadId: ID!, startSeconds: Float!): [VideoJob!]!
   fetchSoundtrack(projectId: ID!): VideoJob!
 }

@@ -3,7 +3,7 @@ from strawberry.types import Info
 
 from backend.core.api.graphql import domain_resolver, to_api
 from backend.core.api.serialization import presentation, public
-from backend.core.application import video_jobs, video_renders, video_templates
+from backend.core.application import lyrics_matcher, video_jobs, video_renders, video_templates
 from backend.core.projects.services import owned
 from backend.core.videos.references import ReferenceSample
 from backend.core.videos.renders import RenderRequest
@@ -87,6 +87,22 @@ class VideosMutation:
         """Save edited visual prompts and queue clips of the chosen scenes for the worker."""
         jobs = video_jobs().request_clips(
             info.context.request.user, project_id, template_id, prompts, scenes
+        )
+        return to_api(list[VideoJob], [job_payload(job) for job in jobs])
+
+    @strawberry.mutation
+    @domain_resolver
+    def match_clips_to_lyrics(
+        self,
+        info: Info,
+        project_id: strawberry.ID,
+        template_id: strawberry.ID,
+        upload_id: strawberry.ID,
+        start_seconds: float,
+    ) -> list[VideoJob]:
+        """Put the sung lines on the scenes and queue clips that show them."""
+        jobs = lyrics_matcher().match(
+            info.context.request.user, project_id, template_id, upload_id, start_seconds
         )
         return to_api(list[VideoJob], [job_payload(job) for job in jobs])
 

@@ -42,7 +42,7 @@ const CAMPAIGN = `id createdAt status model error result { briefRevisionId searc
     videoScripts { id hook alternateHook shots caption cta hypothesis evidenceIds } }`
 const TEMPLATE = 'id createdAt briefRevisionId generationMode model error data'
 const RENDER = 'id templateId createdAt status config error filename uploadId audioDuration fileUrl'
-const JOB = 'id createdAt kind templateId scene prompt status error model finishedAt fileUrl uploadId filename audioDuration'
+const JOB = 'id createdAt kind templateId scene prompt status error model finishedAt fileUrl uploadId filename audioDuration startSeconds lyrics { start end text }'
 const RESEARCH = 'id createdAt finishedAt briefRevisionId briefVersion queries days language status generationMode model error creditsCharged data'
 const PROJECT = `id title artist sourceUrl uploadId filename duration tags createdAt
   brief { ${BRIEF} } briefs { ${BRIEF} }
@@ -74,6 +74,8 @@ export interface VideoStudioApi {
   renderVideo(projectId: string, templateId: string, uploadId: string, texts: string[], startSeconds: number, palette: Palette): Promise<VideoRender>
   /** Save the edited video prompts and queue clips of the chosen scenes for the video PC. */
   generateSceneClips(projectId: string, templateId: string, prompts: string[], scenes: number[]): Promise<VideoJob[]>
+  /** Put the lyrics sung from `startSeconds` on the scenes and queue clips that show them. */
+  matchClipsToLyrics(projectId: string, templateId: string, uploadId: string, startSeconds: number): Promise<VideoJob[]>
   /** Queue a download of the song from the project link for the video PC. */
   fetchSoundtrack(projectId: string): Promise<VideoJob>
 }
@@ -116,6 +118,8 @@ export class ApiClient implements ProjectApi {
       (await this.graphql<{ renderVideo: VideoRender }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$texts:[String!]!,$start:Float!,$palette:String!){renderVideo(projectId:$id,templateId:$template,uploadId:$upload,texts:$texts,startSeconds:$start,palette:$palette){${RENDER}}}`, { id: projectId, template: templateId, upload: uploadId, texts, start: startSeconds, palette }, RENDER_TIMEOUT_MS)).renderVideo,
     generateSceneClips: async (projectId, templateId, prompts, scenes) =>
       (await this.graphql<{ generateSceneClips: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$prompts:[String!]!,$scenes:[Int!]!){generateSceneClips(projectId:$id,templateId:$template,prompts:$prompts,scenes:$scenes){${JOB}}}`, { id: projectId, template: templateId, prompts, scenes })).generateSceneClips,
+    matchClipsToLyrics: async (projectId, templateId, uploadId, startSeconds) =>
+      (await this.graphql<{ matchClipsToLyrics: VideoJob[] }>(`mutation($id:ID!,$template:ID!,$upload:ID!,$start:Float!){matchClipsToLyrics(projectId:$id,templateId:$template,uploadId:$upload,startSeconds:$start){${JOB}}}`, { id: projectId, template: templateId, upload: uploadId, start: startSeconds }, TEMPLATE_TIMEOUT_MS)).matchClipsToLyrics,
     fetchSoundtrack: async (projectId) =>
       (await this.graphql<{ fetchSoundtrack: VideoJob }>(`mutation($id:ID!){fetchSoundtrack(projectId:$id){${JOB}}}`, { id: projectId })).fetchSoundtrack,
   }

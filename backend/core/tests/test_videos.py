@@ -1,6 +1,7 @@
 """Video templates, card rendering and render records."""
 
 import io
+import json
 import shutil
 import subprocess
 import tempfile
@@ -23,12 +24,14 @@ from backend.core.projects.models import Project
 from backend.core.tests.test_campaign import BRIEF
 from backend.core.uploads.models import Upload
 from backend.core.uploads.services import AudioStorage
-from backend.core.videos.contracts import SceneCopy, TemplateCopy
+from backend.core.videos.contracts import LyricScenePrompts, SceneCopy, TemplateCopy
 from backend.core.videos.jobs import JobKind, JobStatus, VideoJobs, WorkerFile
+from backend.core.videos.lyrics import LyricsMatcher, scene_lyrics
 from backend.core.videos.models import VideoJob, VideoRender, VideoTemplate
 from backend.core.videos.references import ReferenceSample
 from backend.core.videos.rendering import PALETTES, CardRenderer, CardVideo
 from backend.core.videos.renders import RenderRequest, VideoRenders, file_url
+from backend.core.videos.songs import SongProcessor, loudest_start
 from backend.core.videos.templates import TemplateSource, VideoTemplates
 
 TEXTS = ["Heard this beat in a dream", "One track, one night city", "What do you fall asleep to?"]
@@ -54,7 +57,7 @@ def template_copy() -> TemplateCopy:
 class TemplateGenerator:
     """Return a fixed template or raise a fixed error, recording every call."""
 
-    def __init__(self, outcome: TemplateCopy | DomainError) -> None:
+    def __init__(self, outcome: TemplateCopy | LyricScenePrompts | DomainError) -> None:
         """Bind the outcome of every call."""
         self.outcome = outcome
         self.calls: list[tuple[JsonObject, str, int | None]] = []
@@ -232,7 +235,9 @@ class VideoStudioSetup(TestCase):
         self.upload = Upload.objects.create(
             owner=self.user, file_path="tracks/a.wav", filename="a.wav", duration=30.0
         )
-        self.jobs = VideoJobs(AudioStorage(self.root), self.root)
+        self.jobs = VideoJobs(
+            AudioStorage(self.root), self.root, SongProcessor(settings.FFMPEG_PATH, 60)
+        )
 
 
 class VideoTemplateTests(VideoStudioSetup):
@@ -451,3 +456,141 @@ class VideoJobTests(VideoStudioSetup):
         self.assertEqual(wrong.status_code, 401)
         right = client.post(url, HTTP_AUTHORIZATION="Bearer worker-secret")
         self.assertEqual(right.status_code, 204)
+
+
+def tone_wav(ffmpeg: str, parts: list[tuple[float, float]]) -> bytes:
+    """Return a mono WAV of sine tones, one (seconds, volume) part after another."""
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "tone.wav"
+        inputs: list[str] = []
+        for seconds, _ in parts:
+            inputs += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}"]
+        chain = "".join(f"[{i}:a]volume={volume}[a{i}];" for i, (_, volume) in enumerate(parts))
+        joined = "".join(f"[a{i}]" for i in range(len(parts)))
+        graph = f"{chain}{joined}concat=n={len(parts)}:v=0:a=1"
+        subprocess.run(
+            [ffmpeg, "-v", "error", *inputs, "-filter_complex", graph, "-ac", "1", str(output)],
+            check=True,
+            timeout=60,
+        )
+        return output.read_bytes()
+
+
+def lyric_lines() -> list[JsonObject]:
+    """Return lines sung across the first twenty seconds."""
+    return [
+        {"start": 0.5, "end": 2.5, "text": "Lights go down"},
+        {"start": 4.0, "end": 9.0, "text": "We run through the rain"},
+        {"start": 12.0, "end": 14.5, "text": "Do you feel it too"},
+        {"start": 30.0, "end": 32.0, "text": "Outro"},
+    ]
+
+
+class SongMeasureTests(SimpleTestCase):
+    """The chorus search and the per-scene lyrics are deterministic calculations."""
+
+    def test_loudest_window_wins_and_short_songs_start_at_zero(self) -> None:
+        """The window with the most power is chosen; a short song starts at 0."""
+        levels = [-40.0] * 10 + [-5.0] * 15 + [-40.0] * 10
+        self.assertEqual(loudest_start(levels, 15), 10.0)
+        self.assertEqual(loudest_start([-5.0] * 15, 15), 0.0)
+
+    def test_scene_lyrics_follow_the_scene_windows(self) -> None:
+        """Lines land in every scene they overlap; scenes without singing stay empty."""
+        self.assertEqual(
+            scene_lyrics(lyric_lines(), 0),
+            ["Lights go down", "We run through the rain", "Do you feel it too"],
+        )
+        self.assertEqual(scene_lyrics(lyric_lines(), 15), ["", "", ""])
+        long = [{"start": 0.0, "end": 2.0, "text": "word " * 60}]
+        self.assertLessEqual(len(scene_lyrics(long, 0)[0]), 120)
+
+    def test_real_song_is_converted_and_its_loud_part_found(self) -> None:
+        """ffmpeg converts a song to MP3 and finds where its loud stretch begins."""
+        ffmpeg = shutil.which(settings.FFMPEG_PATH)
+        if ffmpeg is None:
+            self.skipTest("ffmpeg is not installed.")
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "download"
+            source.write_bytes(tone_wav(ffmpeg, [(8, 0.05), (16, 1.0), (6, 0.05)]))
+            target = Path(directory) / "song.mp3"
+            songs = SongProcessor(ffmpeg, 60)
+            songs.to_mp3(source, target)
+            self.assertGreater(target.stat().st_size, 0)
+            self.assertAlmostEqual(songs.chorus_start(target, 15), 8.0, delta=1.0)
+            with self.assertRaises(DomainError):
+                songs.to_mp3(Path(directory) / "missing", target)
+
+
+class SoundtrackAndLyricsJobTests(VideoStudioSetup):
+    """The PC only downloads and transcribes; the server converts, measures and matches."""
+
+    def setUp(self) -> None:
+        """Skip without ffmpeg, which the server needs for every soundtrack."""
+        super().setUp()
+        self.ffmpeg = shutil.which(settings.FFMPEG_PATH)
+        if self.ffmpeg is None:
+            self.skipTest("ffmpeg is not installed.")
+
+    def finish_soundtrack(self) -> VideoJob:
+        """Queue, claim and complete a soundtrack download with a raw WAV."""
+        VideoJob.objects.all().delete()
+        self.jobs.request_soundtrack(self.user, self.project.pk)
+        job = self.jobs.claim()
+        body = tone_wav(str(self.ffmpeg), [(6, 0.05), (16, 1.0), (4, 0.05)])
+        return self.jobs.complete(job.pk, worker_file(body, "Song title.webm"), "yt-dlp")
+
+    def test_soundtrack_becomes_an_mp3_with_a_chorus_and_queues_lyrics(self) -> None:
+        """The server stores an MP3 upload, finds the loud part and asks for the lyrics."""
+        soundtrack = self.finish_soundtrack()
+        self.assertEqual(soundtrack.upload.filename, "Song title.mp3")
+        self.assertTrue(soundtrack.upload.file_path.endswith(".mp3"))
+        self.assertAlmostEqual(soundtrack.start_seconds, 6.0, delta=1.0)
+        lyrics_job = self.jobs.claim()
+        self.assertEqual(lyrics_job.kind, JobKind.LYRICS)
+        self.assertEqual(lyrics_job.upload_id, soundtrack.upload_id)
+        self.assertTrue(self.jobs.lyrics_audio(lyrics_job.pk).is_file())
+        body = json.dumps({"lines": lyric_lines()}).encode()
+        done = self.jobs.complete(lyrics_job.pk, worker_file(body, "lyrics.json"), "whisper")
+        self.assertEqual(done.lyrics[0]["text"], "Lights go down")
+        self.assertEqual(VideoJobs.lyrics_of(self.project, soundtrack.upload_id), done.lyrics)
+
+    def test_invalid_lyrics_are_refused(self) -> None:
+        """A transcript that is not the lyrics contract keeps the job running."""
+        self.finish_soundtrack()
+        lyrics_job = self.jobs.claim()
+        for body in (b"not json", b'{"lines": [{"start": -1, "end": 1, "text": "x"}]}'):
+            with self.subTest(body=body), self.assertRaises(DomainError):
+                self.jobs.complete(lyrics_job.pk, worker_file(body, "lyrics.json"), "whisper")
+        lyrics_job.refresh_from_db()
+        self.assertEqual(lyrics_job.status, JobStatus.RUNNING)
+
+    def test_matching_puts_lyrics_on_scenes_and_queues_clips(self) -> None:
+        """Scene texts become the sung lines and every scene gets a new clip job."""
+        template = VideoTemplates(TemplateGenerator(template_copy()), self.jobs).create(
+            self.user, self.project.pk, TemplateSource.validated("en", None, None, None, None)
+        )
+        VideoJob.objects.all().delete()
+        VideoJob.objects.create(
+            project=self.project,
+            kind=JobKind.LYRICS,
+            upload=self.upload,
+            status=JobStatus.READY,
+            lyrics=lyric_lines(),
+        )
+        prompts = LyricScenePrompts(prompts=["Dim stage", "Running in rain", "Face close-up"])
+        generator = TemplateGenerator(prompts)
+        jobs = LyricsMatcher(generator, self.jobs).match(
+            self.user, self.project.pk, template.pk, self.upload.pk, 0.0
+        )
+        template.refresh_from_db()
+        scenes = template.data["scenes"]
+        self.assertEqual(scenes[1]["text"], "We run through the rain")
+        self.assertEqual(scenes[2]["visualPrompt"], "Face close-up")
+        self.assertEqual(template.data["audio"]["startSeconds"], 0.0)
+        self.assertEqual([job.prompt for job in jobs], prompts.prompts)
+        self.assertIn("We run through the rain", json.dumps(generator.calls[0][0]))
+        with self.assertRaises(DomainError):
+            LyricsMatcher(generator, self.jobs).match(
+                self.user, self.project.pk, template.pk, self.upload.pk, 40.0
+            )

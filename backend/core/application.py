@@ -32,8 +32,10 @@ from backend.core.research.runs import ResearchRunRecorder
 from backend.core.research.services import IdeaResearch
 from backend.core.uploads.services import AudioStorage
 from backend.core.videos.jobs import VideoJobs
+from backend.core.videos.lyrics import LyricsMatcher
 from backend.core.videos.rendering import CardRenderer
 from backend.core.videos.renders import VideoRenders
+from backend.core.videos.songs import SongProcessor
 from backend.core.videos.templates import VideoTemplates
 
 
@@ -165,4 +167,11 @@ def video_renders() -> VideoRenders:
 def video_jobs() -> VideoJobs:
     """Build the GPU worker queue over owned audio storage and the media root."""
     root = Path(settings.MEDIA_ROOT)
-    return VideoJobs(audio_storage(root), root)
+    songs = SongProcessor(settings.FFMPEG_PATH, settings.RENDER_TIMEOUT_SECONDS)
+    return VideoJobs(audio_storage(root), root, songs)
+
+
+@lru_cache(maxsize=1)
+def lyrics_matcher() -> LyricsMatcher:
+    """Build the lyrics matcher over the shared generation client and worker queue."""
+    return LyricsMatcher(copy_generator(), video_jobs())

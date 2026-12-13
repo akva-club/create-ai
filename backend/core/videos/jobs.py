@@ -1,5 +1,6 @@
 """Work for the GPU worker on the artist's PC: soundtrack downloads and scene clips."""
 
+import json
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from typing import Protocol
 
 from django.db import transaction
 from django.utils import timezone
+from pydantic import ValidationError
 
 from backend.core.common.types import Actor, Identifier, JsonObject
 from backend.core.common.validation import identifier, invalid
@@ -16,18 +18,25 @@ from backend.core.errors import DomainError
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
 from backend.core.sessions.services import authenticated
+from backend.core.uploads.models import Upload
 from backend.core.uploads.services import AudioStorage
 from backend.core.videos.contracts import (
     CLIP_FPS,
     CLIP_FRAMES,
     CLIP_HEIGHT,
     CLIP_WIDTH,
+    DURATION_SECONDS,
     MAX_VISUAL_PROMPT_CHARS,
     SCENES,
+    LyricsResult,
 )
 from backend.core.videos.models import VideoJob, VideoTemplate
+from backend.core.videos.songs import SongProcessor
 
 MAX_CLIP_BYTES = 60 * 1024 * 1024
+# The worker sends the song as downloaded (audio only); the server converts it to MP3.
+MAX_SONG_BYTES = 60 * 1024 * 1024
+MAX_LYRICS_BYTES = 512 * 1024
 # A claimed job without a result after this long is treated as abandoned by its worker.
 CLAIM_TIMEOUT = timedelta(minutes=30)
 CHUNK_BYTES = 64 * 1024
@@ -37,6 +46,7 @@ class JobKind:
     """What a job asks the worker to produce."""
 
     SOUNDTRACK = "SOUNDTRACK"
+    LYRICS = "LYRICS"
     CLIP = "CLIP"
 
 
@@ -72,13 +82,29 @@ class WorkerFile:
             yield chunk
 
 
+@dataclass(frozen=True)
+class LocalAudio:
+    """A converted song on disk, handed to the audio storage like an uploaded file."""
+
+    name: str
+    path: Path
+    size: int
+
+    def chunks(self, chunk_size: int = CHUNK_BYTES) -> Iterator[bytes]:
+        """Yield the file in chunks."""
+        with self.path.open("rb") as stream:
+            while chunk := stream.read(chunk_size):
+                yield chunk
+
+
 class VideoJobs:
     """Queue, hand out and complete worker jobs; files land under the media root."""
 
-    def __init__(self, audio: AudioStorage, root: Path) -> None:
-        """Bind the audio storage for soundtracks and the media root for clips."""
+    def __init__(self, audio: AudioStorage, root: Path, songs: SongProcessor) -> None:
+        """Bind the audio storage, the media root for clips and the song processor."""
         self.audio = audio
         self.root = root.resolve()
+        self.songs = songs
 
     def queue_soundtrack(self, project: Project) -> VideoJob | None:
         """Queue a soundtrack download for a link project unless one is pending or ready.
@@ -139,6 +165,23 @@ class VideoJobs:
             or any(type(scene) is not int or not 0 <= scene < len(SCENES) for scene in scenes)
         ):
             invalid("Choose at least one existing scene.")
+        return self.rewrite_scenes(project, template_id, cleaned, sorted(set(scenes)))
+
+    @staticmethod
+    def rewrite_scenes(
+        project: Project,
+        template_id: Identifier,
+        prompts: list[str],
+        scenes: list[int],
+        texts: list[str] | None = None,
+        audio: JsonObject | None = None,
+    ) -> list[VideoJob]:
+        """Save validated prompts (and optionally scene texts and audio) and queue clips.
+
+        Queued clips of the chosen scenes are replaced. ``audio`` records which upload
+        and start second the texts were matched to. Raises VALIDATION_ERROR for a
+        template outside the project.
+        """
         with transaction.atomic():
             template = (
                 VideoTemplate.objects.select_for_update()
@@ -148,12 +191,15 @@ class VideoJobs:
             if template is None:
                 invalid("The video template is unavailable.")
             data = template.data
-            for scene, prompt in zip(data["scenes"], cleaned, strict=True):
-                scene["visualPrompt"] = prompt
+            for index, scene in enumerate(data["scenes"]):
+                scene["visualPrompt"] = prompts[index]
+                if texts is not None and texts[index]:
+                    scene["text"] = texts[index]
+            if audio is not None:
+                data["audio"] = audio
             template.save(update_fields=["data"])
-            chosen = sorted(set(scenes))
             VideoJob.objects.filter(
-                template=template, scene__in=chosen, status=JobStatus.QUEUED
+                template=template, scene__in=scenes, status=JobStatus.QUEUED
             ).update(
                 status=JobStatus.FAILED,
                 error="Replaced by a newer prompt.",
@@ -165,9 +211,9 @@ class VideoJobs:
                     kind=JobKind.CLIP,
                     template=template,
                     scene=scene,
-                    prompt=cleaned[scene],
+                    prompt=prompts[scene],
                 )
-                for scene in chosen
+                for scene in scenes
             ]
 
     def claim(self) -> VideoJob | None:
@@ -206,6 +252,12 @@ class VideoJobs:
                 "artist": job.project.artist,
                 "title": job.project.title,
             }
+        if job.kind == JobKind.LYRICS:
+            return {
+                "id": str(job.pk),
+                "kind": job.kind,
+                "audioPath": f"/api/videos/worker/jobs/{job.pk}/audio",
+            }
         return {
             "id": str(job.pk),
             "kind": job.kind,
@@ -219,22 +271,113 @@ class VideoJobs:
     def complete(self, job_id: Identifier, result: WorkerFile, model: str) -> VideoJob:
         """Store a running job's file and mark it READY.
 
-        A soundtrack goes through audio validation and becomes an upload of the project
-        owner; a clip must be an MP4 of at most 60 MiB. Raises NOT_FOUND for a job that
-        is not running and VALIDATION_ERROR for an invalid file.
+        A soundtrack arrives as downloaded: the server converts it to MP3, stores it as an
+        upload of the project owner, finds its chorus and queues the lyrics job. A lyrics
+        result is JSON lines; a clip must be an MP4 of at most 60 MiB. Raises NOT_FOUND
+        for a job that is not running and VALIDATION_ERROR for an invalid file.
         """
         job = self._running(job_id)
         if job.kind == JobKind.SOUNDTRACK:
-            upload = self.audio.store(job.project.owner, result)
-            job.upload = upload
+            job.upload = self._store_song(job, result)
+            job.start_seconds = self.songs.chorus_start(
+                self.audio.root / job.upload.file_path, DURATION_SECONDS
+            )
+        elif job.kind == JobKind.LYRICS:
+            job.lyrics = self._lyrics(result)
         else:
             job.file_path = self._store_clip(job, result)
         job.status = JobStatus.READY
         job.model = model[:200]
         job.error = ""
         job.finished_at = timezone.now()
-        job.save(update_fields=["upload", "file_path", "status", "model", "error", "finished_at"])
+        with transaction.atomic():
+            job.save(
+                update_fields=[
+                    "upload",
+                    "file_path",
+                    "start_seconds",
+                    "lyrics",
+                    "status",
+                    "model",
+                    "error",
+                    "finished_at",
+                ]
+            )
+            if job.kind == JobKind.SOUNDTRACK:
+                VideoJob.objects.create(project=job.project, kind=JobKind.LYRICS, upload=job.upload)
         return job
+
+    def lyrics_audio(self, job_id: Identifier) -> Path:
+        """Return the song file of a running lyrics job for the worker to transcribe.
+
+        Raises NOT_FOUND for a job that is not a running lyrics job.
+        """
+        job = self._running(job_id)
+        if job.kind != JobKind.LYRICS or job.upload_id is None:
+            raise DomainError("NOT_FOUND", "The job is not running.")
+        _, path, _ = self.audio.resource(job.project.owner, job.upload_id)
+        return path
+
+    @staticmethod
+    def lyrics_of(project: Project, upload_id: Identifier) -> list[JsonObject]:
+        """Return the newest transcribed lyrics of a project upload.
+
+        Raises VALIDATION_ERROR when the song has no transcribed lyrics yet.
+        """
+        job = (
+            project.video_jobs.filter(
+                kind=JobKind.LYRICS, status=JobStatus.READY, upload_id=identifier(upload_id)
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        if job is None or not job.lyrics:
+            invalid("The lyrics of this song are not ready.")
+        return job.lyrics
+
+    def _store_song(self, job: VideoJob, result: WorkerFile) -> Upload:
+        """Convert the downloaded song to MP3 and store it as the project owner's upload."""
+        if result.size is not None and result.size > MAX_SONG_BYTES:
+            invalid("A downloaded song may be at most 60 MiB.")
+        with tempfile.TemporaryDirectory(dir=self.audio.root) as folder:
+            source = Path(folder) / "download"
+            size = 0
+            with source.open("wb") as stream:
+                for chunk in result.chunks():
+                    size += len(chunk)
+                    if size > MAX_SONG_BYTES:
+                        invalid("A downloaded song may be at most 60 MiB.")
+                    stream.write(chunk)
+            if size == 0:
+                invalid("The downloaded song is empty.")
+            converted = Path(folder) / "song.mp3"
+            self.songs.to_mp3(source, converted)
+            name = Path(result.name).stem or "song"
+            return self.audio.store(
+                job.project.owner,
+                LocalAudio(f"{name}.mp3", converted, converted.stat().st_size),
+            )
+
+    @staticmethod
+    def _lyrics(result: WorkerFile) -> list[JsonObject]:
+        """Validate the worker's JSON transcript and return its lines in time order."""
+        if result.size is not None and result.size > MAX_LYRICS_BYTES:
+            invalid("The lyrics are too large.")
+        body = bytearray()
+        for chunk in result.chunks():
+            body.extend(chunk)
+            if len(body) > MAX_LYRICS_BYTES:
+                invalid("The lyrics are too large.")
+        try:
+            lyrics = LyricsResult.model_validate(json.loads(body))
+        except (ValueError, ValidationError) as error:
+            raise DomainError("VALIDATION_ERROR", "The lyrics must be valid JSON lines.") from error
+        lines = sorted(lyrics.lines, key=lambda line: line.start)
+        return [
+            {"start": line.start, "end": max(line.end, line.start), "text": line.text.strip()}
+            for line in lines
+            if line.text.strip()
+        ]
 
     def fail(self, job_id: Identifier, error: str) -> VideoJob:
         """Record why the worker could not finish a running job."""

@@ -764,3 +764,10 @@ button.tl-head {
     transform: none;
   }
 }
+.vd-sung {
+  font-size: 12px;
+  color: var(--accent);
+}
+.vd-lyrics-bar {
+  grid-column: 1 / -1;
+}
