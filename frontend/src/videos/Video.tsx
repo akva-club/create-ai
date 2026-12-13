@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Clapperboard, Film, Music, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
+import { Clapperboard, Film, Music, RefreshCw, Scissors, Upload as UploadIcon, Wand2 } from 'lucide-react'
 import { getApiClient, type Palette, type TemplateSource } from '../api/client'
 import type { LyricLine, Project, VideoJob, VideoTemplate } from '../api/types'
 import { compact } from '../common/format'
@@ -34,7 +34,10 @@ export default function Video({ project, reload }: Props) {
   // The board refreshes the project while the video PC has work; this line only shows it.
   const working = project.videoJobs.some(pending)
   // One step is open at a time: pick an idea, make the clip, then edit it.
-  const rendered = project.videoRenders.find((r) => r.status === 'READY' && r.fileUrl) ?? null
+  const ready = project.videoRenders.filter((r) => r.status === 'READY' && r.fileUrl)
+  // The render the editor opens: the newest one, or one picked in the list.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const rendered = ready.find((r) => r.id === openId) ?? ready[0] ?? null
   const [stage, setStage] = useState<Stage>(() => (rendered ? 'edit' : project.videoTemplates.length ? 'clip' : 'idea'))
   if (!project.brief) return <Empty title="A brief comes first">Finish the brief to research ideas and build a video.</Empty>
   const template = project.videoTemplates[0] ?? null
@@ -59,12 +62,12 @@ export default function Video({ project, reload }: Props) {
       )}
       {stage === 'edit' ? (
         <>
-          <Renders project={project} />
+          <Renders project={project} openId={rendered?.id ?? null} onOpen={setOpenId} />
           <ClipEditor
             key={project.id}
             draftKey={project.id}
             scenes={template?.data.scenes ?? []}
-            video={rendered?.fileUrl ? { name: `${template?.data.name ?? 'clip'} ${rendered.id.slice(0, 8)}.mp4`, url: rendered.fileUrl } : undefined}
+            video={rendered?.fileUrl ? { name: `${project.videoTemplates.find((t) => t.id === rendered.templateId)?.data.name ?? 'clip'} ${rendered.id.slice(0, 8)}.mp4`, url: rendered.fileUrl } : undefined}
           />
         </>
       ) : (
@@ -427,7 +430,8 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
   )
 }
 
-function Renders({ project }: { project: Project }) {
+/** Every render with its player; a ready one can be put on the clip editor's video track. */
+function Renders({ project, openId, onOpen }: { project: Project; openId: string | null; onOpen(id: string): void }) {
   const name = (id: string) => project.videoTemplates.find((t) => t.id === id)?.data.name ?? 'template'
   return (
     <Section title="Renders" className="cr dr">
@@ -446,7 +450,12 @@ function Renders({ project }: { project: Project }) {
               </p>
               <p className="cr-small">{r.config.texts.join(' / ')}</p>
               {r.status === 'READY' && r.fileUrl ? (
-                <video className="vd-player" src={r.fileUrl} controls playsInline preload="metadata" />
+                <>
+                  <video className="vd-player" src={r.fileUrl} controls playsInline preload="metadata" />
+                  <Button variant="ghost" icon={<Scissors size={14} />} disabled={r.id === openId} onClick={() => onOpen(r.id)}>
+                    {r.id === openId ? 'In the editor' : 'Open in editor'}
+                  </Button>
+                </>
               ) : r.status === 'FAILED' ? (
                 <p className="err">{r.error || 'Render failed.'}</p>
               ) : (
