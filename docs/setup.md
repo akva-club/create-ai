@@ -63,6 +63,17 @@ settings. Keep provider credentials on the server.
 | Creator, trend and other TikTok lookups | Supply `SCRAPECREATORS_API_KEYS` and set [credit limits](creators.md#check-available-credits) before the first search. |
 | Song processing and scene generation | Configure the same private `VIDEO_WORKER_TOKEN` on the server and [external video worker](../infrastructure/video-worker/README.md). Check the worker's destination before starting it. |
 
+**Why the demo uses Claude.** The live deployment sets `LLM_PROVIDER=claude`
+with `claude-haiku-5-5` instead of the local `qwen3:4b`. The server has no
+GPU and too little capacity to run Qwen at a usable speed. Claude's reliable
+structured output also sped up development. Qwen through Ollama remains
+supported for local runs, within the limit below.
+
+**Video generation is local.** Clips come from LTX-Video 0.9.8 distilled
+in ComfyUI, and lyrics from Whisper `turbo`. Both run on a separate PC with an
+NVIDIA RTX 3080 Ti, not on the server. See the
+[video worker](../infrastructure/video-worker/README.md) for setup.
+
 **Video model limit.** The [Ollama client](../backend/core/integrations/ollama.py)
 caps output at 900 tokens. [Templates](../backend/core/videos/templates.py)
 request 1,500 and [lyric matching](../backend/core/videos/lyrics.py) requests
