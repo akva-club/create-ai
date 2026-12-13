@@ -1,19 +1,22 @@
 import { useState, type ReactNode } from 'react'
-import { CalendarPlus, ChevronDown, History, LockKeyhole, Pencil, RefreshCw, Sparkles } from 'lucide-react'
+import { CalendarPlus, ChevronDown, Clapperboard, History, LockKeyhole, Pencil, RefreshCw, Sparkles } from 'lucide-react'
 import { getApiClient, type CampaignAction } from '../api/client'
 import type { CampaignResult, CampaignRun, PlanItem, PlanOptions, Project, VideoScript } from '../api/types'
 import { errorText } from '../api/errors'
 import { compact, shortDateTime } from '../common/format'
 import { Badge, Empty, Button, ChoiceChip, ErrorText, Section, Loading } from '../common/ui'
+import { templateLanguage } from '../videos/language'
+import { active } from '../videos/progress'
+import { useVideoActivity } from '../videos/VideoActivity'
 import { planDate, planPeriod } from './planning'
 import { PlanDetails, PlanningAssumptions } from './PlanDetails'
 import { PlanSetup } from './PlanSetup'
 import { PostEditor } from './PostEditor'
 
-type Props = { project: Project; reload(): Promise<void> }
+type Props = { project: Project; reload(): Promise<void>; onPlanFocused?(): void }
 
 /** Generate sequential batches from one explicit action, with a resumable draft after each. */
-export default function Plan({ project, reload }: Props): ReactNode {
+export default function Plan({ project, reload, onPlanFocused }: Props): ReactNode {
   const [runId, setRunId] = useState<string | null>(null)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -22,6 +25,16 @@ export default function Plan({ project, reload }: Props): ReactNode {
   const run = project.campaigns.find(c => c.id === runId) ?? project.campaigns[0]
   const busy = !!progress
   const api = getApiClient()
+
+  /** Follow the brief shortcut once the lazy plan has mounted, keeping the selected version and post. */
+  function focusPosts(workspace: HTMLDivElement | null): void {
+    if (!workspace) return
+    const target = workspace.querySelector('.pl-calendar') ?? workspace.querySelector('.pl-configuration')
+    if (target instanceof HTMLDetailsElement) target.open = true
+    target?.querySelector<HTMLElement>('button[aria-pressed="true"], summary')?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
+    onPlanFocused?.()
+  }
 
   /** Re-read persisted state after failures as well, so completed batches remain accessible. */
   async function execute(start: () => Promise<CampaignRun>, label: string, generating = false): Promise<void> {
@@ -61,7 +74,7 @@ export default function Plan({ project, reload }: Props): ReactNode {
   const current = run?.result?.briefRevisionId === project.brief.id
   const result = run?.result
   return (
-    <div className="cr pl-workspace">
+    <div className="cr pl-workspace" ref={onPlanFocused && focusPosts}>
       <details className="pl-configuration" open={!result}>
         <summary>
           <CalendarPlus size={19} aria-hidden />
@@ -95,7 +108,7 @@ export default function Plan({ project, reload }: Props): ReactNode {
             <span>{result.planItems.length} of {result.targetPosts} scripts saved</span>
             {current && <Button disabled={busy} onClick={() => update({ operation: 'continueCampaign' })}>Continue plan</Button>}
           </div>}
-          <Calendar result={result} project={project} postId={postId} choose={id => { setPostId(id); setError(null) }}
+          <Calendar runId={run.id} result={result} project={project} postId={postId} choose={id => { setPostId(id); setError(null) }}
             editable={!!result.options && current && run.status === 'OLLAMA'} busy={busy} editing={editing}
             edit={value => { setEditing(value); setError(null) }} update={update} error={editing ? error : null} />
           <PlanningAssumptions notes={result.assumptions} />
@@ -106,6 +119,7 @@ export default function Plan({ project, reload }: Props): ReactNode {
 }
 
 interface CalendarProps {
+  runId: string
   result: CampaignResult
   project: Project
   postId: string | null
@@ -163,7 +177,27 @@ function Calendar(props: CalendarProps): ReactNode {
 
 /** Show only references bound to this plan and this post's saved evidence. */
 function Post(props: CalendarProps & { item: PlanItem; script: VideoScript }): ReactNode {
-  const { item, script, result, project, editable, update, editing, edit, busy, error } = props
+  const { runId, item, script, result, project, editable, update, editing, edit, busy, error } = props
+  const video = useVideoActivity()
+  const [generationError, setGenerationError] = useState('')
+  const generating = video.rows.find(row => row.projectId === project.id && active(row)
+    && row.post?.runId === runId && row.post.scriptId === script.id)
+  const preparing = video.rows.some(row => row.projectId === project.id && row.status === 'Preparing')
+
+  /** Start this saved revision once, or take the author to its in-flight scenes. */
+  async function generate(): Promise<void> {
+    if (generating) return video.show(generating)
+    if (busy || preparing || result.revision == null) return
+    setGenerationError('')
+    try {
+      await video.create(project, {
+        language: templateLanguage(project), searchRunId: null, referenceVideoId: null, researchRunId: null, ideaId: null,
+        campaignPost: { runId, revision: result.revision, scriptId: script.id },
+      }, item.task)
+    } catch (reason) {
+      setGenerationError(errorText(reason))
+    }
+  }
   const search = project.searches.find(s => s.id === result.searchRunId)
   const research = project.ideaResearchRuns.find(r => r.id === result.options?.researchRunId)
   const refs = [...(search?.references ?? []), ...(search?.matches.flatMap(m => m.videos) ?? [])]
@@ -176,12 +210,17 @@ function Post(props: CalendarProps & { item: PlanItem; script: VideoScript }): R
     <article id="plan-post" className="cr-card pl-script">
       <header className="cr-run">
         <Badge>{item.date}</Badge><strong>{item.task}</strong>
-        {editable && !editing && <>
-          {(!published || !item.videoUrl) && <Button disabled={busy} icon={<Pencil size={13} />} onClick={() => edit(true)}>{published ? 'Link video' : 'Edit post'}</Button>}
-          {!published && !item.locked && <Button disabled={busy} icon={<Sparkles size={13} />}
+        {editable && !editing && <div className="cr-run pl-post-actions">
+          {(!published || !item.videoUrl) && <Button disabled={busy || preparing} icon={<Pencil size={13} />} onClick={() => edit(true)}>{published ? 'Link video' : 'Edit post'}</Button>}
+          {!published && !item.locked && <Button disabled={busy || preparing} icon={<Sparkles size={13} />}
             onClick={() => update({ operation: 'regenerateCampaignPost', scriptId: script.id })}>Rewrite this post</Button>}
-        </>}
+          {!published && result.revision != null && <Button variant="primary" icon={<Clapperboard size={15} />}
+            disabled={!generating && (busy || preparing)} onClick={generate}>
+            {generating ? 'View progress' : 'Start generation'}
+          </Button>}
+        </div>}
       </header>
+      <ErrorText>{generationError}</ErrorText>
       {editing && result.options ? <>
         <PostEditor busy={busy} item={item} script={script} options={result.options} cancel={() => edit(false)}
           save={value => update({ operation: 'saveCampaignPost', scriptId: script.id, edit: value })} />

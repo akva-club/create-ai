@@ -4,12 +4,11 @@ import {
   Handshake, HeartHandshake, MapPin, Megaphone, MessagesSquare, MousePointerClick, Newspaper,
   Repeat2, Rocket, RotateCcw, Sprout, Target, type LucideIcon,
 } from 'lucide-react'
-import type { MarketingStrategy, Project, TrendSearch } from '../api/types'
+import type { MarketingStrategy, Project } from '../api/types'
 import { isMusic } from '../briefs/promotion'
-import { compact, euro, pct, shortDate } from '../common/format'
+import { euro } from '../common/format'
 import { Button, ChoiceChip, Section } from '../common/ui'
-import { CopyText, Generate, ResearchLinks, type EvidenceNavigation, type WorkspaceProps } from './controls'
-import { postCount, repeatedTags, sampleFor, trendLabel } from './insights'
+import { CopyText, Generate, type WorkspaceProps } from './controls'
 import { SmartLinks } from './SmartLinks'
 
 /** Highlight a stage of the proposed posting sequence without assigning a date. */
@@ -71,80 +70,6 @@ export function Strategy(props: WorkspaceProps & { openCopy(): void }): ReactNod
       </div>
     </>}
   </div>
-}
-
-/** Separate proposed audiences from same-revision creator and video observations. */
-export function Audience(props: WorkspaceProps & EvidenceNavigation & { openTrends(source: TrendSearch['source']): void }): ReactNode {
-  const { project, data } = props
-  const plan = data.plan?.strategy
-  const brief = project.brief!
-  const sample = sampleFor(project)
-  const comparisons = data.opportunities.filter(page => page.tactics.length)
-  const labels = [...new Set(comparisons.flatMap(page => page.tactics.map(tactic => tactic.label)))]
-  const profiles = new Map(project.searches.filter(search => search.briefRevisionId === brief.id)
-    .flatMap(run => run.matches.map(match => [match.creatorId, match.profile.handle] as const)))
-  const observations = project.audiences.filter(row => profiles.has(row.creatorId)).slice(0, 6)
-  return <>
-    <Section title="Who might be interested">
-      <div className="cr-filters">{[...brief.targetCountries, ...brief.languages].map((value, index) => <span key={index}>{value}</span>)}</div>
-      {plan ? <>
-        <p>{plan.geography}</p>
-        <div className="cr-grid">{plan.audiences.map(audience => <article className="cr-card" key={audience.listeners}>
-          <strong>{audience.listeners}</strong>
-          <p>{audience.motivation}</p><p><span className="label">Channel</span> · {audience.channel}</p>
-          <p className="mk-quote">{audience.hook}</p>
-        </article>)}</div>
-      </> : <Generate {...props} />}
-    </Section>
-    {!!comparisons.length && <Section title="Campaign comparisons">
-      <p className="cr-small">Terms mentioned on inspected public pages. Read the excerpts to check how each tactic was used.</p>
-      <div className="cr-filters">{labels.map(label => <span key={label}>
-        {label} · {comparisons.filter(page => page.tactics.some(tactic => tactic.label === label)).length}/{comparisons.length} pages
-      </span>)}</div>
-      <div className="cr-grid">{comparisons.map(page => <article key={page.captureId} className="cr-card">
-        <a href={page.url} target="_blank" rel="noreferrer">{page.title}</a>
-        <span className="cr-small">{page.channel} · {shortDate(page.observedAt)}</span>
-        {page.tactics.map(tactic => <details key={tactic.label}><summary>{tactic.label}</summary>
-          <p className="mk-quote">{tactic.excerpt}</p></details>)}
-      </article>)}</div>
-    </Section>}
-    <Section title="Saved TikTok evidence">
-      {data.trends.map(row => {
-        const tags = repeatedTags(row.videos).slice(0, 3)
-        return <div className="mk-create" key={row.id}>
-          <div>
-            <strong>{trendLabel(row.search)}</strong>
-            <p className="cr-small">{postCount(row.videos.length)} · {shortDate(row.retrievedAt)} · ScrapeCreators</p>
-            {!!tags.length && <p>{tags.map(([tag]) => tag).join(' ')}</p>}
-          </div>
-          <Button onClick={() => props.openTrends(row.search.source)}>
-            {row.search.source === 'feed' ? 'View feed' : 'View topic'}
-          </Button>
-        </div>
-      })}
-      {sample.size > 0 && <>
-        <p className="cr-small">Video and Creators · {sample.size} videos · {shortDate(sample.date!)} · Repeated tags in this sample do not establish a market trend.</p>
-        <div className="cr-filters">{sample.tags.map(([tag, count]) => <span key={tag}>{tag} · {count} videos</span>)}</div>
-        {sample.references.map(video => <a href={video.url} key={video.url} target="_blank" rel="noreferrer">
-          {video.caption.slice(0, 110) || 'Reference video'} · {compact(video.views)} views
-        </a>)}
-      </>}
-      {!sample.size && !data.trends.some(row => row.videos.length) &&
-        <p className="muted">No videos saved for this brief. Explore a topic or run a search in Video or Creators.</p>}
-      <div className="cr-run">
-        <Button variant="primary" onClick={() => props.openTrends('topic')}>Explore TikTok trends</Button>
-        <ResearchLinks navigate={props.navigate} />
-      </div>
-      {observations.length > 0 && <>
-        <p className="cr-small">Estimated country shares for matched creators. These describe creator audiences only.</p>
-        {observations.map(row => <div key={row.creatorId} className="cr-run">
-          <strong>@{profiles.get(row.creatorId)}</strong>
-          {row.countries.slice(0, 4).map(country => <span key={country.countryCode}>{country.countryCode} · {pct(country.share)}</span>)}
-          <span className="cr-small">{shortDate(row.provenance.retrievedAt)}{row.provenance.isStale && ' · Stale'}</span>
-        </div>)}
-      </>}
-    </Section>
-  </>
 }
 
 const formats = [

@@ -10,6 +10,7 @@ from pydantic import JsonValue
 from backend.core.browser.contracts import navigation_url
 from backend.core.browser.models import PageCapture
 from backend.core.common.text import normalize_text
+from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
 
 
@@ -51,35 +52,52 @@ def result_url(url: str) -> str:
     return url
 
 
-def destinations(links: JsonValue, subject: str = "") -> list[str]:
-    """Validate up to three distinct public pages matching the optional subject."""
-    selected: list[str] = []
-    required = subject_key(subject)
-    if not isinstance(links, list):
-        return selected
-    for link in links[:5]:
-        if not isinstance(link, dict) or not isinstance(url := link.get("url"), str):
-            continue
-        try:
-            if len(url) > 4000:
+class SearchResults:
+    """Keep the viewer's public links and automatic visits on the same validated results."""
+
+    def __init__(self, links: JsonValue, subject: str = "", *, query: str = "") -> None:
+        """Filter redirects, duplicates, unsafe links and unrelated hits before publishing."""
+        self._titles: dict[str, str] = {}
+        required = subject_key(subject)
+        terms = set(re.findall(r"[^\W_]{4,}", normalize_text(query)))
+        if not isinstance(links, list):
+            return
+        for link in links[:10]:
+            if not isinstance(link, dict) or not isinstance(url := link.get("url"), str):
                 continue
-            url = result_url(url)
-            if required and (
-                required not in subject_key(str(link.get("title", "")))
-                and required not in subject_key(unquote(url))
-            ):
+            try:
+                if len(url) > 4000:
+                    continue
+                url = result_url(url)
+                if (
+                    len(url) > 2000
+                    or not url.startswith("https://")
+                    or "\\" in url
+                    or is_search_host(url)
+                    or url in self._titles
+                    or navigation_url(url) != url
+                ):
+                    continue
+            except (ValueError, Error, DomainError):
                 continue
+            title = str(link.get("title", ""))[:200].strip()
+            decoded = unquote(url)
             if (
-                len(url) <= 2000
-                and url.startswith("https://")
-                and "\\" not in url
-                and not is_search_host(url)
-                and url not in selected
-                and navigation_url(url) == url
+                required
+                and required not in subject_key(title)
+                and required not in subject_key(decoded)
             ):
-                selected.append(url)
-        except (ValueError, Error, DomainError):
-            continue
-        if len(selected) == 3:
-            break
-    return selected
+                continue
+            if terms:
+                preview = normalize_text(f"{title} {link.get('snippet', '')} {decoded}")
+                if not any(term in preview for term in terms):
+                    continue
+            self._titles[url] = title or url
+
+    def destinations(self) -> list[str]:
+        """Reserve automatic visits for the first three eligible originals."""
+        return list(self._titles)[:3]
+
+    def event(self) -> JsonObject:
+        """Expose direct public links without forwarding snippets or tracking redirects."""
+        return {"results": [{"url": url, "title": title} for url, title in self._titles.items()]}

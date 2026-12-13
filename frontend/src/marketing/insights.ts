@@ -1,6 +1,8 @@
 import { isMusic } from '../briefs/promotion.ts'
+import { browserFailure } from '../browser/contracts.ts'
 import { countryName } from '../common/format.ts'
-import type { MarketingChannel, MarketingSearch, MarketingStrategy, Opportunity, Project, TrendSearch, TrendVideo } from '../api/types'
+import { tikTokPlaylist } from '../common/tiktok.ts'
+import type { MarketingChannel, MarketingSearch, MarketingStrategy, MarketingTrend, Opportunity, Project, TrendSearch, TrendVideo } from '../api/types'
 
 /** Describe the actual job outcome using only the review cards linked to that search. */
 export function searchStatus(row: MarketingSearch): { text: string; tone: 'info' | 'ok' | 'warn' | 'err' } {
@@ -9,7 +11,10 @@ export function searchStatus(row: MarketingSearch): { text: string; tone: 'info'
     case 'SUCCEEDED': return count
       ? { text: count === 1 ? '1 page found' : count + ' pages found', tone: 'ok' }
       : { text: 'No readable pages found', tone: 'warn' }
-    case 'FAILED': return { text: 'Search failed', tone: 'err' }
+    case 'FAILED': {
+      const reason = browserFailure(row.code)
+      return reason ? { text: reason, tone: 'warn' } : { text: 'Search failed', tone: 'err' }
+    }
     case 'CANCELLED': return { text: 'Search cancelled', tone: 'warn' }
     case 'EXPIRED': return { text: 'Search timed out', tone: 'warn' }
     case 'PAUSED': return { text: 'Search paused', tone: 'warn' }
@@ -20,7 +25,7 @@ export function searchStatus(row: MarketingSearch): { text: string; tone: 'info'
 }
 
 const searches: Record<MarketingChannel, string> = {
-  Playlist: 'playlist curator submit music',
+  Playlist: 'playlist submissions',
   Press: 'music blog new release submissions',
   Community: 'music community Discord Reddit Facebook promotion rules',
   Social: 'music discovery pages TikTok Instagram YouTube submissions',
@@ -52,8 +57,12 @@ export function channelsFor(project: Project): Partial<Record<MarketingChannel, 
 export function queryFor(project: Project, channel: MarketingChannel, market = project.brief?.targetCountries[0] ?? ''): string {
   const b = project.brief
   if (!b) return ''
+  const genre = b.genre.trim().toLowerCase()
   const terms = channel === 'Mentions' ? [project.artist, project.title].filter(Boolean).map(term => `"${term}"`)
-    : [b.genre, b.keywords.find(term => !term.toLowerCase().includes(b.genre.toLowerCase()))]
+    : [b.genre, b.keywords.find(term => {
+      const keyword = term.trim().toLowerCase()
+      return !genre.includes(keyword) && !keyword.includes(genre)
+    })]
   return [...terms, channelsFor(project)[channel], market && countryName(market)]
     .filter(Boolean).join(' ').slice(0, 500)
 }
@@ -89,11 +98,16 @@ function normalizedCaption(text: string): string {
   return text.toLowerCase().normalize('NFC')
 }
 
+/** Match complete hashtags in both the counts and the gallery filter. */
+export function captionTags(caption: string): Set<string> {
+  return new Set(normalizedCaption(caption).match(/#[\p{L}\p{N}_][\p{L}\p{N}\p{M}_\u200c\u200d]*/gu) ?? [])
+}
+
 /** Rank tags by distinct captions containing them, counting each tag once per video. */
 export function repeatedTags(videos: Pick<TrendVideo, 'caption'>[]): [string, number][] {
   const tags = new Map<string, number>()
   for (const video of videos) {
-    for (const tag of new Set(normalizedCaption(video.caption).match(/#[\p{L}\p{N}_][\p{L}\p{N}\p{M}_\u200c\u200d]*/gu) ?? [])) tags.set(tag, (tags.get(tag) ?? 0) + 1)
+    for (const tag of captionTags(video.caption)) tags.set(tag, (tags.get(tag) ?? 0) + 1)
   }
   return [...tags].filter(([, count]) => count > 1).sort((a, b) => b[1] - a[1]).slice(0, 8)
 }
@@ -127,16 +141,31 @@ export function trendSample(videos: TrendVideo[], source: TrendSearch['source'],
   return { videos: matches, tags: repeatedTags(matches) }
 }
 
-/** Compare distinct videos and recurring tags only within the latest saved brief sample. */
-export function sampleFor(project: Project): { tags: [string, number][]; size: number; references: { url: string; caption: string; views: string | null }[]; date?: string } {
-  const research = project.ideaResearchRuns.find(run => run.briefRevisionId === project.brief?.id && run.data?.videos.length)
-  const search = project.searches.find(run => run.briefRevisionId === project.brief?.id && run.references.length)
-  const useResearch = research && (!search || research.createdAt >= search.createdAt)
-  const videos = useResearch ? research.data!.videos : search?.references ?? []
-  const unique = [...new Map(videos.map(video => [video.providerVideoId, video])).values()]
-  return {
-    tags: repeatedTags(unique),
-    size: unique.length, date: useResearch ? research.createdAt : search?.createdAt,
-    references: unique.filter(v => v.url.startsWith('https://')).sort((a, b) => byCount(a.views, b.views)).slice(0, 3),
-  }
+export interface AudienceSample {
+  source: TrendSearch['source'] | 'video' | 'creators'
+  title: string
+  date: string
+  videos: TrendVideo[]
+  tags: [string, number][]
+}
+
+/** Rank distinct public references by exact views without changing the saved run. */
+function referenceSample(source: 'video' | 'creators', date: string, posts: TrendVideo[]): AudienceSample {
+  const videos = tikTokPlaylist(posts).sort((a, b) => byCount(a.views, b.views))
+  const title = source === 'video' ? 'Video research' : 'Creator search'
+  return { source, date, title, videos, tags: repeatedTags(videos) }
+}
+
+/** Keep the current brief's trend pages and latest nonempty research runs separate. */
+export function audienceSamples(project: Project, trends: MarketingTrend[]): AudienceSample[] {
+  const samples: AudienceSample[] = trends.map(row => ({
+    source: row.search.source, title: trendLabel(row.search), date: row.retrievedAt,
+    ...trendSample(row.videos, row.search.source, ''),
+  }))
+  const revision = project.brief?.id
+  const research = project.ideaResearchRuns.find(run => run.briefRevisionId === revision && run.data?.videos.length)
+  const search = project.searches.find(run => run.briefRevisionId === revision && run.references.length)
+  if (research?.data) samples.push(referenceSample('video', research.createdAt, research.data.videos))
+  if (search) samples.push(referenceSample('creators', search.createdAt, search.references))
+  return samples
 }

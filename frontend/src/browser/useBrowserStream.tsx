@@ -3,10 +3,16 @@ import { Bot, MousePointer2 } from 'lucide-react'
 import type { BrowserJob } from '../api/types'
 import { browserObject, browserTarget, parseBrowserJob, pointerPosition, type PointerPosition } from './contracts'
 
+interface SourceIssue {
+  url: string
+  message: string
+}
+
 interface Stream {
   connected: boolean
   activity: string
   searchBlocked: boolean
+  issue: SourceIssue | null
   results: { title: string; url: string }[]
   viewport: ReactNode
 }
@@ -17,6 +23,7 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
   const [image, setImage] = useState('')
   const [cursor, setCursor] = useState<PointerPosition | null>(null)
   const [searchBlocked, setSearchBlocked] = useState(false)
+  const [issue, setIssue] = useState<SourceIssue | null>(null)
   const [connected, setConnected] = useState(false)
   const [activity, setActivity] = useState('')
   const [results, setResults] = useState<{ title: string; url: string }[]>([])
@@ -50,11 +57,17 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
           if (payload.kind === 'pointer') setCursor(pointerPosition(data))
           if (payload.kind === 'navigation' && typeof data.url === 'string') {
             target = browserTarget(data.url)
+            setIssue(null)
+            if (target !== data.url) setResults([])
             setActivity(`Opening ${target}`)
           }
           if (payload.kind === 'scroll') setActivity(`Scrolling · ${target}`)
           if (payload.kind === 'capture') setActivity(`Read · ${data.title || target}`)
-          if (payload.kind === 'source_error' && data.code === 'SEARCH_BLOCKED') setSearchBlocked(true)
+          if (payload.kind === 'source_error' && typeof data.url === 'string' && data.url.startsWith('https://')) {
+            if (typeof data.code === 'string' && data.code.startsWith('SEARCH_')) setSearchBlocked(true)
+            if (typeof data.message === 'string') setIssue({ url: data.url, message: data.message })
+            setActivity(`Could not read · ${browserTarget(data.url)}`)
+          }
           if (payload.kind === 'guidance_received') setActivity('Guidance received; waiting for a safe action boundary.')
           if (payload.kind === 'guidance_applied') setActivity('Guidance applied.')
           if (payload.kind === 'search_results' && Array.isArray(data.results)) {
@@ -89,5 +102,5 @@ export function useBrowserStream(jobId: string | null, attempt: number, setJob: 
       <b><Bot size={15} strokeWidth={2} />Agent</b>
     </span>}
   </div>
-  return { connected, activity, searchBlocked, results, viewport }
+  return { connected, activity, searchBlocked, issue, results, viewport }
 }

@@ -39,14 +39,19 @@ In **Where to share**, pick a channel tag and a flag from the brief, or choose
 no model calls or ScrapeCreators credits.
 Automatic searches inspect at most three candidate URLs on the initial pass.
 The session deadline, recovery rules, navigation limit and egress checks still
-apply. Manual sessions accept guidance from the viewer. When the search ends,
-the live viewer closes. **View Chromium research** reopens the saved captures.
+apply. When a search or page needs verification, select **Open search in your
+browser** or **Open page in your browser** to visit it independently. Copy the
+HTTPS address of a public source, then use **Edit query or paste a link** and
+select **Find opportunities**. Manual sessions accept a new link or query
+directly through **Guide agent**. A completed session stays visible until you
+hide the panel. **View Chromium research** reopens saved captures.
 
 **Search results** opens below the form and updates when the search finishes.
 Use **View results** in the notification to return to the search, **Earlier
 searches** to review another query or **All pages** to filter across searches.
-Each search carries its original retry UUID in `requestKey` and lists the
-review cards for its original URLs in `captureIds`.
+Each search carries its original retry UUID in `requestKey`, its public
+destination in `url`, the job error code in `code` (empty without a failure)
+and the review cards for its original URLs in `captureIds`.
 Repeated URLs share one card so an existing placement stays attached.
 
 Only readable original captures appear as candidates. Each matching brief term
@@ -56,13 +61,24 @@ Pages with no matching signals keep the excerpt under **Show page excerpt**.
 The first visible address may be unrelated to submissions. Fee excerpts are
 unverified. A saved fee is user-confirmed in integer EUR cents. Null means
 unknown and zero means free. Compare tactics on similar-artist and trend pages
-using the quoted source excerpts. Audience also summarizes existing TikTok
-samples for the current brief. These samples cannot establish a market trend.
+using the quoted source excerpts.
+
+## Who to reach
+
+The audience cards show the plan’s suggested groups, channels and motivations.
+Use **Copy** to copy an opening line. **Creator audiences** shows country
+estimates for creators matched to the current brief when available.
+
+**Saved TikTok videos** keeps topic and feed results separate from the latest
+nonempty Video and Creators samples for this brief. Video and Creators show
+distinct posts by view count. Select a hashtag to filter that sample, then
+open a tile to play a post and step through the filtered videos. **All** clears
+the filter. Hashtag counts describe only the selected sample.
 
 ## TikTok trends
 
 Open **TikTok trends** from Marketing, the Trends channel in Opportunities or
-**Saved TikTok evidence** in Audience. The Video and Creators buttons open the
+**Saved TikTok videos** in Who to reach. The Video and Creators buttons open the
 corresponding page of the same release. Navigation and workspace reads never
 start a paid request.
 

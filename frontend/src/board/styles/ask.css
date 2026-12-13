@@ -376,14 +376,17 @@ body:not(:has(.side)) .ask.release-panel:has(.release-chat.opening) {
 .ask.release-panel .release-chat:not(.opening) { margin-top: auto; }
 .ask.release-panel .release-chat:not(.opening):has(.release-log) {
   flex: 1 1 0;
-  min-height: min(280px, 35dvh);
+  min-height: min(280px, 30dvh);
   grid-template-rows: minmax(0, 1fr);
   grid-auto-rows: auto;
 }
 .ask.release-panel .release-chat:not(.opening) .release-log {
   max-height: none;
   align-content: safe end;
-  /* The scrollbar sits on the panel's right edge, with the panel padding as the gap before it. */
+  /* Put the scrollbar on the panel edge and align messages with the pinned brief and composer. */
   margin-right: calc(-1 * var(--padR, 36px));
-  padding-right: calc(var(--padR, 36px) - 6px);
+  padding-right: var(--padR, 36px);
+}
+@media (max-height: 500px) {
+  .ask.release-panel:has(.brief-bar) { padding-block: 8px; gap: 8px; }
 }

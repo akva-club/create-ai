@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browserTarget, pointerPosition } from '../src/browser/contracts.ts'
+import { browserStatus, browserTarget, pointerPosition } from '../src/browser/contracts.ts'
 import { conversationResult, isConversation, parseConversationList, chatContext, isIntakeResponse, paidLink, parseDraftResponse, parseIntakeResponse } from '../src/intake/intake.ts'
 import { parse, EMPTY } from '../src/sessions/persist.ts'
 import type { IntakeMessage } from '../src/api/types.ts'
@@ -37,6 +37,12 @@ assert.deepEqual(parseDraftResponse({ draft }), { draft })
 const research = { jobId: '37c38557-0b53-4d58-ae5a-e95bf49af3c7', target: 'https://www.google.com/search?q=Artist+biography&hl=en', code: '', message: '' }
 assert.equal(browserTarget(research.target), 'Google · Artist biography')
 assert.equal(browserTarget(source.url), source.url)
+assert.equal(browserTarget('https://www.bing.com/search?q=nu%20metal&setlang=en'), 'Bing · nu metal')
+assert.equal(browserStatus({ status: 'FAILED', code: '' }, false, ''), 'Failed')
+assert.equal(browserStatus({ status: 'FAILED', code: 'SEARCH_BLOCKED' }, false, ''), 'Search blocked')
+assert.equal(browserStatus({ status: 'SUCCEEDED', code: '' }, false, ''), 'Completed')
+assert.equal(browserStatus({ status: 'RUNNING', code: '' }, false, ''), 'Inspecting · Connecting…')
+assert.equal(browserStatus({ status: 'RUNNING', code: '' }, false, 'Connection closed'), 'Inspecting · Disconnected')
 assert.deepEqual(pointerPosition({ x: 320, y: 600 }), { left: 25, top: 75 })
 for (const position of [{ x: 1280, y: 0 }, { x: 1, y: -1 }, { x: NaN, y: 1 }, { x: 2, y: '3' }]) {
   assert.equal(pointerPosition(position), null)

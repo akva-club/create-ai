@@ -5,12 +5,12 @@ import { budget, creators, marketing, plan, video, type Summary } from './summar
 import Creators from '../creators/Creators'
 import Budget, { Planner } from '../creators/Budget'
 import { CampaignBudget } from '../creators/budget/CampaignBudget'
-import Video from '../videos/Video'
 import { Loading } from '../common/ui'
 import { HeroArt } from './HeroArt'
 import { FadeText } from './FadeText'
 
 const Plan = lazy(() => import('../campaigns/Plan'))
+const Video = lazy(() => import('../videos/Video'))
 const Marketing = lazy(() => import('../marketing/Marketing'))
 
 export interface Section {
@@ -19,22 +19,23 @@ export interface Section {
   desc: string
   /** Derive the card figures from the saved project; null while it is not loaded. */
   summary(project: Project | null, brief?: ReleaseBrief | BriefRevision | null): Summary
-  Body: ComponentType<{ project: Project; reload(): Promise<void>; accept(project: Project): void; navigate(id: BriefSection): void }>
+  Body: ComponentType<{ project: Project; reload(): Promise<void>; accept(project: Project): void; navigate(id: BriefSection): void; onPlanFocused?(): void }>
 }
 
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
 export const SECTIONS: Section[] = [
   { id: 'creators', title: 'Creators', desc: 'Find TikTok creators who reach your audience.', summary: creators, Body: Creators },
   { id: 'plan', title: 'Content plan', desc: 'Choose what to film and when to post.', summary: plan,
-    Body: ({ project, reload }) => <Suspense fallback={<Loading label="Loading content plan" />}><Plan project={project} reload={reload} /></Suspense> },
+    Body: ({ project, reload, onPlanFocused }) => <Suspense fallback={<Loading label="Loading content plan" />}><Plan project={project} reload={reload} onPlanFocused={onPlanFocused} /></Suspense> },
   { id: 'budget', title: 'Budget', desc: 'Manage your spending and compare creator fees.', summary: budget, Body: Budget },
-  { id: 'video', title: 'Video', desc: 'Find video ideas for your next post.', summary: video, Body: Video },
+  { id: 'video', title: 'Video', desc: 'Turn a post or TikTok idea into a 15-second music video.', summary: video,
+    Body: ({ project, reload }) => <Suspense fallback={<Loading label="Loading video tools" />}><Video project={project} reload={reload} /></Suspense> },
   { id: 'marketing', title: 'Marketing', desc: 'Find places to share your work.', summary: marketing,
     Body: ({ project, navigate }) => <Suspense fallback={<Loading label="Loading marketing tools" />}><Marketing project={project} navigate={navigate} /></Suspense> },
 ]
 
 /** The same page for the card (mini) and for the open section. */
-export function SectionPage({ sec, mini, landed, navigate, project, data, projectId, brief }: { sec: Section; mini?: boolean; landed?: boolean; navigate?(id: BriefSection): void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null }): ReactNode {
+export function SectionPage({ sec, mini, landed, navigate, project, data, projectId, brief, onPlanFocused }: { sec: Section; mini?: boolean; landed?: boolean; navigate?(id: BriefSection): void; project?: ProjectState; data?: Project | null; projectId?: string | null; brief?: ReleaseBrief | BriefRevision | null; onPlanFocused?(): void }): ReactNode {
   const { tiles, peek } = sec.summary(data ?? project?.project ?? null, brief)
   return (
     <div className="sec">
@@ -68,7 +69,7 @@ export function SectionPage({ sec, mini, landed, navigate, project, data, projec
             {project.project && project.project.id === projectId ? (
               <>
                 <CampaignBudget project={project.project} section={sec.id} />
-                <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} accept={project.accept} navigate={navigate} />
+                <sec.Body key={project.project.brief?.id ?? projectId} project={project.project} reload={project.reload} accept={project.accept} navigate={navigate} onPlanFocused={onPlanFocused} />
               </>
             ) : project.error ? (
               <p className="err" role="alert">

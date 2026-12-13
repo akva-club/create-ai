@@ -10,6 +10,7 @@ import type {
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
 import { localDate } from '../common/format'
+import { isTikTokPost } from '../common/tiktok'
 
 export { DomainError } from './errors'
 export { COST } from '../integrations/costs'
@@ -197,12 +198,9 @@ export class ApiClient implements ProjectApi {
     if (state.briefId !== briefId || !Array.isArray(state.searches) || !Array.isArray(state.results)
       || !Array.isArray(state.opportunities) || !Array.isArray(state.links)
       || typeof state.trendWarning !== 'boolean' || (state.plan && typeof state.plan.canUpdateFromTrends !== 'boolean')
-      || !Array.isArray(state.trends) || state.trends.some(row => !Array.isArray(row.videos)
-        || row.videos.some(video => typeof video.caption !== 'string' || !/^https:\/\/www\.tiktok\.com\/@[\w.]*\/video\/\d+$/.test(video.url)
-          || typeof video.providerVideoId !== 'string' || video.url.split('/').pop() !== video.providerVideoId
-          || (video.coverUrl != null && (typeof video.coverUrl !== 'string' || !video.coverUrl.startsWith('https://')))
-          || [video.likes, video.views].some(count => count !== null && !/^\d+$/.test(count))))
-      || state.searches.some(row => typeof row.requestKey !== 'string' || !Array.isArray(row.captureIds)
+      || !Array.isArray(state.trends) || state.trends.some(row => !Array.isArray(row.videos) || !row.videos.every(isTikTokPost))
+      || state.searches.some(row => typeof row.requestKey !== 'string' || typeof row.code !== 'string'
+        || typeof row.url !== 'string' || !/^https:\/\//i.test(row.url) || !Array.isArray(row.captureIds)
         || row.captureIds.some(id => !state.opportunities.some(item => item.captureId === id)))
       || state.opportunities.some(item => !/^https:\/\//i.test(item.url))
       || state.links.some(item => !/^\/api\/marketing\/listen\/[a-f0-9-]+\/$/.test(item.path))) {

@@ -20,6 +20,7 @@
     "check:session": "node scripts/session.check.ts",
     "check:intake": "node scripts/intake.check.ts",
     "check:summary": "node scripts/summary.check.ts",
+    "check:generation": "node scripts/generation.check.ts",
     "check:clip": "node scripts/clip.check.ts"
   },
   "dependencies": {

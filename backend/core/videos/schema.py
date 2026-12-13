@@ -8,7 +8,7 @@ from backend.core.projects.services import owned
 from backend.core.videos.references import ReferenceSample
 from backend.core.videos.renders import RenderRequest
 from backend.core.videos.serialization import job_payload, render_payload, template_payload
-from backend.core.videos.templates import TemplateSource
+from backend.core.videos.templates import CampaignPostSource, TemplateSource
 from backend.core.videos.types import (
     ReferenceOptions,
     TemplateSourceInput,
@@ -38,7 +38,8 @@ class VideosMutation:
     def create_video_template(
         self, info: Info, project_id: strawberry.ID, source: TemplateSourceInput
     ) -> VideoTemplate:
-        """Adapt a research idea, a reference video or the brief into a three-scene template."""
+        """Adapt a saved post, idea, reference video or brief into a three-scene template."""
+        post = source.campaign_post
         template = video_templates().create(
             info.context.request.user,
             project_id,
@@ -48,6 +49,7 @@ class VideosMutation:
                 source.reference_video_id,
                 source.research_run_id,
                 source.idea_id,
+                CampaignPostSource(post.run_id, post.revision, post.script_id) if post else None,
             ),
         )
         return to_api(VideoTemplate, presentation(template_payload(template)))

@@ -188,16 +188,21 @@ export function ReleaseChat({ chat, label, section }: {
     let last = element.scrollTop
     function onScroll(): void {
       if (!element) return
-      // Only scrolling up lets go of the end: content growing under the reader must not.
-      if (element.scrollTop < last - 1) pinned.current = false
-      else if (element.scrollHeight - element.clientHeight - element.scrollTop < 4) pinned.current = true
+      // Collapsing the brief can reduce scrollTop while the last message is still in view.
+      if (element.scrollHeight - element.clientHeight - element.scrollTop < 4) pinned.current = true
+      else if (element.scrollTop < last - 1) pinned.current = false
       last = element.scrollTop
     }
     const observer = new ResizeObserver((): void => {
-      if (pinned.current && !easing.current) element.scrollTop = element.scrollHeight
+      if (!pinned.current || easing.current) return
+      element.scrollTop = element.scrollHeight
+      // Another layout change can arrive before the browser delivers this scroll event.
+      last = element.scrollTop
     })
     element.addEventListener('scroll', onScroll)
     observer.observe(element)
+    // Loading the chat font can rewrap messages without resizing the log itself.
+    for (const message of element.querySelectorAll(':scope > p')) observer.observe(message)
     return (): void => {
       element.removeEventListener('scroll', onScroll)
       observer.disconnect()
@@ -274,7 +279,7 @@ export function ReleaseChat({ chat, label, section }: {
       facts={chat.account.facts} disabled={chat.pending} onSave={chat.saveFacts} />}
     {hasLog && <div className="release-log" role="log" ref={log} aria-label="Release conversation">
       {messages.map((message, index): ReactNode => <p key={index} className={message.role}>
-        <b>{message.role === 'user' ? 'You' : 'Assistant'}</b> {message.content}
+        <b>{message.role === 'user' ? 'You' : 'Assistant'}</b>{message.content}
       </p>)}
       {waiting && (waiting === 'brief'
         ? <Thinking label="Updating the brief" steps={BRIEF_STEPS} />

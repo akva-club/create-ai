@@ -8,7 +8,9 @@ import tempfile
 import uuid
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -16,12 +18,16 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 from pydantic import BaseModel
 
 from backend.core.briefs.models import BriefRevision
+from backend.core.campaigns.assembly import assemble
+from backend.core.campaigns.context import retrieve_context
+from backend.core.campaigns.models import CampaignRun
 from backend.core.common.types import JsonObject
 from backend.core.creators.models import SearchRun
 from backend.core.errors import DomainError
 from backend.core.integrations.ollama import GenerationResult
 from backend.core.projects.models import Project
-from backend.core.tests.test_campaign import BRIEF
+from backend.core.schema import schema
+from backend.core.tests.test_campaign import BRIEF, valid_copy
 from backend.core.uploads.models import Upload
 from backend.core.uploads.services import AudioStorage
 from backend.core.videos.contracts import LyricScenePrompts, SceneCopy, TemplateCopy
@@ -32,7 +38,7 @@ from backend.core.videos.references import ReferenceSample
 from backend.core.videos.rendering import PALETTES, CardRenderer, CardVideo
 from backend.core.videos.renders import RenderRequest, VideoRenders, file_url
 from backend.core.videos.songs import SongProcessor, loudest_start
-from backend.core.videos.templates import TemplateSource, VideoTemplates
+from backend.core.videos.templates import CampaignPostSource, TemplateSource, VideoTemplates
 
 TEXTS = ["Heard this beat in a dream", "One track, one night city", "What do you fall asleep to?"]
 
@@ -242,6 +248,61 @@ class VideoStudioSetup(TestCase):
 
 class VideoTemplateTests(VideoStudioSetup):
     """Generate templates from a base and the brief; save nothing on failure."""
+
+    def test_selected_post_queues_one_batch_from_the_saved_script(self) -> None:
+        """Only the current, owned script reaches the model and a double click cannot requeue it."""
+        plan = assemble(retrieve_context(self.project), valid_copy())
+        run = CampaignRun.objects.create(
+            project=self.project,
+            brief=self.brief,
+            status="OLLAMA",
+            result=plan.model_dump(mode="json"),
+        )
+        item, script = plan.planItems[1], plan.videoScripts[1]
+        generator = TemplateGenerator(template_copy())
+        service = VideoTemplates(generator, self.jobs)
+        query = """mutation($id: ID!, $source: TemplateSourceInput!) {
+            createVideoTemplate(projectId: $id, source: $source) { id data }
+        }"""
+        post = {"runId": str(run.pk), "revision": plan.revision, "scriptId": script.id}
+        variables = {"id": str(self.project.pk), "source": {"language": "en", "campaignPost": post}}
+        with patch("backend.core.videos.schema.video_templates", return_value=service):
+            response = schema.execute_sync(
+                query,
+                variable_values=variables,
+                context_value=SimpleNamespace(request=SimpleNamespace(user=self.user)),
+            )
+        self.assertIsNone(response.errors)
+        template = response.data["createVideoTemplate"]
+        self.assertEqual(
+            template["data"]["campaignPost"], {**post, "date": item.date, "task": item.task}
+        )
+        base = generator.calls[0][0]["base"]
+        self.assertEqual(base["hook"], script.hook)
+        self.assertEqual(base["shots"], script.shots)
+        jobs = self.project.video_jobs.filter(template_id=template["id"], status=JobStatus.QUEUED)
+        self.assertCountEqual(jobs.values_list("scene", flat=True), [0, 1, 2])
+        for revision, script_id, code in (
+            (plan.revision, script.id, "VALIDATION_ERROR"),
+            (plan.revision, "unknown", "VALIDATION_ERROR"),
+            (plan.revision + 1, script.id, "STALE_PLAN"),
+        ):
+            source = CampaignPostSource(str(run.pk), revision, script_id)
+            with self.subTest(source=source), self.assertRaises(DomainError) as error:
+                service.create(
+                    self.user,
+                    self.project.pk,
+                    TemplateSource.validated("en", None, None, None, None, source),
+                )
+            self.assertEqual(error.exception.code, code)
+        self.assertEqual(len(generator.calls), 1)
+
+    def test_post_cannot_be_combined_with_a_reference(self) -> None:
+        """Reject ambiguous sources before attempting generation."""
+        with self.assertRaises(DomainError):
+            TemplateSource.validated(
+                "en", None, "top", None, None, CampaignPostSource(str(uuid.uuid4()), 1, "S1")
+            )
 
     def test_references_are_ranked_by_views(self) -> None:
         """Videos without a view count count in the sample but are not ranked."""

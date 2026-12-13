@@ -31,8 +31,11 @@ export interface MarketingSearch {
   captureIds: string[]
   channel: MarketingChannel
   query: string
+  /** Public destination for opening the submitted search or reference independently. */
+  url: string
   automatic: boolean
   status: string
+  code: string
   message: string
   createdAt: string
   skipped: number

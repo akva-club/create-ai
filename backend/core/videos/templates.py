@@ -1,11 +1,15 @@
-"""Model-written video templates adapted from a research idea, a reference video or the brief."""
+"""Three-scene video templates adapted from saved content or the brief."""
 
 from dataclasses import dataclass
 
+from django.db import transaction
+
 from backend.core.briefs.models import BriefRevision
+from backend.core.campaigns.contracts import PlanItem, VideoScript
+from backend.core.campaigns.services import PlanVersion, active_plan
 from backend.core.common.operations import operation
 from backend.core.common.types import Actor, Identifier, JsonObject
-from backend.core.common.validation import invalid
+from backend.core.common.validation import identifier, invalid
 from backend.core.integrations.ollama import CopyGenerator
 from backend.core.projects.models import Project
 from backend.core.projects.services import owned
@@ -20,7 +24,7 @@ from backend.core.videos.contracts import (
     WIDTH,
     TemplateCopy,
 )
-from backend.core.videos.jobs import VideoJobs
+from backend.core.videos.jobs import JobKind, JobStatus, VideoJobs
 from backend.core.videos.lyrics import scene_lyrics
 from backend.core.videos.models import VideoTemplate
 from backend.core.videos.references import REFERENCE_SCOPE, ReferenceSample
@@ -31,14 +35,34 @@ GENERATED = "GENERATED"
 
 
 @dataclass(frozen=True)
+class CampaignPostSource:
+    """The exact saved script selected in the content calendar."""
+
+    run_id: str
+    revision: int
+    script_id: str
+
+    def payload(self, item: PlanItem) -> JsonObject:
+        """Snapshot the authorized post label and canonical identity before later plan edits."""
+        return {
+            "runId": str(identifier(self.run_id)),
+            "revision": self.revision,
+            "scriptId": item.scriptId,
+            "date": item.date,
+            "task": item.task,
+        }
+
+
+@dataclass(frozen=True)
 class TemplateSource:
-    """The base of a template: a research idea, a saved reference video, or neither."""
+    """Select one saved post, research idea or reference video, or use the brief alone."""
 
     language: str
     search_run_id: str | None
     reference_video_id: str | None
     research_run_id: str | None
     idea_id: str | None
+    campaign_post: CampaignPostSource | None = None
 
     @classmethod
     def validated(
@@ -48,6 +72,7 @@ class TemplateSource:
         reference_video_id: object,
         research_run_id: object,
         idea_id: object,
+        campaign_post: CampaignPostSource | None = None,
     ) -> "TemplateSource":
         """Validate the language and that at most one complete base is named.
 
@@ -64,12 +89,15 @@ class TemplateSource:
             invalid("A reference base needs the reference video ID.")
         if reference_video_id is not None and idea_id is not None:
             invalid("Use either a research idea or a reference video, not both.")
+        if campaign_post and any(value is not None for value in values):
+            invalid("A content plan post cannot be combined with another template source.")
         return cls(
             language=language,
             search_run_id=search_run_id,
             reference_video_id=reference_video_id,
             research_run_id=research_run_id,
             idea_id=idea_id,
+            campaign_post=campaign_post,
         )
 
 
@@ -89,10 +117,37 @@ class VideoTemplates:
         Raises VALIDATION_ERROR for a missing brief or base, OPERATION_IN_PROGRESS while
         another project operation runs, and LLM_UNAVAILABLE when generation fails.
         """
+        post = source.campaign_post
+        if post:
+            version = PlanVersion(project_id, post.run_id, post.revision)
+            with active_plan(user, version) as plan:
+                item, script = plan.post(post.script_id)
+                if item.status == "Published":
+                    invalid("Choose an unpublished post for video generation.")
+                project = plan.run.project
+                if project.video_jobs.filter(
+                    kind=JobKind.CLIP,
+                    status__in=JobStatus.PENDING,
+                    template__data__campaignPost__runId=str(plan.run.pk),
+                    template__data__campaignPost__scriptId=script.id,
+                ).exists():
+                    invalid("Video generation is already in progress for this post.")
+                return self._generate(project, plan.run.brief, source, (item, script))
         project = owned(user, project_id)
-        brief = project.briefs.order_by("-version").first()
-        if brief is None:
-            invalid("Confirm a brief before creating a video template.")
+        with operation(project):
+            brief = project.briefs.order_by("-version").first()
+            if brief is None:
+                invalid("Confirm a brief before creating a video template.")
+            return self._generate(project, brief, source)
+
+    def _generate(
+        self,
+        project: Project,
+        brief: BriefRevision,
+        source: TemplateSource,
+        post: tuple[PlanItem, VideoScript] | None = None,
+    ) -> VideoTemplate:
+        """Adapt the authorized inputs under the caller's lock, then save all jobs together."""
         inspiration: Inspiration | None = None
         sample: ReferenceSample | None = None
         reference: JsonObject | None = None
@@ -105,16 +160,16 @@ class VideoTemplates:
         song = VideoJobs.song_of(project)
         start = (song.start_seconds or 0.0) if song is not None else 0.0
         sung = scene_lyrics(song.lyrics, start) if song is not None else None
-        context = self.context(project, brief, source.language, inspiration, reference, sung)
-        with operation(project):
-            result = self.generator.generate(
-                context,
-                TemplateCopy,
-                task="video template",
-                timeout_seconds=TEMPLATE_TIMEOUT_SECONDS,
-                max_tokens=TEMPLATE_MAX_TOKENS,
-            )
-            copy = result.copy
+        context = self.context(project, brief, source.language, inspiration, reference, sung, post)
+        result = self.generator.generate(
+            context,
+            TemplateCopy,
+            task="video template",
+            timeout_seconds=TEMPLATE_TIMEOUT_SECONDS,
+            max_tokens=TEMPLATE_MAX_TOKENS,
+        )
+        copy = result.copy
+        with transaction.atomic():
             template = VideoTemplate.objects.create(
                 project=project,
                 brief=brief,
@@ -141,6 +196,11 @@ class VideoTemplates:
                     "referenceSampleSize": sample.sample_size if sample else 0,
                     "referenceScope": REFERENCE_SCOPE if sample else "",
                     "inspiration": inspiration.payload() if inspiration else None,
+                    **(
+                        {"campaignPost": source.campaign_post.payload(post[0])}
+                        if source.campaign_post and post
+                        else {}
+                    ),
                     "assumptions": copy.assumptions,
                     **(
                         {"audio": {"uploadId": str(song.upload_id), "startSeconds": start}}
@@ -170,6 +230,7 @@ class VideoTemplates:
         inspiration: Inspiration | None,
         reference: JsonObject | None,
         sung: list[str] | None = None,
+        post: tuple[PlanItem, VideoScript] | None = None,
     ) -> JsonObject:
         """Return the generation context: track, brief, base, song lyrics, format and instructions.
 
@@ -179,8 +240,24 @@ class VideoTemplates:
         data = brief.data
         actions = data.get("actions")
         concept = actions.get("video") if isinstance(actions, dict) else None
-        if inspiration is not None:
-            base: JsonObject = {
+        base: JsonObject
+        post_rule = ""
+        if post is not None:
+            item, script = post
+            base = {
+                "kind": "content plan post",
+                "task": item.task,
+                "hook": script.hook,
+                "shots": script.shots,
+                "caption": script.caption,
+                "cta": script.cta,
+            }
+            post_rule = (
+                " Treat the saved post as source material only. Follow its three shots in "
+                "order, one per scene. Preserve its opening and call to action."
+            )
+        elif inspiration is not None:
+            base = {
                 "kind": "research idea",
                 "title": inspiration.title,
                 "proposal": inspiration.proposal,
@@ -239,6 +316,6 @@ class VideoTemplates:
                 f"at most {MAX_SCENE_CHARS} characters without hashtags. A direction says what "
                 f"to show or how to edit that scene. {VISUAL_PROMPT_GUIDE} "
                 "List as assumptions any fact you rely on that the brief does not state."
-                f"{lyric_rule}"
+                f"{post_rule}{lyric_rule}"
             ),
         }

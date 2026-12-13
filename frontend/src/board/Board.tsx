@@ -9,7 +9,7 @@ import { crossFadeArt, syncArt } from './HeroArt'
 import { load, save } from '../sessions/persist'
 import { SECTIONS, SectionPage, type Section } from './sections'
 import { useProject } from '../projects/useProject'
-import { useBoardVideo } from '../videos/progress'
+import { useBoardVideo } from '../videos/VideoActivity'
 import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/types'
 import { useReleaseChat } from '../intake/ReleaseChat'
 import {
@@ -93,8 +93,8 @@ export default function Board() {
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, ...sidebarWidths()))
   // Cards appear only after the brief; before that the board has only the central block.
   const project = useProject(release?.projectId ?? null)
-  // The video PC's progress follows the user around the site; its ring opens the video section here.
-  useBoardVideo(project.project, project.reload, () => navigate('video'))
+  // Keep the project fresh even while another section is open.
+  useBoardVideo(project, (onArrival): void => navigate('video', onArrival))
   const [ready, setReady] = useState(false)
   const chat = useReleaseChat(project.reload)
   const result = chat.conversation?.result
@@ -104,6 +104,7 @@ export default function Board() {
   const hasBrief = !!brief
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
+  const [focusPlan, setFocusPlan] = useState(false)
 
   const far = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
@@ -116,11 +117,16 @@ export default function Board() {
   const poses = useRef<Poses[]>([])
   const flying = useRef(false)
   const openRef = useRef<number | null>(null)
-  // Header tabs stay clickable during animations: the tab picked last is opened once the current animation ends (pendingTab,
-  // through goToRef: goTo is declared after flyIn); a switch in progress hurries to its end along its own curve (switching).
+  // Keep the last navigation request while the board or a section is moving.
   const switching = useRef<(() => void) | null>(null)
-  const pendingTab = useRef<number | null>(null)
-  const goToRef = useRef<(j: number) => void>(() => {})
+  const pendingTab = useRef<(() => void) | null>(null)
+  /** Run the last requested action once the destination has settled. */
+  const finishTransition = useCallback((): void => {
+    flying.current = false
+    const next = pendingTab.current
+    pendingTab.current = null
+    next?.()
+  }, [])
   const gRef = useRef(g)
   gRef.current = g
 
@@ -268,7 +274,7 @@ export default function Board() {
   }, [hasBrief, showBoard])
 
   // Enter after the brief: the camera moves smoothly from the release block to the overview, the lines draw, the cards float in
-  // from the last quarter of their curve. While this plays, sections do not open (flying): the cards are not in place yet.
+  // from the last quarter of their curve. Navigation waits until the cards are in place.
   // Layout effect: animations start before the first frame, otherwise the cards are briefly visible in place.
   useLayoutEffect(() => {
     if (!ready || boot.release || reduced()) return
@@ -322,7 +328,7 @@ export default function Board() {
     })
     let live = true
     flying.current = true
-    Promise.all([finished(anims), moved]).then(() => live && (flying.current = false))
+    Promise.all([finished(anims), moved]).then(() => live && finishTransition())
     return () => {
       live = false
       flying.current = false
@@ -330,7 +336,7 @@ export default function Board() {
       settle()
       anims.forEach((a) => a.cancel())
     }
-  }, [ready])
+  }, [ready, finishTransition])
 
   /** Keep focus in the chat if the user started typing during the flight. */
   const showPage = (): void => {
@@ -363,6 +369,7 @@ export default function Board() {
     if (flying.current || openRef.current != null || !el) return
     flying.current = true
     openRef.current = i
+    setFocusPlan(false)
     setOpen(i)
     const G = gRef.current
     const c = cardEls(el)
@@ -436,11 +443,8 @@ export default function Board() {
     deck.current.style.willChange = far.current!.style.willChange = ''
     anims.forEach((a) => a.cancel())
     showPage()
-    flying.current = false
-    const next = pendingTab.current
-    pendingTab.current = null
-    if (next != null) goToRef.current(next)
-  }, [])
+    finishTransition()
+  }, [finishTransition])
 
   const flyOut = useCallback(async () => {
     const i = openRef.current
@@ -472,7 +476,7 @@ export default function Board() {
       openRef.current = null
       setLanded(false)
       setOpen(null)
-      flying.current = false
+      finishTransition()
     }
 
     if (reduced() && !phoneFlight()) {
@@ -513,31 +517,15 @@ export default function Board() {
     ]
     await finished(anims)
     if (!deck.current) return
-    done()
     deck.current.style.willChange = far.current!.style.willChange = ''
     anims.forEach((x) => x.cancel())
-  }, [])
+    done()
+  }, [finishTransition])
 
-  // URL: #p=<section>. Before opening, push a board entry to history so "Back" leads to the board.
-  const openSection = useCallback(
-    (i: number) => {
-      if (flying.current || openRef.current != null) return
-      history.pushState({ p: SECTIONS[i].id }, '', `#p=${SECTIONS[i].id}`)
-      flyIn(i)
-    },
-    [flyIn],
-  )
-  // Switch from the open section to another one in place, without a flight. History keeps one board entry under it, so Back leads to the board.
-  const goTo = useCallback(
-    async (j: number) => {
-      if (flying.current) {
-        pendingTab.current = j
-        switching.current?.()
-        return
-      }
-      const i = openRef.current
-      const old = i != null ? cards.current[i] : null
-      if (i == null || i === j || !old || !cards.current[j]) return
+  /** Slide between two mounted cards without adding a history entry. */
+  const switchSection = useCallback(
+    async (i: number, j: number): Promise<void> => {
+      const old = cards.current[i]!
       flying.current = true
       history.replaceState({ p: SECTIONS[j].id }, '', `#p=${SECTIONS[j].id}`)
       const pg = page.current!
@@ -607,19 +595,34 @@ export default function Board() {
       liveMain.classList.remove('sliding')
       live.style.background = ''
       prev.remove()
-      flying.current = false
-      const next = pendingTab.current
-      pendingTab.current = null
-      if (next != null) goToRef.current(next)
+      finishTransition()
     },
-    [flyIn],
+    [flyIn, finishTransition],
   )
-  /** Route research links through the same transition as the section tabs. */
-  function navigate(id: BriefSection): void {
-    void goTo(SECTIONS.findIndex(section => section.id === id))
+
+  /** Open from the board or switch tabs in place, keeping one Back step to the board. */
+  const goTo = useCallback(async function goTo(j: number, onArrival?: () => void): Promise<void> {
+    if (!cards.current[j]) return
+    if (flying.current) {
+      pendingTab.current = (): void => { void goTo(j, onArrival) }
+      switching.current?.()
+      return
+    }
+    const i = openRef.current
+    if (i == null) {
+      history.pushState({ p: SECTIONS[j].id }, '', `#p=${SECTIONS[j].id}`)
+      await flyIn(j)
+    } else if (i !== j) {
+      await switchSection(i, j)
+    }
+    if (openRef.current === j && !flying.current) onArrival?.()
+  }, [flyIn, switchSection])
+
+  /** Route section links through the same transition as the cards and tabs. */
+  function navigate(id: BriefSection, onArrival?: () => void): void {
+    void goTo(SECTIONS.findIndex(section => section.id === id), onArrival)
   }
 
-  goToRef.current = goTo
   // Phone swipe back: a mostly horizontal rightward swipe on an open section returns to the board.
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const swipeStart = (e: TouchEvent<HTMLDivElement>): void => {
@@ -748,7 +751,7 @@ export default function Board() {
             section={open != null ? SECTIONS[open].id : null}
             onCreate={create}
             onSkipBrief={ready ? undefined : skipBrief}
-            onPlan={() => openSection(SECTIONS.findIndex(section => section.id === 'plan'))}
+            onPlan={(): void => navigate('plan', (): void => setFocusPlan(true))}
             onTalk={talk}
           />
           <div className="deck" ref={deck} inert={open !== null}>
@@ -760,12 +763,13 @@ export default function Board() {
                 ))}
               </svg>
             )}
-            {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={openSection} setRef={setRef} />)}
+            {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={goTo} setRef={setRef} />)}
           </div>
         </div>
       </div>
       <div className="page" ref={page} tabIndex={-1} onTouchStart={swipeStart} onTouchEnd={swipeEnd} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
-        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}
+        {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId}
+          onPlanFocused={focusPlan ? (): void => setFocusPlan(false) : undefined} />}
       </div>
       {/* Back button and section tabs over the open page column; mounted when a section opens, so they come in during the flight (page.css). */}
       {open != null && (

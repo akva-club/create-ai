@@ -22,7 +22,7 @@ import {
 } from '../sessions/persist'
 import { DomainError, getApiClient } from '../api/client'
 import CreditsUsage from '../integrations/CreditsUsage'
-import VideoProgressRing from '../videos/VideoProgressRing'
+import VideoProgressPanel from '../videos/VideoProgressPanel'
 
 const WIDE = '(min-width: 1100px)'
 const SIDE_KEY = 'akva:side'
@@ -167,7 +167,7 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
           )}
         </div>
         {/* Credits are an account read: a guest request would fail and restart the session check. */}
-        {signedIn() && <VideoProgressRing />}
+        {signedIn() && <VideoProgressPanel onOpen={(): void => { if (!matchMedia(WIDE).matches) setOpen(false) }} />}
         {signedIn() && <CreditsUsage />}
       </aside>
       {menu && (

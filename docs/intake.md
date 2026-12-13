@@ -48,6 +48,8 @@ the processed prompt. The start date is the day the draft began. `POST /api/inta
 about an existing project, plain messages and standalone profile analysis.
 The finished brief opens with its first post, budget and five cards. Open
 **Estimated budget** for costs and **Plan and sources** for recommendations and evidence.
+After the first follow-up message, **Pinned brief** stays above the conversation.
+Select it to expand or collapse the brief. Returning to the message field collapses it.
 Navigation never starts generation,
 creator outreach, publishing, research or spending.
 
@@ -90,8 +92,9 @@ two seconds. A Spotify credit lookup may change the job ID. The candidate name
 stays out of the brief unless the second search finds matching evidence.
 
 On a worker failure, timeout, cancellation, full queue or lack of matching evidence,
-the response includes a diagnostic `code` and `message`. The app closes the
-viewer and continues immediately from the original provider metadata. Send
+the response includes a diagnostic `code` and `message`. The app keeps the
+last research panel and diagnostic visible while the brief continues from the
+original provider metadata. The user can collapse the panel at any time. Send
 the newest draft token alone or with `researchAction: "skip"` to clear the
 diagnostic. An explicit `retry` requests another search instead. **Skip research**
 during an active search also requests cancellation. These requests neither repeat

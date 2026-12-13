@@ -1,148 +1,92 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { getApiClient } from '../api/client'
-import type { Project, VideoJob } from '../api/types'
+import type { CampaignPostSourceInput, Project, VideoJob, VideoTemplate } from '../api/types'
 
-/** Clip generation of one project, shown above the credits while the user moves around the site. */
+type VideoProject = Pick<Project, 'id' | 'videoJobs' | 'videoTemplates'>
+
+export const SCENE_NAMES = ['Hook', 'Story', 'Question'] as const
+
+export type GenerationStatus = 'Preparing' | 'Queued' | 'Generating' | 'Completed' | 'Failed'
+
 export interface VideoProgress {
   projectId: string
+  templateId: string | null
+  post?: CampaignPostSourceInput
+  title: string
+  status: GenerationStatus
+  delayed?: boolean
   done: number
   total: number
-  finished: boolean
 }
 
-const POLL_MS = 5000
-// The watched project survives page reloads, so a reopened site keeps showing the progress.
-const WATCH_KEY = 'akva:video-watch'
-let watched: string | null = localStorage.getItem(WATCH_KEY)
-let current: VideoProgress | null = null
-// The project the board shows refreshes itself; others are read here.
-let boardProject: string | null = null
-let openHere: (() => void) | null = null
-let openElsewhere: ((projectId: string) => void) | null = null
-const listeners = new Set<() => void>()
-
-function publish(next: VideoProgress | null): void {
-  current = next
-  listeners.forEach((listener) => listener())
+/** A queued or running job still needs updates from the worker. */
+export function pending(job: VideoJob): boolean {
+  return job.status === 'QUEUED' || job.status === 'RUNNING'
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+/** A template request and its queued scenes both count as active work. */
+export function active(row: VideoProgress): boolean {
+  return row.status !== 'Completed' && row.status !== 'Failed'
 }
 
-function stopWatching(): void {
-  watched = null
-  localStorage.removeItem(WATCH_KEY)
+/** Project jobs are newest first. A retry supersedes any previous success for its scene. */
+export function sceneClips(project: VideoProject, template: VideoTemplate): (VideoJob | null)[] {
+  return template.data.scenes.map((_, scene) => project.videoJobs.find(
+    job => job.kind === 'CLIP' && job.templateId === template.id && job.scene === scene,
+  ) ?? null)
 }
 
-const pending = (job: VideoJob): boolean => job.status === 'QUEUED' || job.status === 'RUNNING'
-
-/** The newest clip job of each scene of the newest template. */
-function latestClips(project: Project): VideoJob[] {
-  const template = project.videoTemplates[0]
-  if (!template) return []
-  return template.data.scenes
-    .map((_, scene) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === scene))
-    .filter((job): job is VideoJob => job != null)
-}
-
-/** Open the video section of a project: in place when the board shows it, else by switching releases. */
-export function openVideo(projectId: string): void {
-  if (boardProject === projectId && openHere) openHere()
-  else openElsewhere?.(projectId)
-}
-
-/** Follow the clips of a project from now on, wherever the user goes. */
-export function watchClips(projectId: string): void {
-  watched = projectId
-  localStorage.setItem(WATCH_KEY, projectId)
-}
-
-/**
- * Update the progress from fresh project data. A finished batch keeps its check until an MP4 is made from it;
- * a batch with a failed clip disappears (the error shows next to the scene).
- */
-export function reportProject(project: Project): void {
-  if (project.id !== watched) return
-  const clips = latestClips(project)
-  const template = project.videoTemplates[0]
-  const total = template?.data.scenes.length ?? 0
-  const done = clips.filter((j) => j.status === 'READY').length
-  if (clips.some(pending)) {
-    publish({ projectId: project.id, done, total, finished: false })
-    return
+/** Track a submitted batch immediately, before the next project read. */
+export function queued(projectId: string, template: VideoTemplate): VideoProgress {
+  const { campaignPost, name, scenes } = template.data
+  return {
+    projectId, templateId: template.id, post: campaignPost, title: name,
+    status: 'Queued', done: 0, total: scenes.length,
   }
-  const lastClip = clips.reduce((at, j) => (j.finishedAt && j.finishedAt > at ? j.finishedAt : at), '')
-  const rendered = project.videoRenders.some((r) => r.templateId === template?.id && r.createdAt > lastClip)
-  if (total > 0 && done === total && !rendered) {
-    publish({ projectId: project.id, done, total, finished: true })
-    return
+}
+
+/** Measure actual scene results independently of audio jobs, other templates and previous renders. */
+export function clipProgress(project: VideoProject, template: VideoTemplate): VideoProgress | null {
+  const clips = sceneClips(project, template)
+  const done = clips.filter(job => job?.status === 'READY').length
+  let status: GenerationStatus
+  if (clips.some(job => job && pending(job))) {
+    status = done || clips.some(job => job?.status === 'RUNNING') ? 'Generating' : 'Queued'
+  } else if (clips.some(job => job?.status === 'FAILED')) {
+    status = 'Failed'
+  } else if (clips.length && done === clips.length) {
+    status = 'Completed'
+  } else {
+    return null
   }
-  stopWatching()
-  publish(null)
+  return { ...queued(project.id, template), status, done }
 }
 
-/** The progress to show, null when no clips are being made or were just made. */
-export function useVideoProgress(): VideoProgress | null {
-  return useSyncExternalStore(subscribe, () => current)
+export interface GenerationState {
+  rows: VideoProgress[]
+  notices: VideoProgress[]
 }
 
-/** How the app opens another release's video section; registered once by the app shell. */
-export function useOpenElsewhere(open: (projectId: string) => void): void {
-  const latest = useRef(open)
-  latest.current = open
-  useEffect(() => {
-    openElsewhere = (projectId) => latest.current(projectId)
-    return () => void (openElsewhere = null)
-  }, [])
-}
-
-/** Read the watched project every few seconds unless the board already keeps it fresh. */
-export function useClipWatcher(): void {
-  useEffect(() => {
-    // After a reload, learn at once whether the watched batch is running or finished.
-    if (watched && watched !== boardProject) void getApiClient().project(watched).then(reportProject, () => undefined)
-    const timer = window.setInterval(() => {
-      const id = watched
-      // A finished batch only changes when an MP4 is made, which happens on the board.
-      if (!id || id === boardProject || (current?.finished && current.projectId === id)) return
-      getApiClient()
-        .project(id)
-        .then(reportProject, () => {
-          stopWatching()
-          publish(null)
-        })
-    }, POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [])
-}
-
-/**
- * For the project open on the board: refresh it while the video PC has work, report its clips, and let the ring
- * open its video section in place. Clips already running when it opens are followed too.
- */
-export function useBoardVideo(project: Project | null, reload: () => Promise<void>, openSection: () => void): void {
-  const open = useRef(openSection)
-  open.current = openSection
-  const id = project?.id ?? null
-  useEffect(() => {
-    boardProject = id
-    openHere = () => open.current()
-    return () => {
-      boardProject = null
-      openHere = null
+/** Follow every active batch and announce each transition to a terminal state once. */
+export function updateProgress(state: GenerationState, project: VideoProject): GenerationState {
+  const { rows, notices } = state
+  const finished: VideoProgress[] = []
+  const next = [...rows]
+  const pendingTemplates = new Set(project.videoJobs.filter(job => job.kind === 'CLIP' && pending(job)).map(job => job.templateId))
+  for (const template of project.videoTemplates) {
+    const index = next.findIndex(row => row.templateId === template.id)
+    if (index < 0 && !pendingTemplates.has(template.id)) continue
+    const row = clipProgress(project, template)
+    if (index < 0) {
+      if (row && active(row)) next.push(row)
+    } else if (!row) {
+      next.splice(index, 1)
+    } else if (next[index].delayed || next[index].status !== row.status || next[index].done !== row.done) {
+      if (active(next[index]) && !active(row)) finished.push(row)
+      next[index] = row
     }
-  }, [id])
-  const working = !!project?.videoJobs.some(pending)
-  useEffect(() => {
-    if (!working) return
-    const timer = window.setInterval(() => void reload(), POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [working, reload])
-  useEffect(() => {
-    if (!project) return
-    if (!watched && latestClips(project).some(pending)) watchClips(project.id)
-    reportProject(project)
-  }, [project])
+  }
+  const visible = next.filter(active)
+  const last = finished[0] ?? next.find(row => !active(row))
+  if (last) visible.push(last)
+  if (visible.length === rows.length && visible.every((row, i) => row === rows[i])) return state
+  return { rows: visible, notices: finished.length ? [...notices, ...finished] : notices }
 }

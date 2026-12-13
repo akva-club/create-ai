@@ -24,3 +24,20 @@ body:not(:has(.side)) .account-menu {
   body:not(:has(.side)) .account-provider { flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
   body:not(:has(.side)) .account-provider-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* Keep sign-in above the guest prompt until the board or the sidebar opens. */
+body:not(:has(.side, .has-brief)):has(.ask.intake) .account-menu[data-guest] {
+  inset: 24px 24px auto auto;
+  width: fit-content;
+  max-width: min(280px, calc(100vw - 48px));
+  display: grid;
+  justify-items: end;
+  text-align: right;
+
+  & > p { order: 0; }
+  & .account-skeleton { width: 180px; }
+  & .account-provider {
+    border: 1px solid var(--line-2);
+    &:not(:hover) { background: color-mix(in srgb, var(--surface) 85%, transparent); }
+  }
+}

@@ -73,6 +73,7 @@ TEMPLATE_DATA = fields(
     "scenes": [fields("startSecond endSecond text direction visualPrompt")],
     "reference": VIDEO,
     "audio": fields("uploadId startSeconds"),
+    "campaignPost": fields("runId revision scriptId date task"),
     "inspiration": fields(
         "researchRunId ideaId title proposal hook evidenceIds days generationMode"
     ),

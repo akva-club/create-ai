@@ -46,12 +46,19 @@ export interface ReferenceOptions {
   searchRunId: string | null;
 }
 
+export interface CampaignPostSourceInput {
+  runId: string;
+  revision: number;
+  scriptId: string;
+}
+
 export interface TemplateSourceInput {
   language: string;
   searchRunId: string | null;
   referenceVideoId: string | null;
   researchRunId: string | null;
   ideaId: string | null;
+  campaignPost?: CampaignPostSourceInput | null;
 }
 
 export interface TemplateInspiration {
@@ -84,6 +91,7 @@ export interface VideoTemplateData {
   referenceSampleSize: number;
   referenceScope: string;
   inspiration: TemplateInspiration | null;
+  campaignPost?: CampaignPostSourceInput & { date: string; task: string };
   assumptions: string[];
   /** The song and start the scene texts were matched to; absent until then. */
   audio?: { uploadId: string; startSeconds: number };

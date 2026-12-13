@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from backend.core.briefs.proposals import BriefChanges
 from backend.core.browser.models import PageCapture
-from backend.core.browser.results import destinations
+from backend.core.browser.results import SearchResults
 from backend.core.creators.budget import spendable
 from backend.core.errors import DomainError
 from backend.core.intake.contracts import SourceObservation
@@ -316,13 +316,13 @@ class EstimateTests(SimpleTestCase):
     def test_browser_skips_unrelated_destinations_before_navigation(self) -> None:
         """Use titles and decoded URL slugs to discard unrelated results for named subjects."""
         self.assertEqual(
-            destinations(
+            SearchResults(
                 [
                     {"url": "https://other.example/consent", "title": "Sign in"},
                     {"url": "https://artist.example/Test_Artist"},
                     {"url": "https://news.example/bio", "title": "Test Artist tour"},
                 ],
                 "Test Artist",
-            ),
+            ).destinations(),
             ["https://artist.example/Test_Artist", "https://news.example/bio"],
         )

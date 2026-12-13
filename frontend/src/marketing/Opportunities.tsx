@@ -6,7 +6,7 @@ import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
 import { Badge, Button, Field } from '../common/ui'
 import { euro, shortDate, shortDateTime } from '../common/format'
 import { CopyText, Generate, type WorkspaceProps } from './controls'
-import { DiscoveryForm } from './DiscoveryForm'
+import { DiscoveryForm, type DiscoveryEditor } from './DiscoveryForm'
 import { pitchFor, searchStatus } from './insights'
 import './opportunities.css'
 
@@ -23,7 +23,7 @@ interface OpportunityProps extends WorkspaceProps {
 }
 
 /** Keep progress, any failure detail and the live browser tied to the selected search. */
-function SearchRow({ row }: { row: MarketingSearch }): ReactNode {
+function SearchRow({ row, edit, submitting }: { row: MarketingSearch; edit(): void; submitting: boolean }): ReactNode {
   const { text, tone } = searchStatus(row)
   const active = !TERMINAL_BROWSER_STATES.has(row.status)
   return <div className="mk-search-row">
@@ -35,14 +35,13 @@ function SearchRow({ row }: { row: MarketingSearch }): ReactNode {
       <p>{row.query}</p>
       {row.message && <p className="err" role="alert">{row.message}</p>}
       {row.skipped > 0 && <p className="cr-small">{row.skipped} {row.skipped === 1 ? 'source' : 'sources'} could not be inspected.</p>}
-      {active ? <p className="cr-small">{row.status === 'PAUSED'
+      {active && <p className="cr-small">{row.status === 'PAUSED'
         ? 'Open Chromium to resume or finish this search.'
         : row.automatic ? 'Inspected pages will appear here automatically.'
-        : 'Open Chromium, choose the pages to inspect, then select Finish.'}</p>
-        : !row.captureIds.length && <p className="cr-small">Try a shorter query or paste a direct HTTPS link.</p>}
+        : 'Open Chromium, choose the pages to inspect, then select Finish.'}</p>}
     </div>
-    {/* Unmount the live overlay when the saved results arrive so it cannot cover the cards. */}
-    <BrowserResearch key={active ? 'live' : 'saved'} jobId={row.jobId} automatic={row.automatic} />
+    {!submitting && <BrowserResearch jobId={row.jobId} automatic={row.automatic} url={row.url} finished={!active}
+      onEdit={row.captureIds.length ? undefined : edit} />}
   </div>
 }
 
@@ -135,6 +134,7 @@ function Pages({ row, ...props }: WorkspaceProps & { row?: MarketingSearch }): R
 export function Opportunities({ view, setView, openTrends, ...props }: OpportunityProps): ReactNode {
   const { project, data } = props
   const results = useRef<HTMLElement>(null)
+  const editor = useRef<DiscoveryEditor>(null)
   const [latest, ...history] = data.searches
   const row = view?.jobId === null ? undefined : data.searches.find(item => item.jobId === view?.jobId) ?? latest
   useEffect(() => {
@@ -146,7 +146,7 @@ export function Opportunities({ view, setView, openTrends, ...props }: Opportuni
   }, [view, row?.captureIds.length])
 
   return <>
-    <DiscoveryForm {...props} openTrends={openTrends} />
+    <DiscoveryForm ref={editor} {...props} openTrends={openTrends} />
     {latest || data.opportunities.length ? <section className="cr mk-results" aria-label="Search results" tabIndex={-1} ref={results}>
       <div className="cr-run">
         <h2 className="dr-h">Search results</h2>
@@ -154,7 +154,8 @@ export function Opportunities({ view, setView, openTrends, ...props }: Opportuni
         {row && data.opportunities.length > 0 &&
           <Button onClick={() => setView({ jobId: null })}>All pages ({data.opportunities.length})</Button>}
       </div>
-      {row && <SearchRow key={row.jobId} row={row} />}
+      {row && <SearchRow key={row.jobId} row={row} submitting={props.busy === 'discover'}
+        edit={(): void => editor.current?.edit(row)} />}
       <Pages row={row} {...props} />
       {history.length > 0 && <details className="mk-history">
         <summary><History size={15} aria-hidden /> Earlier searches ({history.length})</summary>

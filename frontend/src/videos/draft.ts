@@ -36,12 +36,14 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   })
 }
 
-/** Resolve when a transaction commits; reject when it fails or aborts. */
+/** Report write failures on abort, when the transaction's error is available. */
 function committed(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-    tx.onabort = () => reject(tx.error ?? new Error('The browser storage transaction was aborted.'))
+    tx.oncomplete = (): void => resolve()
+    tx.onabort = (): void => reject(new Error(
+      'The editor could not write to browser storage. Check free space or open a non-private window.',
+      { cause: tx.error },
+    ))
   })
 }
 

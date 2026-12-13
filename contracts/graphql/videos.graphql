@@ -69,12 +69,19 @@ type ReferenceOptions {
   searchRunId: String
 }
 
+input CampaignPostSourceInput {
+  runId: ID!
+  revision: Int!
+  scriptId: String!
+}
+
 input TemplateSourceInput {
   language: String!
   searchRunId: ID = null
   referenceVideoId: String = null
   researchRunId: ID = null
   ideaId: String = null
+  campaignPost: CampaignPostSourceInput = null
 }
 
 extend type Query {

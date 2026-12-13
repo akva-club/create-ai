@@ -7,6 +7,7 @@ import { Badge, Button, Notices, Stats } from '../common/ui'
 import { humanize, notice, type Notice } from '../common/notices'
 import AudienceCountries from './AudienceCountries'
 import { TikTokImage } from '../common/TikTokImage'
+import { TikTokGallery, TikTokPlayButton } from '../common/TikTokViewer'
 import tiktok from '../common/tiktok.svg'
 
 const DAY = 86_400_000
@@ -85,7 +86,7 @@ function Bio({ text }: { text: string }): ReactNode {
   )
 }
 
-/** Show the most recent row first. Posts open on TikTok without loading players in the search results. */
+/** Show the most recent row first and keep the full sample available for playback. */
 function Videos({ match }: { match: CreatorMatch }): ReactNode {
   const [expanded, setExpanded] = useState(false)
   const { videos, videoProvenance } = match
@@ -116,12 +117,12 @@ function Post({ video }: { video: VideoSnapshot }): ReactNode {
   const views = compact(video.views)
   const likes = compact(video.likes)
   return (
-    <a className="cr-post" href={video.url} target="_blank" rel="noreferrer" title={caption}
-      aria-label={`${caption} · ${views} views · ${likes} likes · Open on TikTok`}>
+    <TikTokPlayButton className="cr-post" video={video} title={caption}
+      aria-label={`Play ${caption} · ${views} views · ${likes} likes`}>
       <TikTokImage url={video.coverUrl}><span dir="auto" className="cr-caption">{caption}</span></TikTokImage>
       <span className="cr-views"><Play size={14} strokeWidth={2.5} />{views}</span>
       <span className="cr-likes"><Heart size={13} />{likes}</span>
-    </a>
+    </TikTokPlayButton>
   )
 }
 
@@ -193,7 +194,7 @@ export default function CreatorProfile({ m, source, audience, saved, full, busy,
     `Profile ${shortDateTime(p.provenance.retrievedAt)}${p.provenance.isCached ? ' (cache)' : ''}`,
     m.videoProvenance ? `videos ${shortDateTime(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : 'videos unavailable',
   ].join(' · ')
-  return (
+  return <TikTokGallery videos={source ? [...m.videos, source] : m.videos}>
     <li className="cr-profile" aria-label={`@${p.handle}`}>
       <header className="cr-profile-head">
         <img src={tiktok} width="23" height="25" alt="TikTok" />
@@ -211,9 +212,9 @@ export default function CreatorProfile({ m, source, audience, saved, full, busy,
       </a>
       <div className="cr-reason">
         <strong title={fit}>{m.contentFitScore.toFixed(0)}/100 fit</strong>
-        {source && <a href={source.url} target="_blank" rel="noreferrer">
-          Watch matching video <ArrowUpRight size={13} aria-hidden />
-        </a>}
+        {source && <TikTokPlayButton video={source}>
+          Watch matching video <Play size={13} aria-hidden />
+        </TikTokPlayButton>}
         {m.matchedDirections.length > 0 && <span>Found via {m.matchedDirections.join(' · ')}</span>}
         {m.videos.length > 0 && <span>{m.videos.length} {m.videos.length === 1 ? 'post' : 'posts'} sampled · Latest {shortDate(m.videos[0].publishedAt)}</span>}
       </div>
@@ -265,5 +266,5 @@ export default function CreatorProfile({ m, source, audience, saved, full, busy,
         </footer>
       </details>
     </li>
-  )
+  </TikTokGallery>
 }

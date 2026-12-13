@@ -41,15 +41,16 @@ See [intake](../docs/intake.md).
 Each account card opens directly from a saved brief. Opening a card never starts
 generation, paid discovery or a Chromium job. Paid actions show their credit cost.
 During AI requests a line moves across the top of the screen and stays visible
-until all pending model requests finish. Video jobs show their own progress line
-while queued or running.
+until all pending model requests finish. The video panel above Credits tracks
+scene generation across projects and opens the corresponding template. A toast
+announces completion once every scene is ready.
 
 | Card | Starting point and optional data |
 | --- | --- |
-| Creators | Set activity and reach filters with presets or custom values. Browse TikTok profiles, recent videos and saved audience reports. Shortlist creators and draft invitations. |
-| Content plan | Choose a goal, resources and cadence for 7, 14 or 30 days. Edit, lock, reschedule or rewrite individual posts. Link published videos and request metrics explicitly. |
+| Creators | Set activity and reach filters, review profiles and saved audience reports, shortlist creators and draft invitations. Play recent posts and the matching video in the same TikTok viewer as Marketing. |
+| Content plan | Choose a goal, resources and cadence for 7, 14 or 30 days. Edit, lock, reschedule or rewrite individual posts. Start video generation from a saved script. Link published videos and request metrics explicitly. |
 | Budget | [Plan a budget](../docs/budget.md), compare packages, simulate outcomes and track payments in integer EUR cents. |
-| Video | Explore the proposed concept and research video descriptions. Templates and rendering are unavailable. |
+| Video | Find ideas from TikTok captions, preview and adjust three scenes, and create a 15-second MP4. Open previous renders or download them from the editor. |
 | Marketing | [Find opportunities](../docs/marketing.md), preview TikTok posts, build a strategy and promotion kit, track pitches and publish smart links. |
 
 | Module | Responsibility |
@@ -67,7 +68,7 @@ while queued or running.
 | `src/briefs/Brief.tsx` | Displays observations, proposed actions, markets and budget |
 | `src/creators/Creators.tsx`, `src/creators/CreatorProfile.tsx`, `src/outreach/Draft.tsx` | Creator search, TikTok profiles, audience, shortlist, and invitation draft |
 | `src/campaigns/Plan.tsx`, `src/creators/Budget.tsx` | Campaign plan and interactive release budget |
-| `src/research/Research.tsx`, `src/videos/Video.tsx` | Video concept and idea research |
+| `src/research/Research.tsx`, `src/videos/` | Idea research, scene previews, audio selection, MP4 render history and timeline editing |
 | `src/marketing/` | On-demand strategy, TikTok previews, source review, promotion kit and listening links |
 | `src/uploads/musicLink.ts` | Music link parsing |
 | `src/integrations/costs.ts` | Provider credit cost estimates |
@@ -92,6 +93,8 @@ npm --prefix frontend run check:persist
 npm --prefix frontend run check:intake
 npm --prefix frontend run check:summary
 npm --prefix frontend run check:budget
+npm --prefix frontend run check:clip
+npm --prefix frontend run check:generation
 ```
 
 Real Google authorization still requires configured credentials and user

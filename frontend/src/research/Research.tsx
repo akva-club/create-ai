@@ -1,18 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Search, Shuffle } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowRight, ChevronDown, Search, Shuffle, SlidersHorizontal } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import type { IdeaResearchRun, Project, ResearchData } from '../api/types'
-import { STATUS_LABEL, compact, pct, shortDate } from '../common/format'
+import { STATUS_LABEL, compact, pct, shortDate, shortDateTime } from '../common/format'
 import { errorText } from '../api/errors'
-import { Badge, Empty, Button, ErrorText, Field, Notices, Section, Select, Stats } from '../common/ui'
+import { Badge, Empty, Button, ChoiceChip, ErrorText, Field, Notices, Section, Select, Stats } from '../common/ui'
 import { notice } from '../common/notices'
-
-export const LANGS = [
-  ['uk', 'Ukrainian'],
-  ['en', 'English'],
-  ['ro', 'Romanian'],
-] as const
-export const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export interface PickedIdea {
   researchRunId: string
@@ -23,7 +16,7 @@ export interface PickedIdea {
 type UseIdea = ((idea: PickedIdea) => void) | null
 
 /** Suggest queries from the brief, then let the user start or regroup research explicitly. */
-export default function Research({ project, reload, onUse }: { project: Project; reload(): Promise<void>; onUse: UseIdea }) {
+export default function Research({ project, reload, onUse }: { project: Project; reload(): Promise<void>; onUse: UseIdea }): ReactNode {
   const brief = project.brief!
   const [queries, setQueries] = useState<string[]>(['', '', ''])
   const [days, setDays] = useState(7)
@@ -45,7 +38,8 @@ export default function Research({ project, reload, onUse }: { project: Project;
   const dupes = new Set(filled).size !== filled.length
   const run: IdeaResearchRun | null = project.ideaResearchRuns.find((r) => r.id === runId) ?? project.ideaResearchRuns[0] ?? null
 
-  const act = async (key: string, f: () => Promise<IdeaResearchRun>) => {
+  /** Select the returned research run and reload its saved results. */
+  const act = async (key: string, f: () => Promise<IdeaResearchRun>): Promise<void> => {
     if (busy) return
     setBusy(key)
     setError(null)
@@ -60,37 +54,41 @@ export default function Research({ project, reload, onUse }: { project: Project;
   }
 
   return (
-    <Section title="Ideas from TikTok captions">
-      <form
-        onSubmit={(e) => {
+    <Section title="Ideas from TikTok captions" className="cr vd-ideas">
+      {brief.actions?.video && <p className="vd-brief">{brief.actions.video}</p>}
+      <form className="vd-search"
+        onSubmit={(e): void => {
           e.preventDefault()
-          act('run', () => getApiClient().runIdeaResearch(project.id, filled, days))
+          if (!filled.length || dupes) return
+          void act('run', (): Promise<IdeaResearchRun> => getApiClient().runIdeaResearch(project.id, filled, days))
         }}
       >
-        <details className="tool-options"><summary>Adjust search terms and dates</summary>
+        <details open={!run}>
+          <summary>
+            <SlidersHorizontal size={16} aria-hidden /> Search settings
+            <span className="cr-small">{days} days</span>
+            <ChevronDown size={16} aria-hidden />
+          </summary>
           <div className="vd-form">
             {queries.map((q, i) => (
-              <Field key={i} label={`Query ${i + 1}`}>
-                <input value={q} maxLength={180} onChange={(e) => setQueries(queries.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i ? 'optional' : 'required'} />
+              <Field key={i} label={`Search term ${i + 1}`}>
+                <input value={q} maxLength={180} onChange={(e): void => setQueries(queries.map((x, j) => (j === i ? e.target.value : x)))} placeholder={i ? 'Optional' : 'Add a search term'} />
               </Field>
             ))}
-            <fieldset className="vd-seg">
-              <legend>Window</legend>
-              {[7, 30].map((d) => (
-                <label key={d}>
-                  <input type="radio" name="days" checked={days === d} onChange={() => setDays(d)} /> {d} days
-                </label>
-              ))}
-            </fieldset>
+          </div>
+          <div className="choice-row" role="group" aria-label="Search period">
+            {[7, 30].map((d) => (
+              <ChoiceChip key={d} group="days" value={d} selected={days === d} choose={(): void => setDays(d)}>{d} days</ChoiceChip>
+            ))}
           </div>
         </details>
-        <div className="dr-bar">
-          <span className="cr-small">
-            {dupes ? 'Queries must be different.' : `Up to ${filled.length} ${filled.length === 1 ? 'credit' : 'credits'}`}
+        <div className="vd-submit">
+          <span className={dupes ? 'pl-missing' : 'cr-small'} aria-live="polite">
+            {dupes ? 'Use different search terms.' : filled.length ? `Up to ${filled.length} ${filled.length === 1 ? 'credit' : 'credits'}` : 'Enter a search term.'}
           </span>
-          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || !filled.length || dupes}>
-            <Search size={14} /> {busy === 'run' ? 'Searching…' : 'Find ideas'}
-          </button>
+          <Button type="submit" variant="primary" icon={<Search size={16} />} busy={busy === 'run' && 'Searching…'} disabled={!!busy || !filled.length || dupes}>
+            Find ideas
+          </Button>
         </div>
       </form>
 
@@ -103,29 +101,25 @@ export default function Research({ project, reload, onUse }: { project: Project;
   )
 }
 
-function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Project; run: IdeaResearchRun; busy: string | null; setRunId(id: string): void; onUse: UseIdea; onRegroup(): void }) {
+/** Select a saved search or regroup its sample without another provider request. */
+function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Project; run: IdeaResearchRun; busy: string | null; setRunId(id: string): void; onUse: UseIdea; onRegroup(): void }): ReactNode {
   const d = run.data
   const current = run.briefRevisionId === project.brief?.id
   return (
     <>
-      <div className="cr-run">
+      <div className="cr-run vd-research-history">
         <Select
           aria-label="Research history"
           value={run.id}
           onChange={setRunId}
-          options={project.ideaResearchRuns.map((r, i) => ({
+          options={project.ideaResearchRuns.map((r) => ({
             value: r.id,
-            label: `${i ? 'Previous version · ' : ''}${when(r.createdAt)} · ${r.days} d · ${STATUS_LABEL[r.status] ?? r.status}${r.data?.parentResearchRunId ? ' · regrouped' : ''}`,
+            label: `${shortDateTime(r.createdAt)} · ${r.days} days · ${STATUS_LABEL[r.status] ?? r.status}${r.data?.parentResearchRunId ? ' · regrouped' : ''}`,
           }))}
         />
-        <Badge status={run.status} />
-        <Badge status={run.generationMode} />
-        <span className="cr-small">
-          {run.creditsCharged} credits
-        </span>
         {!current && <Badge tone="warn">Older brief</Badge>}
         <Button className="cr-filter" icon={<Shuffle size={14} />} busy={busy === 'regroup' && 'Regrouping…'} disabled={!!busy || !current || !d?.videos.length} onClick={onRegroup} title="Regroups the saved videos; no TikTok request">
-          Retry LLM · 0 API credits
+          Regroup · 0 API credits
         </Button>
       </div>
       {!d ? (
@@ -141,7 +135,7 @@ function Run({ project, run, busy, setRunId, onUse, onRegroup }: { project: Proj
 }
 
 /** A RUNNING or FAILED run saved no sample: its data is null, so only its status and error are shown. */
-function RunWithoutData({ run }: { run: IdeaResearchRun }) {
+function RunWithoutData({ run }: { run: IdeaResearchRun }): ReactNode {
   return run.status === 'RUNNING' ? (
     <Empty title="Research is loading">Results appear here when the run finishes.</Empty>
   ) : (
@@ -152,28 +146,38 @@ function RunWithoutData({ run }: { run: IdeaResearchRun }) {
   )
 }
 
-function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: ResearchData; current: boolean; onUse: UseIdea }) {
+/** Show complete proposals and keep the sample audit available alongside them. */
+function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: ResearchData; current: boolean; onUse: UseIdea }): ReactNode {
   return (
     <>
-      <p className="cr-small">
-        Window {shortDate(d.windowStart)} – {shortDate(d.windowEnd)} ({d.sourceTimeFilter}) · {d.stats.returnedRecords} returned, {d.stats.duplicateRecords} duplicates,{' '}
-        {d.stats.excludedUnknownDate} without date, {d.stats.excludedOutsideWindow} outside the window · sample {d.stats.sampleSize} ({d.stats.llmSampleSize} to the model) · authors {d.stats.knownCreatorCount}{' '}
-        known, {d.stats.unknownCreatorCount} videos without author
-        {d.parentResearchRunId && ' · regrouped from saved data'}
-      </p>
-      <ul className="cr-partial">
-        {d.queryResults.map((q) => (
-          <li key={q.query}>
-            <Badge status={q.status} /> “{q.query}” · {q.returnedCount} videos{q.provenance ? ` · fetched ${when(q.provenance.retrievedAt)}` : ''}
-          </li>
-        ))}
+      <details className="vd-sample cr-small">
+        <summary>Search details · {d.stats.sampleSize} videos · {d.stats.knownCreatorCount} creators</summary>
+        <div className="cr-run">
+          <Badge status={run.status} />
+          <Badge status={run.generationMode} />
+          <span>{run.creditsCharged} {run.creditsCharged === 1 ? 'credit' : 'credits'} used</span>
+        </div>
+        <p>
+          {shortDate(d.windowStart)} – {shortDate(d.windowEnd)} ({d.sourceTimeFilter}) · {d.stats.returnedRecords} returned · {d.stats.duplicateRecords} duplicates ·{' '}
+          {d.stats.excludedUnknownDate} without dates · {d.stats.excludedOutsideWindow} outside the window · {d.stats.llmSampleSize} sent to the model · {d.stats.unknownCreatorCount} without an author
+          {d.parentResearchRunId && ' · regrouped from saved data'}
+        </p>
+        <ul className="cr-partial">
+          {d.queryResults.map((q) => (
+            <li key={q.query}>
+              <Badge status={q.status} /> “{q.query}” · {q.returnedCount} videos{q.provenance ? ` · fetched ${shortDateTime(q.provenance.retrievedAt)}` : ''}
+            </li>
+          ))}
+        </ul>
+      </details>
+      {d.partialErrors.length > 0 && <ul className="cr-partial">
         {d.partialErrors.map((e, i) => (
           <li key={`e${i}`}>
             <Badge tone="warn">{notice(e.code).title}</Badge> {e.query ? `“${e.query}”: ` : ''}
             {e.message}
           </li>
         ))}
-      </ul>
+      </ul>}
 
       {d.ideas.length === 0 ? (
         <Empty title="No ideas">The sample had no eligible videos. Try other queries or a 30-day window.</Empty>
@@ -181,11 +185,9 @@ function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: Research
         <ul className="cr-grid">
           {d.ideas.map((idea) => (
             <li key={idea.id} className="cr-card">
-              <p>
-                <Badge>{idea.id}</Badge> <b>{idea.title}</b>
-              </p>
-              <p className="cr-bio">{idea.proposal}</p>
-              <p>Hook: “{idea.hook}”</p>
+              <h3><Badge>{idea.id}</Badge> {idea.title}</h3>
+              <p className="vd-hook">“{idea.hook}”</p>
+              <p>{idea.proposal}</p>
               <Stats
                 items={[
                   ['Score', idea.score],
@@ -216,8 +218,8 @@ function RunData({ run, d, current, onUse }: { run: IdeaResearchRun; d: Research
                 <p className="muted">{d.scoreFormula}</p>
               </details>
               {onUse && (
-                <Button variant="primary" className="vd-use" disabled={!current} onClick={() => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
-                  Use idea
+                <Button variant="primary" className="vd-use" disabled={!current} onClick={(): void => onUse({ researchRunId: run.id, ideaId: idea.id, title: idea.title })}>
+                  Use idea <ArrowRight size={15} aria-hidden />
                 </Button>
               )}
             </li>

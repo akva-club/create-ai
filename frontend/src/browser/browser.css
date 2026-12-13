@@ -1,9 +1,9 @@
 /* Keep the launch action next to its query and show the live browser above the board. */
-.browser-research { position: fixed; z-index: 200; right: 20px; bottom: 20px; width: min(calc(100vw - 40px), 850px); max-height: calc(100dvh - 100px); overflow: auto; padding: 18px; border-radius: 12px; background: var(--card); color: #eee; box-shadow: 0 16px 70px #0009; }
+.browser-research { box-sizing: border-box; position: fixed; z-index: 200; right: 20px; bottom: 20px; width: min(calc(100vw - 40px), 850px); max-height: calc(100dvh - 100px); overflow: auto; padding: 18px; border-radius: 12px; background: var(--card); color: #eee; box-shadow: 0 16px 70px #0009; }
 .browser-launcher { justify-self: start; }
 .browser-hide { float: right; }
 .browser-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 10px; }
-.browser-toolbar input { flex: 1; min-width: 180px; padding: 10px; border: 1px solid #ffffff30; border-radius: 6px; background: #ffffff08; color: inherit; }
+.browser-toolbar input { box-sizing: border-box; flex: 1; min-width: min(230px, 100%); padding: 10px; border: 1px solid #ffffff30; border-radius: 6px; background: #ffffff08; color: inherit; }
 .browser-viewport { position: relative; overflow: hidden; aspect-ratio: 8 / 5; border-radius: 8px; background: #101211; }
 .browser-viewport::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line-2); pointer-events: none; }
 .browser-viewport img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -68,6 +68,11 @@
 }
 .browser-extracted { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .browser-research details { padding-block: 8px; }
+.browser-research summary { cursor: pointer; }
+.browser-research a { color: var(--info); }
+.browser-status { color: var(--muted); font: 12px var(--f-mono); }
+.browser-results { padding: 0; list-style: none; font-size: 13px; }
+.browser-results li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-block: 6px; border-bottom: 1px solid var(--line); }
 
 /* The draft owns the space to the right of the history sidebar. */
 .ask.release-panel:has(> .artist-browser) {
@@ -159,3 +164,9 @@
 @media (max-width: 759px) {
   .browser-research { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: calc(100dvh - 64px); }
 }
+.browser-link { display: inline-flex; gap: 5px; align-items: center; color: var(--info); font-size: 13px; }
+.browser-link:hover { text-decoration: underline; }
+.browser-recovery { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-block: 10px; }
+.browser-issue { display: grid; gap: 6px; margin-block: 12px; font-size: 13px; }
+.browser-research [role=alert] { margin-block: 10px; color: var(--warn); }
+.browser-research .browser-viewport { margin-block: 12px; }

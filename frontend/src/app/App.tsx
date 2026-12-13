@@ -4,7 +4,7 @@ import Board from '../board/Board'
 import { AccountSession } from '../sessions/AccountSession'
 import Sidebar from './Sidebar'
 import { chatOfProject, openChat } from '../sessions/persist'
-import { useOpenElsewhere } from '../videos/progress'
+import { VideoActivityProvider } from '../videos/VideoActivity'
 
 /** Stay above the board and its sliding panels while model requests are in flight. */
 function AiProgress(): ReactNode {
@@ -22,19 +22,21 @@ export default function App() {
     document.body.classList.remove('flying')
     setRun((r) => r + 1)
   }
-  // The progress ring of another release: switch to it and open its video section (the board reads #p= on mount).
-  useOpenElsewhere((projectId) => {
+  /** Switch to the matching release and open Video when its board mounts. */
+  function openElsewhere(projectId: string): void {
     const chat = chatOfProject(projectId)
     if (!chat) return
     go(() => openChat(chat))
     history.replaceState(null, '', `${location.pathname}#p=video`)
-  })
+  }
   return (
     <>
       <AiProgress />
       <AccountSession>
-        <Sidebar onGo={go} />
-        <Board key={run} />
+        <VideoActivityProvider openElsewhere={openElsewhere}>
+          <Sidebar onGo={go} />
+          <Board key={run} />
+        </VideoActivityProvider>
       </AccountSession>
     </>
   )

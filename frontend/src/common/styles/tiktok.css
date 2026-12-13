@@ -1,0 +1,45 @@
+.tiktok-viewer {
+  box-sizing: border-box; width: min(410px, 94vw); max-height: 96dvh;
+  border: none; border-radius: 18px; padding: 0; color: var(--text); overflow-wrap: anywhere;
+  background: var(--surface); box-shadow: var(--lift-shadow); overscroll-behavior: contain;
+}
+.tiktok-viewer::backdrop { background: #000c; }
+.tiktok-viewer :is(header, footer) {
+  display: flex; align-items: center; gap: 9px; padding: 9px 12px; font-size: 13px;
+}
+.tiktok-viewer header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tiktok-viewer button {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  padding: 0; border-radius: 50%; color: var(--text); background: var(--surface-2);
+}
+.tiktok-viewer button:hover:enabled { background: var(--line-2); }
+.tiktok-viewer button:disabled { opacity: .4; cursor: default; }
+.tiktok-viewer header button, .tiktok-viewer footer a { margin-left: auto; }
+.tiktok-viewer footer a { display: inline-flex; gap: 6px; align-items: center; color: var(--text); text-decoration: none; }
+.tiktok-viewer footer a:hover { color: var(--info); }
+.tiktok-viewer > div > p {
+  max-height: 9dvh; overflow-y: auto;
+  font-size: 13px; padding-inline: 14px; margin-top: 10px; white-space: pre-line;
+}
+.tiktok-player {
+  background: black; position: relative; width: 100%;
+  aspect-ratio: 9 / 16; max-height: max(180px, calc(85dvh - 130px));
+}
+.tiktok-player iframe { width: 100%; height: 100%; border: none; display: block; }
+.tiktok-unavailable {
+  position: absolute; inset: 0; isolation: isolate; display: grid; place-items: center;
+  align-content: center; gap: 14px; color: white; text-decoration: none;
+}
+.tiktok-unavailable > img:not([width]) {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1;
+  opacity: .33;
+}
+.tiktok-unavailable strong {
+  display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+  background: #e7244b; border-radius: 9px;
+}
+.tiktok-player .request-line { position: absolute; inset: 0 0 auto; }
+.tiktok-player p {
+  position: absolute; top: 45%; left: 10%; width: 80%; padding: 8px 0; border-radius: 10px;
+  background: #000c; color: white; text-align: center; font-size: 13px; pointer-events: none;
+}

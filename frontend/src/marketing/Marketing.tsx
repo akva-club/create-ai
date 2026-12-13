@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { CircleAlert, CircleCheck, ClipboardList, PenLine, Search, Send, TrendingUp, UsersRound, X } from 'lucide-react'
+import { Toast } from '../common/Toast'
+import { ClipboardList, PenLine, Send, TrendingUp, UsersRound } from 'lucide-react'
 import { DomainError, getApiClient } from '../api/client'
 import type { MarketingWorkspace, Project, TrendSearch } from '../api/types'
 import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
@@ -9,7 +9,8 @@ import { refreshQuota } from '../integrations/quota'
 import type { EvidenceNavigation, WorkspaceAction } from './controls'
 import { Opportunities, type ResultsView } from './Opportunities'
 import { searchStatus } from './insights'
-import { Audience, PromotionKit, Strategy } from './Plan'
+import { Audience } from './Audience'
+import { PromotionKit, Strategy } from './Plan'
 import { Trends } from './Trends'
 import './marketing.css'
 
@@ -28,36 +29,6 @@ const confirmations = {
   publish: 'Smart link published', disable: 'Smart link disabled',
 }
 
-/** Mount above the transformed board so feedback stays centered in the viewport. */
-function MarketingToast({ notice, leaving, dismiss, show }: {
-  notice: Notice
-  /** The toast is fading out after a dismissal (see `useExit`). */
-  leaving: boolean
-  dismiss(): void
-  show(jobId: string): void
-}): ReactNode {
-  const [paused, setPaused] = useState(false)
-  useEffect(() => {
-    if (paused) return
-    const timer = window.setTimeout(dismiss, notice.jobId ? 4500 : 2800)
-    return () => window.clearTimeout(timer)
-  }, [notice, paused, dismiss])
-  const Icon = notice.tone === 'ok' ? CircleCheck : notice.tone === 'info' ? Search : CircleAlert
-  const { jobId } = notice
-  return createPortal(<div className="mk-toast" data-tone={notice.tone} data-leaving={leaving || undefined}
-    onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
-    onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
-    <Icon size={20} aria-hidden />
-    <div>
-      <div role="status">{notice.text}</div>
-      {jobId && <button type="button" onClick={() => show(jobId)}>
-        {notice.tone === 'info' ? 'View progress' : 'View results'}
-      </button>}
-    </div>
-    <button type="button" aria-label="Dismiss notification" onClick={dismiss}><X size={16} aria-hidden /></button>
-  </div>, document.body)
-}
-
 /** Mount only after board navigation. Reads never initiate model or discovery operations. */
 export default function Marketing({ project, navigate }: EvidenceNavigation & { project: Project }): ReactNode {
   const [api] = useState(getApiClient)
@@ -70,6 +41,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   const [notice, setNotice] = useState<Notice | null>(null)
   const dismiss = useCallback((): void => setNotice(null), [])
   const toast = useExit(notice)
+  const toastJob = toast.shown?.jobId
   const [view, setView] = useState<ResultsView | null>(null)
   const revision = project.brief?.id
   const sequence = useRef(0)
@@ -158,7 +130,11 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
     <ToolButtons label="Marketing tools" tools={tabs} active={tab} onSelect={selectTab}
       buttonRefs={{ 'TikTok trends': trendsButton }} />
     {error && <div className="cr-run"><ErrorText>{error}</ErrorText><Button disabled={!!busy} onClick={() => setRefresh(count => count + 1)}>Refresh saved data</Button></div>}
-    {toast.shown && <MarketingToast notice={toast.shown} leaving={toast.leaving} dismiss={dismiss} show={jobId => selectTab('Opportunities', { jobId })} />}
+    {toast.shown && <Toast className="mk-toast" notice={toast.shown} leaving={toast.leaving} dismiss={dismiss}
+      action={toastJob ? {
+        label: toast.shown.tone === 'info' ? 'View progress' : 'View results',
+        run: (): void => selectTab('Opportunities', { jobId: toastJob }),
+      } : undefined} />}
     {!data && !error && <Loading label="Loading marketing tools" />}
     {props && <>
       {tab === 'Opportunities' && <Opportunities {...props} view={view} setView={setView} openTrends={() => openTrends('topic')} />}

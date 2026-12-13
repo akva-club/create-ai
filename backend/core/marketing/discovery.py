@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from django.db.models import Q
 
 from backend.core.briefs.models import BriefRevision
-from backend.core.browser.contracts import BrowserRequest
+from backend.core.browser.contracts import BrowserRequest, navigation_url
 from backend.core.browser.models import PageCapture
 from backend.core.browser.results import original
 from backend.core.common.text import Keywords
@@ -142,7 +142,9 @@ def research(actor: Actor, project: Project, brief: BriefRevision) -> JsonObject
                 "captureIds": sorted(results[row.job_id]),
                 "channel": row.channel,
                 "query": row.job.input["target"],
+                "url": navigation_url(row.job.input["target"]),
                 "status": row.job.status,
+                "code": row.job.error_code,
                 "automatic": row.job.input["automatic"],
                 "message": row.job.error,
                 "createdAt": row.created_at.isoformat(),

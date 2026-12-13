@@ -70,7 +70,7 @@ export function ChoiceChip({ group, value, selected, children, choose }: ChoiceC
 
 interface ToolButtonsProps<T extends string> {
   label: string
-  tools: readonly { id: T; label: string; Icon: LucideIcon }[]
+  tools: readonly { id: T; label: string; Icon: LucideIcon; disabled?: boolean }[]
   active: NoInfer<T>
   onSelect(id: NoInfer<T>): void
   buttonRefs?: Partial<Record<T, Ref<HTMLButtonElement>>>
@@ -79,9 +79,9 @@ interface ToolButtonsProps<T extends string> {
 /** Show every tool and keep the current view intact when its button is pressed again. */
 export function ToolButtons<T extends string>({ label, tools, active, onSelect, buttonRefs }: ToolButtonsProps<T>): ReactNode {
   return <div className="tool-buttons" role="group" aria-label={label}>
-    {tools.map(({ id, label, Icon }) =>
+    {tools.map(({ id, label, Icon, disabled }) =>
       <Button key={id} ref={buttonRefs?.[id]} variant={active === id ? 'primary' : 'ghost'}
-        aria-pressed={active === id} icon={<Icon size={18} aria-hidden />}
+        aria-pressed={active === id} disabled={disabled} icon={<Icon size={18} aria-hidden />}
         onClick={active === id ? undefined : () => onSelect(id)}>
         <span>{label}</span>
       </Button>)}
@@ -183,6 +183,7 @@ export function Select({ value, options, onChange, placeholder, disabled, classN
       else show()
     } else if (e.key === 'Escape' && open) {
       e.preventDefault()
+      e.stopPropagation()
       setOpen(false)
     } else if (e.key === 'Tab') setOpen(false)
   }

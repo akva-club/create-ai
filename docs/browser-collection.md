@@ -6,12 +6,14 @@ public reference. The worker limits automatic visits to matching titles or URL
 slugs plus the reference. The same browser worker,
 session checks, stream and capacity limits apply to both intake and Marketing.
 Chromium requests a dark color scheme and applies automatic dark rendering
-to light pages before streaming. Search capture waits up to six seconds for
+to light pages before streaming. Search capture waits up to twelve seconds for
 visible result links after the initial document loads.
 
 Open **Marketing**, choose a channel and market, review the public query and
 select **Find opportunities**. Automatic mode checks up to three search results
-and then closes. A direct HTTPS reference opens a single page. Uncheck automatic
+and then releases the worker. The panel remains open with the final status,
+saved captures and the last frame while it is available. A direct HTTPS
+reference opens a single page. Uncheck automatic
 inspection to guide the session manually. Use **View Chromium research** to see
 live frames, a cursor labelled `Agent`, source captures and search results.
 The cursor follows the worker's actual mouse movements as it opens a page,
@@ -59,6 +61,8 @@ The broker uses AOF and no eviction. PostgreSQL retains accepted jobs, ordered
 events, control commands, ownership epochs, and outbox publications.
 
 Captured HTML is written atomically under `data/browser/<job-id>/<sha256>.html`.
+Wikipedia articles store the first 80 visible article paragraphs at most
+(`wikipedia-paragraphs-v1`), excluding navigation and page controls.
 YouTube watch pages use the rendered video metadata element
 (`youtube-metadata-v1`), excluding comments and recommendations. If the
 description is in a separate panel, the capture includes the public description
@@ -113,10 +117,21 @@ applies before the first navigation as well as between subsequent actions.
   when the page does not repaint. Scroll events report observed vertical movement.
 
 Artist research submits explicit Google searches. Free-form Marketing queries
-and manual guidance use Bing. Neither switches engines on failure. A verification
-challenge or missing visible results produces `SEARCH_BLOCKED`. When the artist
-job includes an independent reference, the worker records the search failure and
-still inspects that reference. The viewer reports the unavailable search.
+and manual guidance use Bing. Neither switches engines on failure. For automatic
+free-text queries containing words of four or more characters, the worker checks
+up to ten visible results for at least one such term in the title, visible
+snippet or decoded URL before spending the three original page visits.
+
+An access challenge or denial produces `SEARCH_BLOCKED` on a search engine or
+`SOURCE_BLOCKED` on a source. The worker excludes verification pages from
+captures. `SEARCH_NO_RESULTS` indicates an explicit empty response or no eligible
+original URLs. `SEARCH_UNAVAILABLE` indicates missing or unreadable result links.
+When an artist job includes an independent reference, the worker reports the
+search failure and still inspects that reference. Recoverable errors in manual
+mode emit `source_error` with the URL, code and message and return the session
+to `WAITING_FOR_USER` within the original deadline and action budget. The viewer
+can open the public destination in a separate tab and accept a new HTTPS link.
+Cookies and verification state stay in the user's own browser.
 An unavailable capture directory produces `CAPTURE_STORAGE_UNAVAILABLE`.
 The browser job records the error even when [intake](intake.md#artist-research)
 continues the brief automatically with the original metadata.

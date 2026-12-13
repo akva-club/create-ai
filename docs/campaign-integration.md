@@ -75,6 +75,20 @@ script and its date are fixed. An author may attach a full TikTok video URL at
 publication or later. A saved published URL cannot be replaced. Older calendars
 and plans for past briefs are read-only.
 
+## Generate scenes from a post
+
+Select an unpublished post in a completed plan for the current brief and click
+**Start generation**. The video model uses the saved opening, shots, caption
+and call to action. The post stays unchanged. A template request can take up to
+90 seconds. Once queued, scene generation requires a connected video worker.
+
+**View progress** or the panel above **Credits** opens the selected batch in
+**Video → Scenes**. The panel counts finished scenes while you work in other
+projects. A success notification appears once all three clips are ready and
+the status changes to **Completed**. If generation fails, review the failed
+scene in Video and retry it there. Choose the soundtrack and **Create MP4**
+when ready to export.
+
 ## Published results
 
 Saving a link costs no credits. Each explicit results refresh uses the existing

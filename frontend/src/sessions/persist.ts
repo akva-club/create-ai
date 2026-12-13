@@ -149,12 +149,12 @@ export function scopeToUser(userId: string | null): boolean {
 export const signedIn = (): boolean => account !== null
 
 /** Keep public browser drafts separate from every authenticated account's history. */
-function historyKey(): string {
-  return account === null ? HKEY : `${HKEY}:${encodeURIComponent(account)}`
+export function accountKey(key: string): string {
+  return account === null ? key : `${key}:${encodeURIComponent(account)}`
 }
 
 function db(): Store {
-  return (store ??= parseStore(localStorage.getItem(historyKey()), null))
+  return (store ??= parseStore(localStorage.getItem(accountKey(HKEY)), null))
 }
 const current = () => db().chats.find((c) => c.id === db().cur)!
 
@@ -162,7 +162,7 @@ function write() {
   version++
   listeners.forEach((f) => f())
   try {
-    localStorage.setItem(historyKey(), JSON.stringify(store))
+    localStorage.setItem(accountKey(HKEY), JSON.stringify(store))
   } catch {
     // Quota/private mode: the stage just won't survive a reload, the page keeps working.
   }

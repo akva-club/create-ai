@@ -82,9 +82,17 @@ class ReferenceOptions:
 
 
 @strawberry.input
+class CampaignPostSourceInput:
+    run_id: strawberry.ID
+    revision: int
+    script_id: str
+
+
+@strawberry.input
 class TemplateSourceInput:
     language: str
     search_run_id: strawberry.ID | None = None
     reference_video_id: str | None = None
     research_run_id: strawberry.ID | None = None
     idea_id: str | None = None
+    campaign_post: CampaignPostSourceInput | None = None

@@ -1,9 +1,9 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useImperativeHandle, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import {
   AtSign, Clapperboard, Disc3, Earth, Handshake, ListMusic, Newspaper, Radio,
   Search, Send, Share2, TrendingUp, UsersRound, type LucideIcon,
 } from 'lucide-react'
-import type { MarketingChannel } from '../api/types'
+import type { MarketingChannel, MarketingSearch } from '../api/types'
 import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
 import { CountryFlag } from '../common/CountryFlag'
 import { countryName } from '../common/format'
@@ -17,8 +17,15 @@ const icons: Record<MarketingChannel, LucideIcon> = {
   Trends: TrendingUp, Mentions: AtSign,
 }
 
+export interface DiscoveryEditor {
+  edit(search: MarketingSearch): void
+}
+
 /** Build an editable public query from the brief and submit only on explicit request. */
-export function DiscoveryForm({ project, data, busy, save, openTrends }: WorkspaceProps & { openTrends(): void }): ReactNode {
+export function DiscoveryForm({ project, data, busy, save, openTrends, ref }: WorkspaceProps & {
+  openTrends(): void
+  ref: Ref<DiscoveryEditor>
+}): ReactNode {
   const channels = Object.keys(channelsFor(project)) as MarketingChannel[]
   const markets = project.brief!.targetCountries
   const [channel, setChannel] = useState(channels[0])
@@ -27,6 +34,21 @@ export function DiscoveryForm({ project, data, busy, save, openTrends }: Workspa
   const [automatic, setAutomatic] = useState(true)
   const retry = useRef<{ input: string; key: string } | null>(null)
   const active = data.searches.some(row => !TERMINAL_BROWSER_STATES.has(row.status))
+
+  const queryField = useRef<HTMLTextAreaElement>(null)
+  useImperativeHandle(ref, () => ({
+    /** Restore the selected search without submitting it. A pasted link replaces the query. */
+    edit(search: MarketingSearch): void {
+      setChannel(search.channel)
+      setAutomatic(search.automatic)
+      setTarget(search.query)
+      requestAnimationFrame((): void => {
+        queryField.current?.focus({ preventScroll: true })
+        queryField.current?.select()
+        queryField.current?.scrollIntoView({ block: 'center' })
+      })
+    },
+  }), [])
 
   /** A pasted page stays intact when the user changes its channel. */
   function choose(nextChannel: MarketingChannel, nextMarket: string): void {
@@ -73,7 +95,7 @@ export function DiscoveryForm({ project, data, busy, save, openTrends }: Workspa
       </fieldset>
       <div className="mk-query">
         <Field label="Public search query or HTTPS page">
-          <textarea value={target} rows={2} enterKeyHint="search" maxLength={500} required
+          <textarea ref={queryField} value={target} rows={2} enterKeyHint="search" maxLength={500} required
             onChange={event => setTarget(event.target.value.replace(/[\r\n]+/g, ' '))}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.nativeEvent.isComposing) return

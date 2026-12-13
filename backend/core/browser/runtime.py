@@ -16,7 +16,8 @@ from pydantic import JsonValue
 
 from backend.core.browser.contracts import BING_SEARCH, GOOGLE_SEARCH, navigation_url
 from backend.core.browser.frames import FrameStore
-from backend.core.browser.results import destinations
+from backend.core.browser.pages import SEARCH_BARRIER, check_page, check_response, wikipedia_article
+from backend.core.browser.results import SearchResults
 from backend.core.browser.state import SessionState
 from backend.core.common.types import JsonObject
 from backend.core.errors import DomainError
@@ -24,6 +25,8 @@ from backend.core.jobs.models import Job
 from backend.core.jobs.services import finish
 
 VIEWPORT_WIDTH, VIEWPORT_HEIGHT = 1280, 800
+PAGE_ERRORS = {"SOURCE_BLOCKED", "SOURCE_UNAVAILABLE", "PAGE_TOO_LARGE", "UNSAFE_URL"}
+SEARCH_ERRORS = {"SEARCH_BLOCKED", "SEARCH_NO_RESULTS", "SEARCH_UNAVAILABLE"}
 
 
 class BrowserSession:
@@ -114,7 +117,9 @@ class BrowserSession:
         else:
             await route.abort("blockedbyclient")
 
-    async def capture(self, page: Page, *, video: Locator | None = None) -> None:
+    async def capture(
+        self, page: Page, *, video: Locator | None = None, article: Locator | None = None
+    ) -> None:
         """Write verified raw HTML atomically, then register bounded text and provenance."""
         url = navigation_url(page.url)
         if video is not None:
@@ -130,14 +135,26 @@ class BrowserSession:
             )
             raw = markup.encode()
             parser = "youtube-metadata-v1"
+        elif article is not None:
+            markup, text = await article.evaluate_all(
+                r"""nodes => {
+                    const paragraphs = nodes.slice(0, 80).filter(node => node.innerText.trim())
+                    return [paragraphs.map(node => node.outerHTML).join('\n'),
+                        paragraphs.map(node => node.innerText).join('\n')]
+                }"""
+            )
+            raw = markup.encode()
+            parser = "wikipedia-paragraphs-v1"
         else:
             raw = (await page.content()).encode()
             parser = "page-text-v1"
         if len(raw) > 2 * 1024 * 1024:
             raise DomainError("PAGE_TOO_LARGE", "The captured page exceeds two MiB.")
         title = await page.title()
-        if video is None:
+        if video is None and article is None:
             text = await page.locator("body").inner_text(timeout=5000)
+        if not text.strip():
+            raise DomainError("SOURCE_UNAVAILABLE", "The page contained no readable text.")
         if page.url != url:
             raise DomainError("SOURCE_UNAVAILABLE", "The page changed during capture.")
         digest = hashlib.sha256(raw).hexdigest()
@@ -212,23 +229,35 @@ class BrowserSession:
         selector = (
             ":is(#search, #rso, #main) a[href] h3:visible"
             if google
-            else "#b_results h2 a[href]:visible"
+            else ":is(#b_results, main .b_algo) h2 a[href]:visible, "
+            "#b_results .b_algo a[href] h2:visible"
         )
         results = page.locator(selector)
         try:
-            await results.first.wait_for(state="visible", timeout=6000)
+            await results.or_(page.locator(SEARCH_BARRIER)).first.wait_for(
+                state="visible", timeout=12000
+            )
         except PlaywrightTimeoutError as error:
+            await check_page(page, search=True)
             raise DomainError(
-                "SEARCH_BLOCKED", "The search engine returned no visible results."
+                "SEARCH_UNAVAILABLE", "The search page did not display readable results in time."
             ) from error
         await self.review(page, results)
+        await check_page(page, search=True)
         links: JsonValue = await results.evaluate_all(
-            "nodes => nodes.slice(0, 5).map(node => "
-            "({title: node.innerText.trim().slice(0, 200), url: node.closest('a').href}))"
+            """nodes => nodes.slice(0, 10).map(node => {
+                const snippet = node.closest('.b_algo')?.querySelector('.b_caption p')
+                return {
+                    title: node.innerText.trim().slice(0, 200),
+                    url: node.closest('a').href,
+                    snippet: snippet?.checkVisibility({visibilityProperty: true})
+                        ? snippet.innerText.slice(0, 350) : ''
+                }
+            })"""
         )
         if not links:
             raise DomainError(
-                "SEARCH_BLOCKED", "The search engine returned no extractable results."
+                "SEARCH_UNAVAILABLE", "Chromium could not read links on the search page."
             )
         return links
 
@@ -242,35 +271,63 @@ class BrowserSession:
             response = await page.goto(url, wait_until="domcontentloaded", timeout=20000)
         except PlaywrightTimeoutError as error:
             raise DomainError("SOURCE_UNAVAILABLE", "The page took too long to open.") from error
+        except Error as error:
+            if self.requested_stop or page.is_closed():
+                raise
+            raise DomainError("SOURCE_UNAVAILABLE", "Chromium could not open this page.") from error
+        if response is None:
+            raise DomainError("SOURCE_UNAVAILABLE", "The source did not return a page.")
         google = url.startswith(GOOGLE_SEARCH)
-        if google and (
-            page.url.startswith(("https://www.google.com/sorry/", "https://consent.google.com/"))
-            or (response is not None and response.status in {403, 429})
-        ):
-            raise DomainError("SEARCH_BLOCKED", "Google requires verification to show results.")
-        if response is None or response.status >= 400:
-            raise DomainError("SOURCE_UNAVAILABLE", "The source did not return a successful page.")
-        if google or url.startswith(BING_SEARCH):
+        search = google or url.startswith(BING_SEARCH)
+        check_response(page.url, response.status, search=search)
+        if search:
             links = await self.search_links(page, google)
-            await self.capture(page)
-            await database_sync_to_async(self.state.emit)("search_results", {"results": links})
-            return destinations(
-                links, self.current.input.get("subject", "") if self.current else ""
+            request = self.current.input if self.current else {}
+            results = SearchResults(
+                links,
+                request.get("subject", ""),
+                query=target if request.get("automatic") and target != url else "",
             )
-        video = None
-        if page.url.startswith("https://www.youtube.com/watch?"):
+            destinations = results.destinations()
+            if not destinations:
+                raise DomainError("SEARCH_NO_RESULTS", "No public result matched the search terms.")
+            await self.capture(page)
+            await database_sync_to_async(self.state.emit)("search_results", results.event())
+            return destinations
+        video = article = None
+        if wikipedia_article(page.url):
+            article = page.locator(
+                "#mw-content-text .mw-parser-output > p:visible, "
+                "#mw-content-text .mw-parser-output > section > p:visible"
+            )
+            content = article
+        elif page.url.startswith("https://www.youtube.com/watch?"):
             video = page.locator("ytd-watch-metadata, #above-the-fold").first
             content = video.locator("h1:visible, #description:visible")
-            await content.first.wait_for(timeout=6000)
         else:
             content = page.locator("h1:visible, h2:visible, p:visible")
+        if video is not None or article is not None:
+            try:
+                await content.first.wait_for(timeout=6000)
+            except PlaywrightTimeoutError as error:
+                await check_page(page, search=False)
+                raise DomainError("SOURCE_UNAVAILABLE", "The page content did not load.") from error
         await self.review(page, content)
-        await self.capture(page, video=video)
+        await check_page(page, search=False)
+        await self.capture(page, video=video, article=article)
         return None
+
+    async def report_failure(self, target: str, error: DomainError) -> None:
+        """Expose a skipped page and its public reason without persisting challenge content."""
+        await database_sync_to_async(self.state.emit)(
+            "source_error",
+            {"url": navigation_url(target), "code": error.code, "message": error.message},
+        )
 
     async def inspect_results(self, page: Page, urls: list[str]) -> None:
         """Visit original sources inside the existing sandbox, reporting partial failures."""
         completed = 0
+        blocked = 0
         for url in urls:
             if not await self.wait_for_action():
                 return
@@ -278,17 +335,18 @@ class BrowserSession:
                 await self.navigate(page, url)
                 completed += 1
             except DomainError as error:
-                if error.code not in {"UNSAFE_URL", "SOURCE_UNAVAILABLE", "PAGE_TOO_LARGE"}:
+                if error.code not in PAGE_ERRORS:
                     raise
-                await database_sync_to_async(self.state.emit)(
-                    "source_error", {"url": url, "code": error.code}
-                )
+                blocked += int(error.code == "SOURCE_BLOCKED")
+                await self.report_failure(url, error)
             except Error:
                 if self.requested_stop:
                     return
                 await database_sync_to_async(self.state.emit)(
                     "source_error", {"url": url, "code": "BROWSER_UNAVAILABLE"}
                 )
+        if urls and blocked == len(urls):
+            raise DomainError("SOURCE_BLOCKED", "All selected pages denied access to Chromium.")
         if not completed:
             raise DomainError("SOURCE_UNAVAILABLE", "No original result could be inspected.")
 
@@ -307,23 +365,15 @@ class BrowserSession:
         """Apply guidance at action boundaries; SessionState owns the durable navigation budget."""
         if not await self.wait_for_action():
             return
-        reference = (
-            self.current.input.get("reference") if self.current and self.current.input else None
-        )
-        try:
-            results = await self.navigate(page, target)
-        except DomainError as error:
-            if not reference or error.code not in {
-                "SEARCH_BLOCKED",
-                "PAGE_TOO_LARGE",
-                "SOURCE_UNAVAILABLE",
-            }:
-                raise
-            await database_sync_to_async(self.state.emit)(
-                "source_error", {"url": navigation_url(target), "code": error.code}
-            )
-            results = []
         if self.current and self.current.input and self.current.input.get("automatic"):
+            reference = self.current.input.get("reference")
+            try:
+                results = await self.navigate(page, target)
+            except DomainError as error:
+                if not reference or error.code not in SEARCH_ERRORS | PAGE_ERRORS:
+                    raise
+                await self.report_failure(target, error)
+                results = []
             if reference:
                 results = list(dict.fromkeys([reference, *(results or [])]))[:3]
             if results is not None:
@@ -331,18 +381,27 @@ class BrowserSession:
             if not self.requested_stop:
                 self.outcome = Job.Status.SUCCEEDED
             return
-        await database_sync_to_async(self.state.status)(Job.Status.WAITING)
+        await self.manual_step(page, target)
         while await self.wait_for_action():
             guidance = await database_sync_to_async(self.state.next_guidance)()
             if guidance is not None:
                 key, next_target = guidance
                 await database_sync_to_async(self.state.applied)(key)
-                await self.navigate(page, next_target)
-                await database_sync_to_async(self.state.status)(Job.Status.WAITING)
+                await self.manual_step(page, next_target)
                 await database_sync_to_async(self.state.completed)(key)
             else:
                 await database_sync_to_async(self.state.status)(Job.Status.WAITING)
             await asyncio.sleep(0.5)
+
+    async def manual_step(self, page: Page, target: str) -> None:
+        """Keep guided research open for another reference after a recoverable page failure."""
+        try:
+            await self.navigate(page, target)
+        except DomainError as error:
+            if error.code not in SEARCH_ERRORS | PAGE_ERRORS:
+                raise
+            await self.report_failure(target, error)
+        await database_sync_to_async(self.state.status)(Job.Status.WAITING)
 
     async def run(self) -> None:
         """Own one browser lifetime, propagate explicit failures, and clean every resource."""

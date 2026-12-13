@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from backend.core.briefs.models import BriefRevision
 from backend.core.browser.models import PageCapture
-from backend.core.browser.results import destinations
+from backend.core.browser.results import SearchResults
 from backend.core.browser.runtime import BrowserSession
 from backend.core.common.operations import operation
 from backend.core.common.types import JsonObject
@@ -393,6 +393,11 @@ class MarketingTests(TestCase):
         result = self.send(search).json()
         self.assertEqual(len(result["searches"]), 1)
         self.assertEqual(result["searches"][0]["requestKey"], search["key"])
+        self.assertEqual(result["searches"][0]["code"], "")
+        self.assertEqual(
+            result["searches"][0]["url"],
+            "https://www.bing.com/search?q=house%20music%20press&setlang=en",
+        )
         self.assertEqual(result["searches"][0]["captureIds"], [])
         self.assertEqual(self.send({**search, "channel": "Brand"}).status_code, 409)
         job = Job.objects.get()
@@ -575,7 +580,7 @@ class InspectionTests(SimpleTestCase):
         url = "https://music.example.org/"
         wrapped = "https://www.bing.com/ck/a?u=a1" + base64.urlsafe_b64encode(url.encode()).decode()
         self.assertEqual(
-            destinations(
+            SearchResults(
                 [
                     {"url": link}
                     for link in [
@@ -586,11 +591,16 @@ class InspectionTests(SimpleTestCase):
                         "https://bing.com/search",
                     ]
                 ]
-            ),
+            ).destinations(),
             [url],
         )
         self.assertEqual(
-            len(destinations([{"url": f"https://example.org/{i}"} for i in range(5)])), 3
+            len(
+                SearchResults(
+                    [{"url": f"https://example.org/{i}"} for i in range(5)]
+                ).destinations()
+            ),
+            3,
         )
 
     async def test_partial_automatic_inspection(self) -> None:

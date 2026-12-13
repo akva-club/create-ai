@@ -25,7 +25,7 @@ function GoogleIcon(): ReactNode {
   </svg>
 }
 
-/** Restore account scope and start Google OAuth directly from the sidebar while keeping the board public. */
+/** Restore account scope and start Google OAuth while keeping the board public. */
 export function AccountSession({ children }: { children: ReactNode }): ReactNode {
   const [api] = useState(getApiClient)
   const [session, setSession] = useState<SessionState | null>(null)
@@ -141,7 +141,7 @@ export function AccountSession({ children }: { children: ReactNode }): ReactNode
 
   return <>
     <Fragment key={`${scope ?? 'guest'}:${synced}`}>{children}</Fragment>
-    <aside ref={menu} className="account-menu" aria-label="Account">
+    <aside ref={menu} className="account-menu" data-guest={scope === null || undefined} aria-label="Account">
       {session?.user ? <>
         <span>{session.user.displayName || session.user.email}</span>
         <button className="btn-ghost" disabled={signingOut} onClick={signOut}>Sign out</button>

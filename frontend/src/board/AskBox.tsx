@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Paperclip, Square } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowUp, ChevronDown, Paperclip, Pin, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, BriefSection, ReleaseBrief } from '../api/types'
@@ -40,7 +40,8 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   const [uploading, setUploading] = useState(false)
   const [fileError, setFileError] = useState('')
   const [badCover, setBadCover] = useState<string | null>(null)
-  // Phone only: with a conversation under it, the brief folds to a bar and opens over the chat.
+  const briefId = useId()
+  const briefBar = useRef<HTMLButtonElement>(null)
   const [briefOpen, setBriefOpen] = useState(false)
   const request = useRef<AbortController | null>(null)
   // The song file the current brief is built from, shown as the first chat message in place of a link.
@@ -104,7 +105,10 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
         setDraft(step.draft)
         if (step.draft.promotion === null) return
         const search = step.draft.research
-        if (search || !step.draft.source.artistSources?.length) setBrowser(search?.code ? null : search)
+        if (search) setBrowser(search)
+        else if (!step.draft.source.artistSources?.length) {
+          setBrowser(previous => previous?.code ? previous : null)
+        }
         const waiting = step.draft.waiting === 'lyrics'
         if (search && !search.code || waiting) {
           // A disconnected or collapsed viewer must not stall the draft; a transcript takes longer than a page.
@@ -246,14 +250,22 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     </form>
   )
 
-  // Typing in the chat folds the brief details so the conversation keeps its height.
+  /** Give the conversation its full height when the user returns to the composer. */
   const foldBrief = (event: FocusEvent<HTMLElement>): void => {
     if (!(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)) return
     setBriefOpen(false)
     event.currentTarget.querySelectorAll<HTMLDetailsElement>('.brief details[open]').forEach((d) => { d.open = false })
   }
 
-  return <section className={`ask release-panel${briefOpen ? ' brief-open' : ''}`} aria-label="Release" onFocus={foldBrief}>
+  /** Close the pinned brief without also closing the board section beside it. */
+  function dismissBrief(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Escape' || !briefOpen) return
+    event.stopPropagation()
+    setBriefOpen(false)
+    briefBar.current?.focus()
+  }
+
+  return <section className="ask release-panel" aria-label="Release" onFocus={foldBrief}>
     <div className="ask-bg" aria-hidden />
     <div className="ask-head">
       <div className="cover" aria-hidden>
@@ -266,11 +278,17 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
         <p className="label">{[release.source, release.artist ?? (release.artistHint ? release.artistHint : null)].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
-    <div className="brief-fold">
-      {brief && <button type="button" className="brief-bar" aria-expanded={briefOpen} onClick={(): void => setBriefOpen(!briefOpen)}>
-        <span>{brief.freeText}</span><ChevronDown size={18} aria-hidden />
+    <div className="brief-fold" onKeyDown={dismissBrief}>
+      {brief && <button type="button" className="brief-bar" ref={briefBar} aria-controls={briefId}
+        aria-expanded={briefOpen} onClick={(): void => setBriefOpen(!briefOpen)}>
+        <Pin size={18} aria-hidden />
+        <span className="brief-caption">
+          <strong>Pinned brief</strong>
+          {!briefOpen && <span aria-hidden>{brief.freeText}</span>}
+        </span>
+        <ChevronDown size={18} aria-hidden />
       </button>}
-      <div className="intake-result">
+      <div className="intake-result" id={briefId}>
         {brief ? <Brief brief={brief} source={result?.source} budget={project.project?.budget} /> : !project.error && (
           project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
         )}

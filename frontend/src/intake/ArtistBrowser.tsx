@@ -33,7 +33,7 @@ function ResearchPanel({ search, sources, mode, setMode }: {
 
   const label = sources.length ? 'Reviewed' : finished ? 'Ended' : error ? 'Disconnected' : !connected ? 'Connecting' :
     job?.status === 'QUEUED' ? 'Queued' : job?.status === 'PAUSED' ? 'Paused' : 'Live'
-  const address = job?.message || (!finished && activity) || browserTarget(search.target)
+  const address = activity || browserTarget(search.target)
   const panel = <section className="artist-browser" aria-label="Artist research browser">
     <header>
       <Globe size={17} aria-hidden />
@@ -45,7 +45,9 @@ function ResearchPanel({ search, sources, mode, setMode }: {
         onClick={(): void => setMode('collapsed')}><PanelRightClose size={17} /></button>
     </header>
     <div className="artist-address" title={address} role="status">{address}</div>
-    {searchBlocked && <p className="small muted">Google search was unavailable for this request.</p>}
+    {search.message || job?.message
+      ? <p className="small muted" role="status">{search.message || job?.message}</p>
+      : searchBlocked && <p className="small muted">Google search was unavailable for this request.</p>}
     <div className="artist-frame">
       {viewport || <span className="muted">{finished ? 'No frame received' : error ? 'Stream unavailable' : 'Waiting for Chromium…'}</span>}
     </div>

@@ -110,33 +110,6 @@
   .has-brief .ask-head h1 { font-size: 19px; }
   .has-brief .ask .label { font-size: 11px; }
   .has-brief .release-log { max-height: 15dvh; }
-  /* Once the chat has messages, the brief folds to a one-line bar; opened, it lies over the chat instead of pushing it. */
-  .has-brief .ask.release-panel:has(.release-log) .brief-fold { display: block; position: relative; z-index: 2; flex: none; }
-  .has-brief .ask.release-panel:has(.release-log) .brief-bar { display: flex; }
-  .has-brief .ask.release-panel:has(.release-log) .intake-result {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-    right: 0;
-    box-sizing: border-box;
-    max-height: 60dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 14px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--well);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-    transform-origin: top;
-    transition: opacity 0.22s var(--ease), transform 0.22s var(--ease), visibility 0s;
-  }
-  .has-brief .ask.release-panel:has(.release-log):not(.brief-open) .intake-result {
-    visibility: hidden;
-    opacity: 0;
-    transform: translateY(-8px) scaleY(0.96);
-    pointer-events: none;
-    transition: opacity 0.18s var(--ease), transform 0.18s var(--ease), visibility 0s 0.18s;
-  }
   /* Clear the fixed sidebar toggle on full-width pages. */
   .hero-top { padding-left: 32px; }
 }

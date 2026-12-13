@@ -11,9 +11,34 @@ export function browserObject(value: unknown): value is Record<string, unknown> 
 
 /** Show the readable query in the address bar without exposing URL encoding or tracking parameters. */
 export function browserTarget(target: string): string {
-  if (!target.startsWith('https://www.google.com/search?')) return target
+  const engine = target.startsWith('https://www.google.com/search?') ? 'Google'
+    : target.startsWith('https://www.bing.com/search?') ? 'Bing' : null
+  if (!engine) return target
   const query = new URL(target).searchParams.get('q')
-  return query ? `Google · ${query}` : target
+  return query ? `${engine} · ${query}` : target
+}
+
+const LABELS: Record<BrowserJob['status'], string> = {
+  QUEUED: 'Queued', RUNNING: 'Inspecting', WAITING_FOR_USER: 'Waiting for your input', PAUSED: 'Paused',
+  FAILED: 'Failed', SUCCEEDED: 'Completed', CANCELLED: 'Cancelled', EXPIRED: 'Timed out',
+}
+
+/** Give the search history and the browser panel the same actionable failure label. */
+export function browserFailure(code: string): string | undefined {
+  switch (code) {
+    case 'SEARCH_BLOCKED': return 'Search blocked'
+    case 'SOURCE_BLOCKED': return 'Access blocked'
+    case 'SEARCH_NO_RESULTS': return 'No matches'
+    case 'SEARCH_UNAVAILABLE': return 'Results unavailable'
+  }
+}
+
+/** A terminal browser closes its stream normally, even when the search failed. */
+export function browserStatus({ status, code }: Pick<BrowserJob, 'status' | 'code'>, connected: boolean, error: string): string {
+  if (status === 'FAILED') return browserFailure(code) ?? LABELS.FAILED
+  const label = LABELS[status]
+  if (TERMINAL_BROWSER_STATES.has(status)) return label
+  return `${label} · ${connected ? 'Live' : error ? 'Disconnected' : 'Connecting…'}`
 }
 
 export interface PointerPosition { left: number; top: number }

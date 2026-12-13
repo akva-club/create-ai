@@ -1,26 +1,48 @@
 import assert from 'node:assert/strict'
 import type { MarketingSearch, MarketingStrategy, Opportunity, Project, TrendVideo } from '../src/api/types'
-import { channelsFor, pitchFor, queryFor, repeatedTags, sampleFor, searchStatus, trendLabel, trendSample } from '../src/marketing/insights.ts'
+import { tikTokAuthor, tikTokPlaylist } from '../src/common/tiktok.ts'
+import { audienceSamples, captionTags, channelsFor, pitchFor, queryFor, repeatedTags, searchStatus, trendLabel, trendSample } from '../src/marketing/insights.ts'
+
+const posts: TrendVideo[] = ['0', '9007199254740992', '9007199254740993', null].map((likes, index) => ({
+  providerVideoId: String(index + 1), url: 'https://www.tiktok.com/@artist/video/' + (index + 1),
+  likes, coverUrl: null, views: null, publishedAt: null, caption: ['#House #HOUSE', 'Night #house', 'Night #dance', '#dance'][index],
+}))
+const saved = { ...posts[1], views: '9007199254740993', coverUrl: 'https://example.org/cover.jpg' }
+
+// A matching post can be in the recent row, beyond that row or absent from the sample.
+assert.deepEqual(tikTokPlaylist([...posts, posts[1]]), posts)
+assert.deepEqual(tikTokPlaylist([...posts, posts[3]]), posts)
+assert.deepEqual(tikTokPlaylist([posts[0], saved]), [posts[0], saved])
+assert.deepEqual(tikTokPlaylist([{ ...saved, url: 'https://example.org/video/2' }, { ...saved, providerVideoId: '5' }]), [])
+assert.equal(tikTokAuthor(saved), '@artist')
+assert.equal(tikTokAuthor({ ...saved, url: 'https://www.tiktok.com/@/video/2' }), 'TikTok')
 
 const project = {
   title: 'Night Light', artist: 'North', sourceUrl: 'https://open.spotify.com/track/abc',
   brief: { id: 'current', genre: 'House', targetCountries: ['GB', 'NL'], keywords: ['dance'], freeText: 'Private draft' },
   ideaResearchRuns: [
-    { briefRevisionId: 'old', data: { videos: [{ caption: 'old' }] } },
-    { briefRevisionId: 'current', data: { videos: [
-      { providerVideoId: 'a', caption: '#House #HOUSE tonight', views: '9007199254740993', url: 'https://example.org/a' },
-      { providerVideoId: 'a', caption: '#House #HOUSE tonight', views: '9007199254740993', url: 'https://example.org/a' },
-      { providerVideoId: 'b', caption: '#house new beat', views: null, url: 'https://example.org/b' },
+    { briefRevisionId: 'old', data: { videos: [posts[0]] } },
+    { briefRevisionId: 'current', data: null },
+    { briefRevisionId: 'current', createdAt: '2026-03-01T12:00:00Z', data: { videos: [
+      { ...posts[0], views: '9007199254740992' }, saved, saved, posts[2], { ...posts[3], views: '0' },
+      { ...saved, providerVideoId: '5' }, { ...posts[0], url: 'https://example.org/video/1' },
     ] } },
   ],
-  searches: [],
+  searches: [
+    { briefRevisionId: 'old', references: posts },
+    { briefRevisionId: 'current', createdAt: '2026-03-02T12:00:00Z', references: [posts[3]] },
+  ],
 } as unknown as Project
-assert.equal(queryFor(project, 'Playlist'), 'House dance playlist curator submit music United Kingdom')
+assert.equal(queryFor(project, 'Playlist'), 'House dance playlist submissions United Kingdom')
 assert.match(queryFor(project, 'Radio', 'NL'), /Netherlands$/)
-assert.equal(queryFor(project, 'Playlist', ''), 'House dance playlist curator submit music')
-const search: MarketingSearch = { jobId: 'job', requestKey: 'key', captureIds: [], channel: 'Press', query: 'music',
+assert.equal(queryFor(project, 'Playlist', ''), 'House dance playlist submissions')
+const metal = { ...project, brief: { ...project.brief!, genre: 'Nu metal and alternative metal', keywords: ['nu metal', 'alternative metal'] } }
+assert.equal(queryFor(metal, 'Playlist', 'US'), 'Nu metal and alternative metal playlist submissions United States')
+const search: MarketingSearch = { jobId: 'job', url: 'https://www.bing.com/search?q=music', code: '', requestKey: 'key', captureIds: [], channel: 'Press', query: 'music',
   status: 'QUEUED', automatic: true, message: '', createdAt: '2026-03-01T12:00:00Z', skipped: 0 }
 assert.equal(searchStatus(search).tone, 'info')
+assert.equal(searchStatus({ ...search, status: 'FAILED', code: 'SEARCH_BLOCKED' }).text, 'Search blocked')
+assert.equal(searchStatus({ ...search, status: 'FAILED', code: 'SEARCH_NO_RESULTS' }).text, 'No matches')
 assert.equal(searchStatus({ ...search, status: 'WAITING_FOR_USER' }).text, 'Waiting for your input')
 assert.equal(searchStatus({ ...search, status: 'FAILED', captureIds: ['a'] }).tone, 'err')
 const finished = { ...search, status: 'SUCCEEDED' }
@@ -35,14 +57,24 @@ assert.equal(channelsFor(news).Playlist, undefined)
 assert.doesNotMatch(queryFor(news, 'Social'), /music|playlist/i)
 assert.doesNotMatch(pitchFor(news, { channel: 'Social', url: 'https://example.org/', matches: ['news'] } as Opportunity,
   { participation: 'Please share the update.' } as MarketingStrategy), /music|playlist|release/i)
-const sample = sampleFor(project)
-assert.equal(sample.size, 2)
-assert.deepEqual(sample.tags, [['#house', 2]])
-assert.equal(sample.references[0].views, '9007199254740993')
-const posts: TrendVideo[] = ['0', '9007199254740992', '9007199254740993', null].map((likes, index) => ({
-  providerVideoId: String(index + 1), url: 'https://www.tiktok.com/@artist/video/' + (index + 1),
-  likes, coverUrl: null, views: null, publishedAt: null, caption: ['#House #HOUSE', 'Night #house', 'Night #dance', '#dance'][index],
-}))
+const trend = { videos: posts, retrievedAt: '2026-03-03T12:00:00Z', cached: true, creditsCharged: 0 }
+const [topic, feed, video, creators] = audienceSamples(project, [
+  { ...trend, id: 'a', search: { source: 'topic', topic: 'House', days: 7 } },
+  { ...trend, id: 'b', search: { source: 'feed', region: 'GB' } },
+])
+assert.deepEqual(topic.videos.map(post => post.providerVideoId), ['3', '2', '1', '4'])
+assert.deepEqual(feed.videos, posts)
+assert.equal(video.source, 'video')
+assert.deepEqual(video.videos.map(post => post.providerVideoId), ['2', '1', '4', '3'])
+assert.deepEqual(video.videos[0], saved)
+assert.equal(video.videos[1].url, posts[0].url)
+assert.deepEqual(video.tags, [['#house', 2], ['#dance', 2]])
+assert.equal(creators.source, 'creators')
+assert.deepEqual(creators.videos, [posts[3]])
+assert.deepEqual(creators.tags, [])
+assert.deepEqual(audienceSamples({ ...project, brief: { ...project.brief!, id: 'new' } }, []), [])
+assert.deepEqual([...captionTags('#Guitar #guitar #guitartabs')], ['#guitar', '#guitartabs'])
+assert.equal(captionTags('#guitartabs').has('#guitar'), false)
 // Combining marks belong to the tag. Distinct vowel signs must never collapse into a shared stem.
 const music = '#\u0928\u0943\u0924\u094D\u092F'
 const jobs = '#\u0928\u094C\u0915\u0930\u0940'

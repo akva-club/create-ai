@@ -7,13 +7,13 @@ Export SDL with `python -m backend.core.api.contract`.
 ## Operations
 
 Queries: health, projects, project, projectHistory, creatorSearchProgress,
-ideaResearchPlan, providerQuota.
+ideaResearchPlan, providerQuota, videoReferenceOptions.
 Mutations: createProject, saveBrief, setShortlist, setCreatorRate, applyBudget,
 recommendBudget, suggestCreatorDirections, searchCreators,
 verifyAudience, refreshCreatorMetrics, saveOutreachDraft, generateCampaign,
 continueCampaign, saveCampaignPost, regenerateCampaignPost, refreshCampaignPost,
-runIdeaResearch, and regroupIdeaResearch. Unimplemented video operations are not
-part of the executable or published API.
+runIdeaResearch, regroupIdeaResearch, createVideoTemplate, generateSceneClips,
+matchClipsToLyrics, fetchSoundtrack, and renderVideo.
 
 `DomainError(code, message)` maps to GraphQL errors/extensions/code. All authored
 messages are English. HTTP writes retain CSRF protection. Domain edits verify the
@@ -98,6 +98,19 @@ script IDs remain stable. Older saved calendars without `options` remain readabl
 
 See [campaign integration](../docs/campaign-integration.md) for the controls,
 credit costs, comparison method and failure behavior.
+
+## Video generation from a post
+
+`createVideoTemplate(projectId, source)` accepts a language and an optional
+`source.campaignPost` containing `runId`, `revision` and `scriptId`. This source
+is mutually exclusive with research ideas and reference videos. The server
+checks the owned plan and revision before inference and reads the saved script.
+The returned `data.campaignPost` adds the original date and task to those IDs.
+Existing templates without a campaign post omit this field.
+
+The template and three `CLIP` jobs are committed together. Read `project.videoJobs`
+newest first by template and scene. All three latest jobs must be `READY` for
+generation to be complete. Exporting the MP4 uses a separate `renderVideo` call.
 
 ## Idea research lifecycle
 

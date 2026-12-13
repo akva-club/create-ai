@@ -51,7 +51,7 @@ type Props = {
  * clip, text or music, and a timeline with text, video and music tracks. Undo/redo, keyboard shortcuts, file drop,
  * a draft kept in this browser, and in-browser export.
  */
-export default function ClipEditor({ draftKey, scenes, video }: Props) {
+export default function ClipEditor({ draftKey, scenes, video }: Props): ReactNode {
   const [sources, setSources] = useState<Source[]>([])
   const [tracks, setTracks] = useState<Track[]>([])
   const [edit, setEdit] = useState<ClipEdit | null>(null)
@@ -132,17 +132,29 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
     return () => void (alive = false)
   }, [store])
 
-  // Open the rendered MP4 after the draft is restored, unless the draft already has it.
+  // Selecting a render already on the timeline should jump to it without adding a duplicate.
   const imported = useRef<string | null>(null)
-  useEffect(() => {
-    if (restoring || !video || imported.current === video.name || sources.some((s) => s.name === video.name)) return
+  useEffect((): void => {
+    if (restoring || !video || imported.current === video.name) return
+    const source = sources.find((s) => s.name === video.name)
+    if (source && edit) {
+      const index = edit.segments.findIndex((s) => s.source === source.id)
+      if (index >= 0) {
+        setSelection({ kind: 'segment', index })
+        const time = offsetOf(edit, index)
+        if (player.current) void player.current.seek(time)
+        else pendingSeek.current = time
+      }
+      imported.current = video.name
+      return
+    }
     imported.current = video.name
     void run(async () => {
       const response = await fetch(video.url, { credentials: 'same-origin' })
       if (!response.ok) throw new Error(`Could not open the rendered video (${response.status}).`)
       await addFiles([new File([await response.blob()], video.name, { type: 'video/mp4' })])
     })
-  }, [restoring, video, sources])
+  }, [restoring, video, sources, edit])
 
   // Save the draft shortly after each change; a failed restore never overwrites it, because nothing is open then.
   useEffect(() => {
@@ -380,7 +392,9 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
     addTexts([{ text: 'Your text', start, end: Math.min(start + TEXT_SECONDS, Math.max(length, start + MIN_TEXT)) }])
   }
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+  /** Keep native fields and keys handled by the format picker out of editor shortcuts. */
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.defaultPrevented) return
     const t = e.target
     // Text fields keep their keys, including their own undo.
     if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type !== 'range')) return
@@ -432,7 +446,11 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
   const text = selected.kind === 'text' ? edit.texts[selected.index] : null
 
   return (
-    <Section title="Clip editor" className="cr dr">
+    <section className="cr dr" aria-label="Clip editor">
+      <header className="cr-run">
+        <h2 className="dr-h">Clip editor</h2>
+        {savedAt && <span className="cr-small">Draft saved in this browser</span>}
+      </header>
       <div className={`ve${dropping ? ' ve-dropping' : ''}`} tabIndex={-1} onKeyDown={onKeyDown} {...dropProps}>
         <div className="ve-toolbar">
           <FileButton icon={<FilePlus2 size={14} />} multiple onPick={addFiles}>
@@ -450,17 +468,16 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
           <Button disabled={busy} onClick={() => window.confirm('Delete this edit and its files from this browser and start a new one? It cannot be undone.') && void reset()}>
             New
           </Button>
-          {savedAt && <span className="cr-small">Draft saved in this browser</span>}
           <span className="ve-spacer" />
-          {result && (
-            <a className="btn-ghost cr-btn" href={result.url} download={result.name}>
-              <Download size={14} /> {result.name}
-            </a>
-          )}
           <Button variant="primary" icon={<Scissors size={14} />} busy={busy && `Exporting… ${Math.round((progress ?? 0) * 100)}%`} disabled={!!problem} onClick={exportClip}>
             Export
           </Button>
         </div>
+        {result && (
+          <a className="btn-ghost cr-btn" href={result.url} download={result.name}>
+            <Download size={14} /> {result.name}
+          </a>
+        )}
         {problem && <p className="pl-missing">{problem}</p>}
         <ErrorText>{error}</ErrorText>
         {busy && <p className="cr-small">Export plays the clip once in real time. Keep this tab open and in front.</p>}
@@ -625,7 +642,7 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
               <Button
                 icon={<Wand2 size={14} />}
                 onClick={() => addTexts(scenes.filter((s) => s.text.trim()).map((s) => ({ text: s.text, start: s.startSecond, end: s.endSecond })))}
-                title="Add the latest template's scene texts at their times"
+                title="Add the selected template's scene texts at their times"
               >
                 Template texts
               </Button>
@@ -633,11 +650,12 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
             <Button icon={<Trash2 size={14} />} disabled={selected.kind === 'segment' && edit.segments.length === 1} onClick={deleteSelected} title="Delete selected (Del)">
               Delete
             </Button>
-            <span className="ve-spacer" />
-            <Button icon={<ZoomOut size={14} />} disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(z / 1.5, 1))} aria-label="Zoom out" />
-            <input className="ve-zoom" type="range" min={0} max={100} value={Math.round((Math.log(zoom) / Math.log(ZOOM_MAX)) * 100)} onChange={(e) => setZoom(ZOOM_MAX ** (Number(e.target.value) / 100))} aria-label="Timeline zoom" />
-            <Button icon={<ZoomIn size={14} />} disabled={zoom >= ZOOM_MAX} onClick={() => setZoom((z) => Math.min(z * 1.5, ZOOM_MAX))} aria-label="Zoom in" />
-            <Button icon={<Maximize2 size={14} />} onClick={() => setZoom(1)} aria-label="Fit the whole clip" title="Fit" />
+            <div className="ve-zoom" role="group" aria-label="Timeline scale">
+              <Button icon={<ZoomOut size={14} />} disabled={zoom <= 1} onClick={(): void => setZoom((z) => Math.max(z / 1.5, 1))} aria-label="Zoom out" />
+              <input type="range" min={0} max={100} value={Math.round((Math.log(zoom) / Math.log(ZOOM_MAX)) * 100)} onChange={(e): void => setZoom(ZOOM_MAX ** (Number(e.target.value) / 100))} aria-label="Timeline zoom" />
+              <Button icon={<ZoomIn size={14} />} disabled={zoom >= ZOOM_MAX} onClick={(): void => setZoom((z) => Math.min(z * 1.5, ZOOM_MAX))} aria-label="Zoom in" />
+              <Button icon={<Maximize2 size={14} />} onClick={(): void => setZoom(1)} aria-label="Fit the whole clip" title="Fit" />
+            </div>
           </div>
           <Timeline
             edit={edit}
@@ -669,7 +687,7 @@ export default function ClipEditor({ draftKey, scenes, video }: Props) {
           preload="auto"
         />
       ))}
-    </Section>
+    </section>
   )
 }
 

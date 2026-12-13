@@ -19,7 +19,7 @@ from backend.core.browser.contracts import (
     google_search,
     navigation_url,
 )
-from backend.core.browser.results import destinations
+from backend.core.browser.results import SearchResults
 from backend.core.browser.runtime import BrowserSession
 from backend.core.browser.state import SessionState
 from backend.core.errors import DomainError
@@ -226,7 +226,7 @@ class BrowserSessionTests(SimpleTestCase):
     def test_google_results_keep_only_original_public_destinations(self) -> None:
         """Validate both Google link formats, deduplicating after unwrapping."""
         self.assertEqual(
-            destinations(
+            SearchResults(
                 [
                     {"url": "https://www.google.com/url?q=https%3A%2F%2Fmusic.example%2Fbio"},
                     {"url": "https://music.example/bio"},
@@ -234,8 +234,43 @@ class BrowserSessionTests(SimpleTestCase):
                     {"url": "https://www.google.com/url?url=https%3A%2F%2Fartist.example%2F"},
                     {"url": google_search("unrelated")},
                 ]
-            ),
+            ).destinations(),
             ["https://music.example/bio", "https://artist.example/"],
+        )
+
+    def test_long_query_does_not_spend_visits_on_matches_for_nu_alone(self) -> None:
+        """Check later results for music relevance before allocating automatic visits."""
+        self.assertEqual(
+            SearchResults(
+                [
+                    {"url": f"https://dictionary.example/nu/{index}", "title": "Nu definition"}
+                    for index in range(5)
+                ]
+                + [
+                    {"url": "https://music.example/", "snippet": "Nu metal bands"},
+                    {"url": "https://music.example/playlists"},
+                ],
+                query="Nu metal and alternative metal playlist submissions United States",
+            ).destinations(),
+            ["https://music.example/", "https://music.example/playlists"],
+        )
+
+    def test_viewer_links_exclude_private_redirects_and_search_snippets(self) -> None:
+        """Only publish a direct source and its title after validating the destination."""
+        results = SearchResults(
+            [
+                {"url": "https://www.google.com/url?q=https%3A%2F%2F127.0.0.1%2F"},
+                {
+                    "url": "https://www.google.com/url?q=https%3A%2F%2Fmusic.example%2Fbio",
+                    "title": "Biography",
+                    "snippet": "Preview text",
+                },
+                {"url": "https://music.example/bio"},
+            ]
+        )
+        self.assertEqual(
+            results.event(),
+            {"results": [{"url": "https://music.example/bio", "title": "Biography"}]},
         )
 
     async def test_google_challenge_reports_activity_without_capturing_it(self) -> None:
@@ -262,15 +297,17 @@ class BrowserSessionTests(SimpleTestCase):
         page = AsyncMock(url=google_search("Music research"))
         page.goto.return_value.status = 200
         links = AsyncMock()
+        links.or_ = Mock(return_value=links)
+        links.count.return_value = 0
         page.locator = Mock(return_value=links)
         links.evaluate_all.side_effect = [
             [230, 120],
             [310, 540],
             [{"title": "Music", "url": "https://music.example/"}],
         ]
-        page.evaluate.side_effect = [[0, 420], 400]
+        page.evaluate.side_effect = [[0, 420], 400, ["Results", "Music"]]
         self.assertEqual(await session.navigate(page, page.url), ["https://music.example/"])
-        self.assertIn("h3:visible", page.locator.call_args.args[0])
+        self.assertIn("h3:visible", page.locator.call_args_list[0].args[0])
         self.assertEqual(
             [move.args for move in page.mouse.move.await_args_list[1:]], [(230, 120), (310, 540)]
         )
@@ -335,16 +372,123 @@ class BrowserSessionTests(SimpleTestCase):
         session = BrowserSession(uuid4(), 1)
         session.state = Mock()
         session.capture = AsyncMock()
-        page = AsyncMock()
+        page = AsyncMock(url=navigation_url("Music research"))
         page.goto.return_value.status = 200
+        page.evaluate.return_value = ["Music", "Search"]
         links = Mock()
+        links.or_.return_value = links
+        links.count = AsyncMock(return_value=0)
         page.locator = Mock(return_value=links)
         links.first.wait_for = AsyncMock(side_effect=PlaywrightTimeoutError("Results hidden"))
         with self.assertRaises(DomainError) as failure:
             await session.navigate(page, "Music research")
-        self.assertEqual(failure.exception.code, "SEARCH_BLOCKED")
+        self.assertEqual(failure.exception.code, "SEARCH_UNAVAILABLE")
         session.capture.assert_not_called()
         links.evaluate_all.assert_not_called()
+
+    async def test_access_denied_and_empty_results_are_distinct(self) -> None:
+        """Neither an access barrier nor a no-match page supplies search evidence."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.review = AsyncMock()
+        session.capture = AsyncMock()
+        page = AsyncMock(url=navigation_url("Music research"))
+        links = AsyncMock()
+        links.or_ = Mock(return_value=links)
+        page.locator = Mock(return_value=links)
+        for status, markers, text, expected in (
+            (403, 0, "", "SEARCH_BLOCKED"),
+            (429, 0, "", "SEARCH_BLOCKED"),
+            (200, 1, "Continue", "SEARCH_BLOCKED"),
+            (200, 0, "One last step to finish your search", "SEARCH_BLOCKED"),
+            (200, 0, "There are no results for this music", "SEARCH_NO_RESULTS"),
+        ):
+            with self.subTest(status=status, text=text), self.assertRaises(DomainError) as failure:
+                links.count.return_value = markers
+                page.goto.return_value.status = status
+                page.evaluate.return_value = ["Search", text]
+                await session.navigate(page, "Music research")
+            self.assertEqual(failure.exception.code, expected)
+        session.capture.assert_not_awaited()
+        links.evaluate_all.assert_not_awaited()
+
+    async def test_source_challenge_never_becomes_an_opportunity(self) -> None:
+        """A third-party verification page can return HTTP 200 without providing evidence."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.review = AsyncMock()
+        session.capture = AsyncMock()
+        page = AsyncMock(url="https://music.example/")
+        page.goto.return_value.status = 200
+        page.locator = Mock(return_value=AsyncMock())
+        page.locator.return_value.count.return_value = 0
+        page.evaluate.return_value = ["Security check", "Please verify you are human to continue"]
+        with self.assertRaises(DomainError) as failure:
+            await session.navigate(page, page.url)
+        self.assertEqual(failure.exception.code, "SOURCE_BLOCKED")
+        session.capture.assert_not_awaited()
+
+    async def test_wikipedia_article_uses_paragraphs_and_excludes_large_page_chrome(self) -> None:
+        """Only rendered article paragraphs consume the Wikipedia capture budget."""
+        session = BrowserSession(uuid4(), 1)
+        session.state = Mock()
+        session.review = AsyncMock()
+        session.write_artifact = Mock()
+        page = AsyncMock(url="https://en.wikipedia.org/wiki/Music")
+        page.goto.return_value.status = 200
+        page.title.return_value = "Music"
+        page.evaluate.return_value = ["Music", "Contents"]
+        article = AsyncMock()
+        page.locator = Mock(return_value=article)
+        article.count.return_value = 0
+        article.evaluate_all.return_value = ["<p>Music article</p>", "Music article"]
+        await session.navigate(page, page.url)
+        page.content.assert_not_called()
+        self.assertIn("#mw-content-text", page.locator.call_args_list[0].args[0])
+        self.assertEqual(session.state.capture.call_args.args[2], "Music article")
+        self.assertEqual(
+            session.state.capture.call_args.kwargs["parser_version"], "wikipedia-paragraphs-v1"
+        )
+
+    async def test_blocked_search_still_inspects_the_independent_artist_reference(self) -> None:
+        """A failed search must not discard an explicitly scheduled artist page."""
+        session = BrowserSession(uuid4(), 1)
+        reference = "https://en.wikipedia.org/wiki/Music"
+        session.current = Job(input={"automatic": True, "reference": reference})
+        session.state = Mock()
+        session.navigate = AsyncMock(side_effect=[DomainError("SEARCH_BLOCKED", "Blocked"), None])
+        page = AsyncMock()
+        await session.interact(page, google_search("Music"))
+        session.navigate.assert_awaited_with(page, reference)
+        self.assertEqual(session.outcome, Job.Status.SUCCEEDED)
+
+    async def test_manual_search_accepts_a_direct_link_after_verification(self) -> None:
+        """Persist a recoverable failure and checkpoint the next user-supplied reference."""
+        session = BrowserSession(uuid4(), 1)
+        session.current = Job(input={})
+        session.state = Mock()
+        key, url = uuid4(), "https://music.example/"
+        session.state.next_guidance.return_value = (key, url)
+        session.wait_for_action = AsyncMock(side_effect=[True, True, False])
+        session.navigate = AsyncMock(side_effect=[DomainError("SEARCH_BLOCKED", "Blocked"), None])
+        page = AsyncMock()
+        await session.interact(page, "Music")
+        session.state.emit.assert_called_once_with(
+            "source_error",
+            {"url": navigation_url("Music"), "code": "SEARCH_BLOCKED", "message": "Blocked"},
+        )
+        session.navigate.assert_awaited_with(page, url)
+        session.state.completed.assert_called_once_with(key)
+        session.state.status.assert_called_with(Job.Status.WAITING)
+
+    async def test_automatic_search_without_reference_reports_a_real_failure(self) -> None:
+        """Automatic work must release the worker without pretending the challenge was read."""
+        session = BrowserSession(uuid4(), 1)
+        session.current = Job(input={"automatic": True})
+        session.navigate = AsyncMock(side_effect=DomainError("SEARCH_BLOCKED", "Blocked"))
+        with self.assertRaisesMessage(DomainError, "Blocked"):
+            await session.interact(AsyncMock(), "Music")
+        session.navigate.assert_awaited_once()
 
     async def test_pause_before_delivery_prevents_initial_navigation(self) -> None:
         """Honor a queued pause before opening the first page, then continue on resume."""

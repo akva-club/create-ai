@@ -77,7 +77,8 @@
 .mk-results { scroll-margin-block-start: 78px; grid-template-columns: minmax(0, 1fr); }
 .mk-results:focus { outline: none; }
 .mk-results .dr-h { margin: 0 auto 0 0; font-size: 22px; }
-.mk-results .mk-search-row { padding-block: 14px; }
+.mk-results .mk-search-row { padding-block: 14px; overflow-wrap: anywhere; }
+body:has(.browser-research) .mk-toast { display: none; }
 .mk-score[data-empty=true] { color: var(--warn); }
 .mk-lead details .mk-quote { margin-top: 8px; }
 .mk-history svg { vertical-align: text-bottom; }
