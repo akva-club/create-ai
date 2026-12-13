@@ -1,4 +1,11 @@
-.mk { container: marketing / inline-size; overflow-wrap: anywhere; min-width: 0; gap: 24px; }
+.mk {
+  container: marketing / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  gap: 24px;
+}
 .mk .cr, .mk .vd-field, .mk .mk-stack, .mk form { min-width: 0; }
 .mk .cr { gap: 14px; }
 .mk .cr-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
@@ -16,6 +23,12 @@
 .mk .cr-btn { justify-content: center; min-height: 36px; }
 .mk .cr-btn[type=submit] { min-height: 40px; }
 .mk .cr-card { padding: 20px; gap: 12px; }
+@container marketing (min-width: 520px) {
+  .tool-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container marketing (min-width: 960px) {
+  .tool-buttons { grid-template-columns: repeat(6, auto); }
+}
 .mk-trends { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .mk-trends .vd-field { flex: 1 1 120px; min-width: 0; }
 .mk-trends .vd-field:first-child { flex: 3 1 190px; }

@@ -4,7 +4,7 @@ import { parseConversation, parseConversationList, parseDraftResponse, parseInta
 import { parseBrowserJob } from '../browser/contracts'
 import type { BrowserJob, BrowserControl, MarketingWorkspace, MarketingAction } from './types'
 import type {
-  AudienceSnapshot, BudgetAdvice, BudgetEditInput, BriefDraftRequest, BriefSection, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
+  AudienceSnapshot, BudgetAdvice, BudgetEditInput, CreatorFiltersInput, BriefDraftRequest, BriefSection, CreateProjectInput, BriefDraftResponse, CampaignRun, Conversation, ConversationFact, ConversationSummary, DraftRevision, Health, IdeaResearchPlan, IdeaResearchRun, IntakeMessage, IntakeRequest, IntakeResponse, Project,
   ProviderQuota, ReferenceOptions, SearchProgress, SearchRun, SessionState, TemplateSourceInput as TemplateSource, UploadReceipt, VideoJob, VideoRender, VideoRenderConfig, VideoTemplate,
 } from './types'
 import { parseSessionState, SESSION_EXPIRED_EVENT } from '../sessions/contracts'
@@ -27,7 +27,8 @@ const BRIEF = `id version promotion createdAt freeText genre keywords languages 
   actions { creators plan budget video marketing }
   estimate { postsPerMarket postCapMinor productionMinor promotionMinor rationale }`
 const SEARCH = `id query briefRevisionId briefVersion status createdAt creditsCharged partialErrors provenance { ${PROVENANCE} }
-  matches { creatorId contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
+  discovery { videoCount creatorCount skippedCount pageCount } excluded { handle reasons }
+  matches { creatorId sourceVideoId matchedDirections contentFitScore scoreVersion scoreBreakdown medianEr medianViews sampleSize sampleFrom sampleTo warnings audienceVerification evidenceIds inactive
     profile { providerId handle displayName bio profileUrl followerCount followingCount likeCount verified avatarUrl provenance { ${PROVENANCE} } }
     videos { ${VIDEO} } videoProvenance { ${PROVENANCE} } }
   references { ${VIDEO} }`
@@ -82,7 +83,8 @@ export interface ProjectApi {
   readonly video: VideoStudioApi
   project(id: string): Promise<Project>
   uploadAudio(file: File): Promise<UploadReceipt>
-  searchCreators(projectId: string, query: string): Promise<SearchRun>
+  suggestCreatorDirections(projectId: string, seed: string): Promise<string[]>
+  searchCreators(projectId: string, query: string, filters: CreatorFiltersInput): Promise<SearchRun>
   searchProgress(projectId: string): Promise<SearchProgress | null>
   providerQuota(): Promise<ProviderQuota>
   refreshCreatorMetrics(projectId: string, searchRunId: string, creatorId: string): Promise<SearchRun>
@@ -292,9 +294,17 @@ export class ApiClient implements ProjectApi {
     return (await this.graphql<{ providerQuota: ProviderQuota }>('{providerQuota{creditsCharged creditsCommitted creditsRemaining spendLimit creditReserve availableToSpend unresolvedCalls}}')).providerQuota
   }
 
-  /** Search creators for the latest brief; spends provider credits. */
-  async searchCreators(projectId: string, query: string): Promise<SearchRun> {
-    return (await this.graphql<{ searchCreators: SearchRun }>(`mutation($id:ID!,$q:String!){searchCreators(projectId:$id,query:$q){${SEARCH}}}`, { id: projectId, q: query }, 120000)).searchCreators
+  /** Ask for editable video topics separately from a paid TikTok search. */
+  async suggestCreatorDirections(projectId: string, seed: string): Promise<string[]> {
+    return (await this.graphql<{ suggestCreatorDirections: string[] }>(
+      'mutation($id:ID!,$seed:String!){suggestCreatorDirections(projectId:$id,seed:$seed)}',
+      { id: projectId, seed }, RELEASE_TIMEOUT_MS,
+    )).suggestCreatorDirections
+  }
+
+  /** Search creators for the latest brief within the selected credit ceiling. */
+  async searchCreators(projectId: string, query: string, filters: CreatorFiltersInput): Promise<SearchRun> {
+    return (await this.graphql<{ searchCreators: SearchRun }>(`mutation($id:ID!,$q:String!,$filters:CreatorFiltersInput!){searchCreators(projectId:$id,query:$q,filters:$filters){${SEARCH}}}`, { id: projectId, q: query, filters }, 120000)).searchCreators
   }
 
   /** Refetch one candidate's profile and videos into a new run. */

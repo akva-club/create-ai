@@ -288,10 +288,6 @@ export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
 /** Card elements animated during the reveal. */
 export interface CardEls {
   root: HTMLElement
-  /** Light edge over the cover; fades during the flight. The stack and contact shadow are not animated:
-   *  Chrome rasterizes an animated element in .board at ×1/k·DPR, and blur shadows there cost 50–100 ms of GPU per frame
-   *  (dropped frames and tile flicker). Kept static, they stay in the board layer and move off screen on their own. */
-  shadow: HTMLElement[]
   clip: HTMLElement
   pg: HTMLElement
   h1: HTMLElement
@@ -309,7 +305,6 @@ export function cardEls(root: HTMLElement): CardEls {
   const q = (s: string) => root.querySelector<HTMLElement>(s)!
   return {
     root,
-    shadow: [...root.querySelectorAll<HTMLElement>('.bedge')],
     clip: q('.clip'),
     pg: q('.pg'),
     h1: q('.sec-h1'),
@@ -348,7 +343,7 @@ const SLEEVES = [
   { pseudoElement: '::after', off: 'translate(-30px,-12px) rotate(-8deg) scale(0.98)' },
 ]
 
-/** The sleeves' current transform and opacity; read it before body.flying drops their hover fan. */
+/** Read the resting transform and opacity of the two sleeves for the navigation animation. */
 export function sleevePoses(card: HTMLElement): Keyframe[] {
   const sleeve = card.querySelector('.bshadow')
   if (!sleeve) return []
@@ -379,7 +374,6 @@ export function setOpenInline(c: CardEls, g: Geo | null) {
   for (const el of [c.h1, c.tl, c.pm]) el.style.transform = r ? 'none' : ''
   for (const el of c.hide) el.style.opacity = r ? '1' : ''
   if (c.peek) c.peek.style.opacity = r ? '0' : ''
-  for (const el of c.shadow) el.style.opacity = r ? '0' : ''
 }
 
 /** Point on the cubic Bézier line from the center to the card; the card flies out along it on enter. */

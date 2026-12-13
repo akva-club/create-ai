@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, CircleAlert, Info, Loader2, TriangleAlert } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { Check, ChevronDown, CircleAlert, Info, Loader2, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { STATUS_LABEL } from './format'
 import type { Notice } from './notices'
 
@@ -32,7 +32,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   )
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: 'primary' | 'ghost'
   icon?: ReactNode
   /** Text shown instead of `children` while the action runs; the button is disabled meanwhile. */
@@ -50,7 +50,43 @@ export function Button({ variant = 'ghost', icon, busy, className, disabled, chi
   )
 }
 
-/** Error message announced to screen readers; renders nothing without text. */
+interface ChoiceChipProps {
+  group: string
+  value: string | number
+  selected: boolean
+  children: ReactNode
+  choose(): void
+}
+
+/** Keep native single selection and arrow-key navigation inside each group of tags. */
+export function ChoiceChip({ group, value, selected, children, choose }: ChoiceChipProps): ReactNode {
+  return <label className="choice-chip">
+    <input type="radio" name={group} value={value} checked={selected} onChange={choose} />
+    {children}
+    {selected && <Check className="choice-tick" size={14} strokeWidth={3} aria-hidden />}
+  </label>
+}
+
+interface ToolButtonsProps<T extends string> {
+  label: string
+  tools: readonly { id: T; label: string; Icon: LucideIcon }[]
+  active: NoInfer<T>
+  onSelect(id: NoInfer<T>): void
+  buttonRefs?: Partial<Record<T, Ref<HTMLButtonElement>>>
+}
+
+/** Show every tool and keep the current view intact when its button is pressed again. */
+export function ToolButtons<T extends string>({ label, tools, active, onSelect, buttonRefs }: ToolButtonsProps<T>): ReactNode {
+  return <div className="tool-buttons" role="group" aria-label={label}>
+    {tools.map(({ id, label, Icon }) =>
+      <Button key={id} ref={buttonRefs?.[id]} variant={active === id ? 'primary' : 'ghost'}
+        aria-pressed={active === id} icon={<Icon size={18} aria-hidden />}
+        onClick={active === id ? undefined : () => onSelect(id)}>
+        <span>{label}</span>
+      </Button>)}
+  </div>
+}
+
 /** Text-line skeletons for content still loading from the server; the label is read to screen readers. */
 export function Loading({ label, lines = 3 }: { label: string; lines?: number }): ReactNode {
   return (
@@ -62,6 +98,7 @@ export function Loading({ label, lines = 3 }: { label: string; lines?: number })
   )
 }
 
+/** Error message announced to screen readers; renders nothing without text. */
 export function ErrorText({ children }: { children?: ReactNode }) {
   return children ? (
     <p className="err" role="alert">

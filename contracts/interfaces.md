@@ -9,7 +9,7 @@ Export SDL with `python -m backend.core.api.contract`.
 Queries: health, projects, project, projectHistory, creatorSearchProgress,
 ideaResearchPlan, providerQuota.
 Mutations: createProject, saveBrief, setShortlist, setCreatorRate, applyBudget,
-recommendBudget, searchCreators,
+recommendBudget, suggestCreatorDirections, searchCreators,
 verifyAudience, refreshCreatorMetrics, saveOutreachDraft, generateCampaign,
 continueCampaign, saveCampaignPost, regenerateCampaignPost, refreshCampaignPost,
 runIdeaResearch, and regroupIdeaResearch. Unimplemented video operations are not
@@ -62,13 +62,19 @@ image location that may expire. Earlier searches return null for missing fields.
 These fields use the existing profile and video responses, with no change to
 search charges or scoring. Deploy the updated GraphQL schema before the frontend.
 
-## Creator search progress
+## Creator search and progress
 
-`CreatorDiscovery.search` saves `SearchProgress` counters on its RUNNING run after
-each stage change: SEARCH, then ENRICH with `candidates`, `profiles` and `enriched`
-counts, then REFERENCES. `creatorSearchProgress` returns them with the operation's
-charged credits only while the run's operation holds the project lock; otherwise
-null. `providerQuota` reads the local credit ledger and never calls the provider.
+`suggestCreatorDirections` takes a project and a seed string. The user can review
+the model's topics before calling `searchCreators` with one to four comma-separated
+topics and optional `CreatorFiltersInput`. The standard limit is 12 credits.
+Only `expanded: true` selects 24 credits. Search runs store filters and evidence
+in their existing result JSON. Historical rows remain unchanged and expose
+empty direction and exclusion lists and nullable source video and discovery data.
+
+`CreatorDiscovery.search` saves `SearchProgress` counters on its RUNNING run.
+SEARCH collects recent videos. ENRICH reports cumulative `candidates`, `profiles`
+and `enriched` across verification batches. `creatorSearchProgress` returns them
+with charged credits while the operation holds the project lock, otherwise null. `providerQuota` reads the local credit ledger and never calls the provider.
 
 ## Campaign lifecycle
 

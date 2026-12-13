@@ -1,6 +1,8 @@
 # Campaign budget
 
-Open Budget from a project. Use the menu to switch between the budget, creator fees, comparisons and expenses. Guests can try a temporary allocation, spending schedule
+Open Budget from a project. Use the **My budget**, **Creator fees**, **Compare options**
+and **Expenses** buttons to switch views without losing draft changes.
+Guests can try a temporary allocation, spending schedule
 and ad simulation. An account with a saved release can compare shortlisted creators,
 request a model recommendation and apply the draft. Leaving the page discards
 unapplied changes. Reset restores the last saved budget.
@@ -20,8 +22,10 @@ the creator share up. Saved allocations take precedence. Changing the total,
 reserve or test countries clears the original estimate on the new revision.
 
 Set the total in EUR and the reserve percentage. The reserve rounds up to the next
-cent when necessary. The sliders appear when funds remain after the reserve. Each strategy is a
-starting point for planning, with no assumed market prices.
+cent when necessary. **My budget** always shows **Compare spending options** and
+**Budget advisor**. With no funds left after the reserve, the cards show percentages.
+When funds remain, the cards show euro amounts and the allocation sliders appear.
+Each strategy is a starting point for planning, with no assumed market prices.
 
 | Strategy | Creators | Spark Ads | Production | Promo pages |
 | --- | ---: | ---: | ---: | ---: |

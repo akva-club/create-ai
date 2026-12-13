@@ -1,4 +1,4 @@
-import type { Project, SearchRun, ShortlistItem } from '../api/types'
+import type { CampaignResult, Project, SearchRun, ShortlistItem } from '../api/types'
 
 const completed = new Set(['LIVE', 'CACHED', 'MIXED', 'PARTIAL', 'EMPTY'])
 
@@ -18,6 +18,17 @@ export function planSources(project: Project): PlanSource[] {
     if (search.references.length || recipients.length) sources.push({ search, recipients })
   }
   return sources
+}
+
+/** Keep open days between posts when an older calendar has no saved schedule. */
+export function planPeriod(result: CampaignResult): { first: string; length: number } | null {
+  const { options, planItems } = result
+  const anchor = planItems[0]
+  if (!anchor && !options?.startDate) return null
+  return {
+    first: options?.startDate ?? planDate(anchor.date, -anchor.dayOffset),
+    length: options?.days ?? Math.max(...planItems.map(item => item.dayOffset)) + 1,
+  }
 }
 
 /** Treat a saved date as a calendar day, regardless of daylight saving transitions. */

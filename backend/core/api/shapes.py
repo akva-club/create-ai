@@ -85,7 +85,8 @@ RENDER_CONFIG = fields(
 
 JSON_SHAPES = {
     ("CreatorMatch", "scoreBreakdown"): fields(
-        "keywordCoverage matchedKeywords keywords erComponent formula"
+        "keywordCoverage matchedKeywords keywords erComponent formula "
+        "topicComponent activeWeeks reachComponent consistency contactSignal"
     ),
     ("SearchRun", "partialErrors"): PARTIAL_ERROR,
     ("IdeaResearchRun", "data"): RESEARCH_DATA,

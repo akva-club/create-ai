@@ -18,7 +18,6 @@ class SearchStage:
 
     SEARCH = "SEARCH"
     ENRICH = "ENRICH"
-    REFERENCES = "REFERENCES"
 
 
 class SearchProgress:
@@ -68,12 +67,6 @@ class SearchProgress:
         """Count one candidate whose enrichment finished, whatever its outcome."""
         with self._lock:
             self.enriched += 1
-            self._save()
-
-    def references(self) -> None:
-        """Enter the reference video stage."""
-        with self._lock:
-            self.stage = SearchStage.REFERENCES
             self._save()
 
     def _save(self) -> None:

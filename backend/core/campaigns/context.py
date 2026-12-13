@@ -178,7 +178,19 @@ def search_evidence(
         expected_sources[source_id] = expected
         return source_id
 
-    search_source = source(_snapshot_id(result.get("provenance")), "SEARCH")
+    references = result.get("references", [])
+    if not isinstance(references, list):
+        invalid("Invalid saved references.")
+    for reference in references:
+        if not isinstance(reference, dict):
+            invalid("Invalid saved reference.")
+        source(_snapshot_id(reference.get("provenance")), "REFERENCES")
+
+    from_videos = result.get("discovery") is not None
+    search_source = source(
+        _snapshot_id(result.get("provenance")), "REFERENCES" if from_videos else "SEARCH"
+    )
+    video_authors: dict[str, dict[str, str]] = {}
     creators = []
     for item in selected:
         creator_id = str(item.creator_id)
@@ -192,8 +204,23 @@ def search_evidence(
         handle = handle.lstrip("@")
         if not re.fullmatch(r"[\w.]{1,200}", handle, flags=re.ASCII):
             invalid("The saved creator handle is invalid.")
+        discovery_source = search_source
+        if from_videos:
+            origin = match.get("sourceVideoId")
+            reference = next(
+                (v for v in references if v.get("providerVideoId") == origin),
+                None,
+            )
+            if (
+                not origin
+                or not reference
+                or reference.get("creatorId") != item.creator.provider_id
+            ):
+                invalid("The selected creator does not own the discovery video.")
+            discovery_source = source(_snapshot_id(reference.get("provenance")), "REFERENCES")
+            video_authors.setdefault(discovery_source, {})[origin] = item.creator.provider_id
         ids = [
-            search_source,
+            discovery_source,
             source(_snapshot_id(profile.get("provenance")), "PROFILE", creator_id),
         ]
         if match.get("videoProvenance") is not None:
@@ -218,14 +245,6 @@ def search_evidence(
                 evidence_ids=list(dict.fromkeys(ids)),
             )
         )
-    references = result.get("references", [])
-    if not isinstance(references, list):
-        invalid("Invalid saved references.")
-    for reference in references:
-        if not isinstance(reference, dict):
-            invalid("Invalid saved reference.")
-        source(_snapshot_id(reference.get("provenance")), "REFERENCES")
-
     snapshots = {
         str(s.pk): s
         for s in DataSnapshot.objects.filter(
@@ -243,6 +262,12 @@ def search_evidence(
             invalid("Snapshot kind or creator differs from its selected source.")
         if _snapshot_id(snapshot.provenance) != snapshot_id:
             invalid("Snapshot provenance identity mismatch.")
+        if snapshot_id in video_authors:
+            authors = {
+                v["providerVideoId"]: v.get("creatorId") for v in snapshot.data.get("videos", [])
+            }
+            if not video_authors[snapshot_id].items() <= authors.items():
+                invalid("Discovery video identity differs from its saved source.")
         if kind == "PROFILE" and (
             not isinstance(snapshot.data, dict)
             or snapshot.data.get("providerId")

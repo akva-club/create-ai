@@ -1,5 +1,6 @@
-"""content-v1 creator fit score from keyword coverage and recent engagement."""
+"""Score creator fit from recent activity, content, reach and collaboration signals."""
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,6 +14,7 @@ from backend.core.videos.metrics import (
     WARNING_INSUFFICIENT_SAMPLE,
     VideoCollection,
     WindowSelection,
+    median_fraction,
     round_half_up,
 )
 
@@ -32,7 +34,7 @@ class CreatorScore:
     sample_from: str | None
     sample_to: str | None
     warnings: list[str] = field(default_factory=list)
-    score_version: str = "content-v1"
+    score_version: str = "content-v2"
 
     def as_dto(self) -> JsonObject:
         """Return the analytics fields of ``CreatorMatch``."""
@@ -50,12 +52,17 @@ class CreatorScore:
 
 
 class ContentScorer:
-    """content-v1: keyword coverage plus capped median engagement rate."""
+    """Six bounded components measured from the latest public profile and posts."""
 
-    VERSION = "content-v1"
-    FORMULA = "round(100 * (0.7 * keywordCoverage + 0.3 * min(medianEr / 0.10, 1)), 1)"
-    KEYWORD_WEIGHT = Fraction(7, 10)
-    ER_WEIGHT = Fraction(3, 10)
+    VERSION = "content-v2"
+    FORMULA = (
+        "35 topic + 20 active weeks + 15 median views + 15 engagement + 10 consistency + 5 contact"
+    )
+    CONTACT = re.compile(
+        r"\b(?:collabs?|collaborations?|bookings?|business inquir(?:y|ies))\b|"
+        r"[\w.+-]+@[\w.-]+\.\w+",
+        re.I,
+    )
     ER_REFERENCE = Fraction(1, 10)
     WINDOW_DAYS = 30
     MAX_VIDEOS = 10
@@ -67,12 +74,6 @@ class ContentScorer:
         if median_er is None:
             return Fraction(0)
         return min(median_er / cls.ER_REFERENCE, Fraction(1))
-
-    @classmethod
-    def total(cls, coverage: Fraction, median_er: Fraction | None) -> float:
-        """Return the weighted score on a 0-100 scale with one decimal."""
-        weighted = cls.KEYWORD_WEIGHT * coverage + cls.ER_WEIGHT * cls.er_component(median_er)
-        return round_half_up(100 * weighted)
 
     def sample(self, videos: Iterable[Mapping[str, JsonValue]], now: datetime) -> WindowSelection:
         """Return up to 10 newest unique videos from the last 30 days."""
@@ -103,11 +104,11 @@ class ContentScorer:
         now: datetime,
         audience_verified: bool = False,
         video_page_complete: bool = False,
+        topics: Sequence[str] = (),
     ) -> CreatorScore:
-        """Match keywords against the bio and every received caption; ER uses the window."""
-        received = VideoCollection(videos).unique()
-        coverage = Keywords(keywords).coverage([bio, *(r.caption for r in received)])
+        """Score only in-window posts. A topic hit is evidence from the source video."""
         sample = self.sample(videos, now).videos
+        coverage = Keywords([*topics, *keywords]).coverage([bio, *(r.caption for r in sample)])
         engagement = sample.engagement(self.MIN_SAMPLE)
         sample_from, sample_to = sample.engagement_dates()
         warnings = []
@@ -118,13 +119,40 @@ class ContentScorer:
         if not audience_verified:
             warnings.append(WARNING_AUDIENCE_UNVERIFIED)
         median = engagement.median_er
+        weeks = {(now - r.published_at).days // 7 for r in sample if r.published_at}
+        views = sorted(Fraction(r.views) for r in sample if r.views is not None)
+        typical = median_fraction(views) or Fraction(0)
+        consistent = (
+            views[len(views) // 4] / typical if typical and len(views) >= 3 else Fraction(0)
+        )
+        topic = coverage.coverage
+        if topics:
+            topic = (
+                Fraction(1, 2) + max(coverage.coverage, Fraction(min(len(topics) - 1, 2), 2)) / 2
+            )
+        regular = min(Fraction(len(weeks), 4), 1)
+        reach = min(typical / 10000, 1)
+        contact = bool(self.CONTACT.search(bio))
+        total = (
+            35 * topic
+            + 20 * regular
+            + 15 * reach
+            + 15 * self.er_component(median)
+            + 10 * consistent
+            + 5 * contact
+        )
         return CreatorScore(
-            content_fit_score=self.total(coverage.coverage, median),
+            content_fit_score=round_half_up(total),
             score_breakdown={
                 "keywordCoverage": float(coverage.coverage),
                 "matchedKeywords": list(coverage.matched),
                 "keywords": list(coverage.keywords),
                 "erComponent": float(self.er_component(median)),
+                "topicComponent": float(topic),
+                "activeWeeks": len(weeks),
+                "reachComponent": float(reach),
+                "consistency": float(consistent),
+                "contactSignal": contact,
                 "formula": self.FORMULA,
             },
             median_er=float(median) if median is not None else None,

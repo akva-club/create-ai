@@ -51,6 +51,11 @@ def creators_tab(project: Project) -> JsonObject:
     items = list(project.shortlist.select_related("creator"))
     latest = project.searches.select_related("brief").first()
     search = search_payload(latest) if latest else None
+    matches = (
+        [m for m in search["matches"] if m["videoProvenance"] and not m["inactive"]]
+        if search
+        else []
+    )
     return {
         "shortlistCount": len(items),
         "shortlist": [
@@ -67,7 +72,7 @@ def creators_tab(project: Project) -> JsonObject:
         "latestSearch": {
             "query": search["query"],
             "status": search["status"],
-            "matchCount": len(search["matches"]),
+            "matchCount": len(matches),
             "topMatches": [
                 {
                     "handle": match["profile"]["handle"],
@@ -78,7 +83,7 @@ def creators_tab(project: Project) -> JsonObject:
                     "inactive": match["inactive"],
                     "warnings": match["warnings"][:2],
                 }
-                for match in search["matches"][:ITEMS]
+                for match in matches[:ITEMS]
             ],
         }
         if search

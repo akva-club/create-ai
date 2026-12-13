@@ -12,12 +12,12 @@ from backend.core.api.shapes import PROFILE, VIDEO
 from backend.core.common.types import JsonObject
 from backend.core.creators.models import Creator
 from backend.core.creators.scoring import ContentScorer
+from backend.core.creators.selection import Candidate, SearchFilters
 from backend.core.errors import DomainError
 from backend.core.integrations.scrapecreators.snapshots import FetchedSnapshot
 
 AUDIENCE_VERIFIED = "PROVIDER_ESTIMATE"
 AUDIENCE_UNKNOWN = "UNKNOWN"
-RESULT_KEYS = ("matches", "references", "partialErrors", "provenance")
 
 
 def is_inactive(match: Mapping[str, JsonValue]) -> bool:
@@ -52,40 +52,43 @@ class MatchAssembler:
         self,
         creator: Creator,
         profile: FetchedSnapshot,
-        videos: FetchedSnapshot | None,
+        videos: FetchedSnapshot,
         *,
         search_snapshot_id: str,
         keywords: Sequence[str],
         audience_verified: bool,
         now: datetime,
+        topics: Sequence[str] = (),
+        source_video_id: str | None = None,
     ) -> JsonObject:
-        """Return the CreatorMatch; ``videos`` is None when the video page failed."""
-        page: Sequence[Mapping[str, JsonValue]] = videos.snapshot.data["videos"] if videos else []
+        """Build a scored record from the creator's own video page and profile."""
+        page: Sequence[Mapping[str, JsonValue]] = videos.snapshot.data["videos"]
         bio = profile.snapshot.data.get("bio")
         score = self.scorer.score(
             bio=bio if isinstance(bio, str) else "",
             videos=page,
             keywords=keywords,
+            topics=topics,
             now=now,
             audience_verified=audience_verified,
-            video_page_complete=videos is not None
-            and self.scorer.page_covers_window(page, videos.snapshot.data["returnedCount"], now),
+            video_page_complete=self.scorer.page_covers_window(
+                page, videos.snapshot.data["returnedCount"], now
+            ),
         )
-        evidence = [search_snapshot_id, str(profile.snapshot.pk)]
-        shown: list[JsonObject] = []
-        if videos is not None:
-            evidence.append(str(videos.snapshot.pk))
-            shown = [
-                public_video(video, videos.provenance)
-                for video in self.scorer.sample(page, now).videos.snapshots()
-            ]
+        evidence = [search_snapshot_id, str(profile.snapshot.pk), str(videos.snapshot.pk)]
+        shown = [
+            public_video(video, videos.provenance)
+            for video in self.scorer.sample(page, now).videos.snapshots()
+        ]
         return {
             "creatorId": str(creator.pk),
+            "matchedDirections": list(topics),
+            "sourceVideoId": source_video_id,
             "profile": project_shape(
                 {**profile.snapshot.data, "provenance": profile.provenance}, PROFILE
             ),
             "videos": shown,
-            "videoProvenance": videos.provenance if videos else None,
+            "videoProvenance": videos.provenance,
             **score.as_dto(),
             "audienceVerification": AUDIENCE_VERIFIED if audience_verified else AUDIENCE_UNKNOWN,
             "evidenceIds": evidence,
@@ -103,15 +106,44 @@ def public_video(video: Mapping[str, JsonValue], provenance: JsonObject) -> Json
 class SearchResult:
     """One run's matches, references and partial errors, and the status they imply."""
 
-    def __init__(self, search: FetchedSnapshot, found: int) -> None:
-        """Start from the creator search page and the number of candidates it offered."""
-        self.provenance = search.provenance
-        self.search_snapshot_id = str(search.snapshot.pk)
-        self.found = found
+    def __init__(
+        self,
+        pages: Sequence[FetchedSnapshot],
+        filters: SearchFilters,
+        authors: Sequence[Candidate],
+        videos: list[JsonObject],
+        skipped_count: int,
+    ) -> None:
+        """Keep bounded campaign references and separate exclusions from selectable matches."""
+        self.provenance = pages[0].provenance
+        self.filters = filters
         self.matches: list[JsonObject] = []
-        self.references: list[JsonObject] = []
+        self.excluded: list[JsonObject] = []
         self.partial_errors: list[JsonObject] = []
-        self._cached = [search.cached]
+        self._cached = [page.cached for page in pages]
+        self.stats = {
+            "videoCount": len(videos),
+            "creatorCount": len(authors),
+            "skippedCount": skipped_count,
+            "pageCount": len(pages),
+        }
+        self.sources: dict[str, JsonObject] = {}
+        self.videos = videos
+
+    def add(self, candidate: Candidate, match: JsonObject, now: datetime) -> None:
+        """Keep evidence for each match and explain every quality exclusion."""
+        reasons = self.filters.reasons(match, now, candidate.video["caption"])
+        if reasons:
+            self.exclude(candidate, reasons)
+        else:
+            self.matches.append(match)
+            self.sources[candidate.video["providerVideoId"]] = candidate.video
+
+    def exclude(self, candidate: Candidate, reasons: list[str]) -> None:
+        """Retain a minimal record for reporting and future searches."""
+        self.excluded.append(
+            {"handle": candidate.handle, "providerId": candidate.provider_id, "reasons": reasons}
+        )
 
     def record(self, snapshot: FetchedSnapshot) -> None:
         """Record whether a snapshot used by this run came from the cache."""
@@ -131,10 +163,10 @@ class SearchResult:
     @property
     def status(self) -> str:
         """Return EMPTY, PARTIAL, CACHED, LIVE or MIXED."""
-        if not self.found:
-            return SearchStatus.EMPTY
         if self.partial_errors:
             return SearchStatus.PARTIAL
+        if not self.matches:
+            return SearchStatus.EMPTY
         if all(self._cached):
             return SearchStatus.CACHED
         if not any(self._cached):
@@ -143,8 +175,20 @@ class SearchResult:
 
     def payload(self) -> JsonObject:
         """Return the stored SearchRun result."""
-        values = (self.matches, self.references, self.partial_errors, self.provenance)
-        return dict(zip(RESULT_KEYS, values, strict=True))
+        references = dict(self.sources)
+        for video in self.videos:
+            if len(references) >= 30:
+                break
+            references.setdefault(video["providerVideoId"], video)
+        return {
+            "matches": self.matches,
+            "references": [public_video(v, v["provenance"]) for v in references.values()],
+            "partialErrors": self.partial_errors,
+            "provenance": self.provenance,
+            "excluded": self.excluded,
+            "discovery": self.stats,
+            "filters": self.filters.model_dump(by_alias=True),
+        }
 
 
 @dataclass(frozen=True)
@@ -158,16 +202,31 @@ class SavedSearch:
         """Return the IDs of the creators matched by the run."""
         return {str(match["creatorId"]) for match in self.result["matches"]}
 
-    @property
-    def search_snapshot_id(self) -> str:
-        """Return the ID of the creator search snapshot the run started from."""
-        return str(self.result["provenance"]["snapshotId"])
+    def original(self, creator_id: str) -> JsonObject:
+        """Return the creator's own search evidence for a metric refresh."""
+        return next(m for m in self.result["matches"] if m["creatorId"] == creator_id)
 
-    def replacing(self, match: JsonObject) -> JsonObject:
-        """Return a copy of the result with the same creator's match replaced."""
-        copy = {key: deepcopy(self.result[key]) for key in RESULT_KEYS}
+    def replacing(self, match: JsonObject, now: datetime) -> JsonObject:
+        """Retain search evidence and reapply the original filters to a refreshed author."""
+        copy = deepcopy(self.result)
+        filters = SearchFilters.model_validate(copy.get("filters", {}))
+        source = next(
+            (v for v in copy["references"] if v["providerVideoId"] == match["sourceVideoId"]), None
+        )
+        if match["sourceVideoId"] and source is None:
+            raise DomainError("INVALID_STORED_DATA", "Missing discovery video.")
+        reasons = filters.reasons(match, now, source["caption"] if source else "")
+        if reasons:
+            copy.setdefault("excluded", []).append(
+                {
+                    "handle": match["profile"]["handle"],
+                    "providerId": match["profile"]["providerId"],
+                    "reasons": reasons,
+                }
+            )
         copy["matches"] = [
             match if saved["creatorId"] == match["creatorId"] else saved
             for saved in copy["matches"]
+            if not reasons or saved["creatorId"] != match["creatorId"]
         ]
         return copy

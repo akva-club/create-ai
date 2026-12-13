@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, RotateCcw } from 'lucide-react'
+import { Check, ReceiptText, RotateCcw, Scale, UsersRound, Wallet } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { DomainError, errorText } from '../api/errors'
 import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
 import { isMusic } from '../briefs/promotion'
 import { euro } from '../common/format'
-import { Empty, Button, ErrorText } from '../common/ui'
+import { Empty, Button, ErrorText, ToolButtons } from '../common/ui'
 import { Allocation } from './budget/Allocation'
 import { Expenses } from './budget/Expenses'
 import { Packages } from './budget/Packages'
@@ -19,11 +19,13 @@ interface Props {
   accept(project: Project): void
 }
 
-const tabs = ['Overview', 'Creators', 'Simulator', 'Expenses'] as const
-type Tab = typeof tabs[number]
-const tabNames: Record<Tab, string> = {
-  Overview: 'My budget', Creators: 'Creator fees', Simulator: 'Compare options', Expenses: 'Expenses',
-}
+const tabs = [
+  { id: 'Overview', label: 'My budget', Icon: Wallet },
+  { id: 'Creators', label: 'Creator fees', Icon: UsersRound },
+  { id: 'Simulator', label: 'Compare options', Icon: Scale },
+  { id: 'Expenses', label: 'Expenses', Icon: ReceiptText },
+] as const
+type Tab = typeof tabs[number]['id']
 
 /** Keep the board on its persisted version until one complete, server-validated edit succeeds. */
 export default function Budget(props: Props): ReactNode {
@@ -75,11 +77,7 @@ export function Planner({ brief, saved }: { brief: ReleaseBrief | BriefRevision;
     }
   }
   return <div className="bu">
-    <div className="bu-line">
-      <select className="tool-select" aria-label="Budget tools" value={tab} onChange={event => setTab(event.target.value as Tab)}>
-        {tabs.map(name => <option key={name} value={name}>{tabNames[name]}</option>)}
-      </select>
-    </div>
+    <ToolButtons label="Budget tools" tools={tabs} active={tab} onSelect={setTab} />
     <fieldset ref={container} key={reset} disabled={busy}>
       <legend className="sr-only">Campaign budget in euros</legend>
       <div data-tab="Overview" hidden={tab !== 'Overview'}><Allocation {...{ project, draft, totals, edit, editPlan }} recommendation={brief.actions?.budget} /></div>

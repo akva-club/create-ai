@@ -1,8 +1,9 @@
 // Isolated card-summary regression cases; these fixtures never enter the application runtime.
 import assert from 'node:assert/strict'
 import type { BriefRevision, CreatorMatch, IdeaResearchRun, Project, Provenance, VideoTemplate } from '../src/api/types.ts'
+import { creatorResults, splitTopics } from '../src/creators/results.ts'
 import { budget, creators, marketing, plan, video } from '../src/board/summary.ts'
-import { planDate, postCount, planSources, planResearch } from '../src/campaigns/planning.ts'
+import { planDate, planPeriod, postCount, planSources, planResearch } from '../src/campaigns/planning.ts'
 
 const at = '2027-01-10T10:00:00Z'
 const value = (tiles: [string, string][], key: string): string | undefined => tiles.find(([label]) => label === key)?.[1]
@@ -18,10 +19,10 @@ function creator(creatorId: string): CreatorMatch {
     creatorId, profile: { providerId: creatorId, handle: creatorId, displayName: creatorId,
       bio: '', profileUrl: `https://example.com/${creatorId}`, followerCount: null, followingCount: null,
       likeCount: null, verified: null, avatarUrl: null, provenance },
-    videos: [], videoProvenance: null, contentFitScore: 0, scoreVersion: 'content-v1',
+    videos: [], videoProvenance: provenance, contentFitScore: 0, scoreVersion: 'content-v1',
     scoreBreakdown: { keywordCoverage: 0, matchedKeywords: [], keywords: [], erComponent: 0, formula: '' },
     medianEr: null, medianViews: null, sampleSize: 0, sampleFrom: null, sampleTo: null,
-    warnings: ['INSUFFICIENT_SAMPLE'], audienceVerification: 'NOT_VERIFIED', evidenceIds: [], inactive: false,
+    warnings: ['INSUFFICIENT_SAMPLE'], audienceVerification: 'NOT_VERIFIED', evidenceIds: [], inactive: false, matchedDirections: [], sourceVideoId: null,
   }
 }
 
@@ -67,20 +68,27 @@ assert.deepEqual(budget(project).peek, ['Within budget', 'reserve 100.00 EUR'])
 project = { ...project, searches: [{
   id: 'search-1', query: 'indie', briefRevisionId: brief.id, briefVersion: 1, status: 'LIVE',
   createdAt: at, creditsCharged: 0, matches: [creator('creator-1'), creator('creator-2')],
-  references: [], partialErrors: [], provenance,
+  references: [], partialErrors: [], provenance, excluded: [], discovery: null,
 }], shortlist: [
   { included: true, posts: 1, deadline: null, quoteMinor: null, paymentStatus: 'Planned', creatorId: 'creator-1', handle: 'creator-1', rateMinor: 30_000 },
   { included: true, posts: 1, deadline: null, quoteMinor: null, paymentStatus: 'Planned', creatorId: 'creator-2', handle: 'creator-2', rateMinor: null },
 ], budget: { ...project.budget!, knownCostsMinor: 30_000, remainingMinor: 60_000, unknownRates: 1 } }
 const cards = creators(project)
 assert.equal(value(cards.tiles, 'Searches'), '1')
-assert.equal(value(cards.tiles, 'Latest'), '2 found')
+assert.equal(value(cards.tiles, 'Latest'), '2 qualified')
 assert.equal(value(cards.tiles, 'Shortlist'), '2/3')
 assert.equal(cards.peek[0], '“indie”')
 assert.equal(value(budget(project).tiles, 'Remaining'), '600.00 EUR')
 assert.equal(value(budget(project).tiles, 'Unknown rates'), '1')
 assert.deepEqual(plan(project).peek, ['No content plan yet', 'ready to generate from the brief'])
 const search = project.searches[0]
+const past = { ...search, matches: [
+  { ...creator('inactive'), inactive: true },
+  { ...creator('unavailable'), videoProvenance: null },
+] }
+assert.equal(creatorResults(past).excluded.length, 2)
+assert.equal(value(creators({ ...project, searches: [past] }).tiles, 'Latest'), '0 qualified')
+assert.deepEqual(splitTopics(' night   drive , city lights, '), ['night drive', 'city lights'])
 const history = [
   { ...search, id: 'old', briefRevisionId: 'earlier-brief' },
   { ...search, id: 'running', status: 'RUNNING' },
@@ -125,6 +133,10 @@ project = { ...project, campaigns: [{
 assert.deepEqual(plan(project).tiles, [['Days', '7'], ['Posts', '7'], ['Scripts', '2']])
 assert.equal(plan(project).peek[0], 'Plan generated')
 const campaign = project.campaigns[0]
+const archived = campaign.result!
+assert.deepEqual(planPeriod({ ...archived, planItems: [archived.planItems[2], archived.planItems[6]] }),
+  { first: '2027-01-10', length: 7 }, 'Archived schedules retain open days before and between posts.')
+assert.equal(planPeriod({ ...archived, planItems: [] }), null)
 const draft = { ...campaign, status: 'DRAFT', result: { ...campaign.result!, targetPosts: 14 } }
 assert.equal(value(plan({ ...project, campaigns: [draft] }).tiles, 'Posts'), '7/14')
 const doubled = { ...campaign, result: { ...campaign.result!, planItems: campaign.result!.planItems.flatMap((item) => [item, item]) } }

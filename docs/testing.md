@@ -41,7 +41,7 @@ Model output comes from scripted generators.
 | Zero versus unknown counters, unknown dates, exact large IDs | `test_scrapecreators`, `test_scoring` |
 | Credit ledger: reserves, UNKNOWN outcomes, key rotation, parallel reserves | `test_provider_gateway`, `test_scrapecreators` |
 | Cache, refresh, partial results, private accounts, deadlines | `test_provider_gateway`, `test_discovery`, `test_research_service` |
-| Engagement rate, `content-v1` and `idea-v1` scores | `test_scoring`, `test_research` |
+| Engagement rate, `content-v2` and `idea-v1` scores | `test_scoring`, `test_research` |
 | Copy rules, copied captions, borrowed names, invalid model output | `test_copy`, `test_campaign`, `test_research`, `test_ollama` |
 | Solo plans, research, draft recovery, locking, edits, metrics and recipient identity | `test_campaign`, `test_content_plan`, `npm --prefix frontend run check:summary` |
 | Research: window, deduplication, sample, regroup without HTTP | `test_research`, `test_research_service` |

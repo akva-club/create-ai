@@ -3,13 +3,13 @@ import type { BriefRevision, BriefSection, Project, ReleaseBrief } from '../api/
 import type { ProjectState } from '../projects/useProject'
 import { budget, creators, marketing, plan, video, type Summary } from './summary'
 import Creators from '../creators/Creators'
-import Plan from '../campaigns/Plan'
 import Budget, { Planner } from '../creators/Budget'
 import { CampaignBudget } from '../creators/budget/CampaignBudget'
 import Video from '../videos/Video'
 import { Loading } from '../common/ui'
 import { HeroArt } from './HeroArt'
 
+const Plan = lazy(() => import('../campaigns/Plan'))
 const Marketing = lazy(() => import('../marketing/Marketing'))
 
 export interface Section {
@@ -24,7 +24,8 @@ export interface Section {
 // Order = card slots in engine.ts: on wide screens the pyramid right of the block, read left to right. The brief lives in the central block, the invitation draft in Creators.
 export const SECTIONS: Section[] = [
   { id: 'creators', title: 'Creators', desc: 'Find TikTok creators who reach your audience.', summary: creators, Body: Creators },
-  { id: 'plan', title: 'Content plan', desc: 'Choose what to film and when to post.', summary: plan, Body: Plan },
+  { id: 'plan', title: 'Content plan', desc: 'Choose what to film and when to post.', summary: plan,
+    Body: ({ project, reload }) => <Suspense fallback={<Loading label="Loading content plan" />}><Plan project={project} reload={reload} /></Suspense> },
   { id: 'budget', title: 'Budget', desc: 'Manage your spending and compare creator fees.', summary: budget, Body: Budget },
   { id: 'video', title: 'Video', desc: 'Find video ideas for your next post.', summary: video, Body: Video },
   { id: 'marketing', title: 'Marketing', desc: 'Find places to share your work.', summary: marketing,

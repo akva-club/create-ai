@@ -38,6 +38,33 @@ class CreatorMatch:
     audience_verification: str
     evidence_ids: list[str]
     inactive: bool
+    matched_directions: list[str]
+    source_video_id: str | None
+
+
+@strawberry.type
+class ExcludedCreator:
+    handle: str
+    reasons: list[str]
+
+
+@strawberry.type
+class DiscoveryStats:
+    video_count: int
+    creator_count: int
+    skipped_count: int
+    page_count: int
+
+
+@strawberry.input
+class CreatorFiltersInput:
+    active_days: int
+    min_posts: int
+    min_followers: int
+    min_views: int
+    min_er_percent: float
+    exclude_seen: bool
+    expanded: bool
 
 
 @strawberry.type
@@ -50,6 +77,8 @@ class SearchRun:
     created_at: str
     credits_charged: int
     matches: list[CreatorMatch]
+    excluded: list[ExcludedCreator]
+    discovery: DiscoveryStats | None
     references: list[VideoSnapshot]
     partial_errors: list[JSON]
     provenance: Provenance | None

@@ -88,7 +88,7 @@ Queries: `health`, `projects`, `project`, `projectHistory`, and `ideaResearchPla
 Mutations: `createProject`, `saveBrief`, `setShortlist`, `setCreatorRate`,
 `applyBudget`, `recommendBudget`,
 `saveOutreachDraft`, `generateCampaign`, `continueCampaign`, `saveCampaignPost`,
-`regenerateCampaignPost`, `refreshCampaignPost`, `searchCreators`, `verifyAudience`,
+`regenerateCampaignPost`, `refreshCampaignPost`, `suggestCreatorDirections`, `searchCreators`, `verifyAudience`,
 `refreshCreatorMetrics`, `runIdeaResearch`, and `regroupIdeaResearch`.
 
 Content plans use the current brief and optionally saved creator and video research.

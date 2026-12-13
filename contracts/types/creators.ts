@@ -33,6 +33,30 @@ export interface CreatorMatch {
   evidenceIds: Array<string>;
   /** No video in the last 30 days on a video page that was read; listed after active creators. */
   inactive: boolean;
+  matchedDirections: string[];
+  sourceVideoId: string | null;
+}
+
+export interface ExcludedCreator {
+  handle: string;
+  reasons: string[];
+}
+
+export interface DiscoveryStats {
+  videoCount: number;
+  creatorCount: number;
+  skippedCount: number;
+  pageCount: number;
+}
+
+export interface CreatorFiltersInput {
+  activeDays: number;
+  minPosts: number;
+  minFollowers: number;
+  minViews: number;
+  minErPercent: number;
+  excludeSeen: boolean;
+  expanded: boolean;
 }
 
 export interface SearchRun {
@@ -44,12 +68,14 @@ export interface SearchRun {
   createdAt: string;
   creditsCharged: number;
   matches: Array<CreatorMatch>;
+  excluded: ExcludedCreator[];
+  discovery: DiscoveryStats | null;
   references: Array<VideoSnapshot>;
   partialErrors: DomainPartialError[];
   provenance: Provenance | null;
 }
 
-export type SearchStage = "SEARCH" | "ENRICH" | "REFERENCES";
+export type SearchStage = "SEARCH" | "ENRICH";
 
 export interface SearchProgress {
   searchRunId: string;
@@ -143,5 +169,10 @@ export interface ContentScoreBreakdown {
   matchedKeywords: string[];
   keywords: string[];
   erComponent: number;
+  topicComponent?: number;
+  activeWeeks?: number;
+  reachComponent?: number;
+  consistency?: number;
+  contactSignal?: boolean;
   formula: string;
 }

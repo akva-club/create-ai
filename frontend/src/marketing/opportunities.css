@@ -1,5 +1,3 @@
-.mk:has(.mk-finder) { margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
-.mk:has(.mk-finder) > .tool-select { justify-self: center; }
 .mk-finder, .mk-brief-tip, .mk-results, .mk-results + .mk-create {
   width: min(100%, 840px);
   margin-inline: auto;
@@ -16,56 +14,10 @@
 .mk-discover { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .mk-discover fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
 .mk-discover legend { margin: 0 auto 8px; }
-.mk-choices {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  padding: 4px;
-}
 .mk-markets { max-height: 152px; overflow: auto; overscroll-behavior: contain; }
-.mk-choice {
-  position: relative;
-  box-sizing: border-box;
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  box-shadow: 0 2px 0 #090908;
-  font: 500 14px/1.3 var(--f-text);
-  cursor: pointer;
-  transition: background .16s, transform .2s var(--ease);
-}
-.mk-choice input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  padding: 0;
-  margin: 0;
-  cursor: pointer;
-}
-.mk-choice svg { color: #9cdbbc; }
-.mk-choice:nth-child(4n+2) svg { color: var(--warn); }
-.mk-choice:nth-child(4n+3) svg { color: #beabf6; }
-.mk-choice:nth-child(4n+4) svg { color: var(--info); }
 .mk-code { display: none; }
-.mk-choice img { width: 24px; height: 18px; border-radius: 4px; box-shadow: 0 0 0 1px #ffffff20; }
-.mk-choice:hover { transform: translateY(-2px); }
-.mk-choice:active { transform: translateY(1px); }
-.mk-choice:has(:checked) {
-  color: #fff;
-  background: var(--accent);
-  box-shadow: 0 2px 0 #400916, 0 3px 14px #941d3040;
-}
-.mk-choice:has(:checked) svg { color: currentColor; }
-.mk-choice .mk-chosen { animation: mk-pop .2s var(--ease); }
-.mk-choice:has(:focus-visible), .mk-check input:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.mk-markets img { width: 24px; height: 18px; border-radius: 4px; box-shadow: 0 0 0 1px #ffffff20; }
+.mk-check input:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 .mk-trend-link { justify-self: center; margin-top: -12px; }
 .mk-query {
   display: grid;
@@ -132,20 +84,10 @@
 @container marketing (max-width: 640px) {
   .mk-finder { padding-block: 18px; }
   .mk-finder .dr-h { font-size: 23px; margin-bottom: 16px; }
-  .mk-choices { gap: 8px 6px; }
-  .mk-choice { font-size: 13px; padding-inline: 10px; gap: 5px; }
-  .mk-markets .mk-choice { font-size: 12px; padding-inline: 7px; gap: 4px; }
+  .mk-markets .choice-chip { font-size: 12px; padding-inline: 7px; gap: 4px; }
   .mk-markets img { width: 20px; height: 15px; }
   .mk-query { grid-template-columns: minmax(0, 1fr); }
   .mk .mk-query textarea { font-size: 16px; }
-  .mk-chosen {
-    position: absolute;
-    top: -3px;
-    right: 0;
-    padding: 2px;
-    background: var(--accent-hi);
-    border-radius: 50%;
-  }
   .mk-code { display: inline; }
   .mk-country { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

@@ -27,6 +27,7 @@ function creatorNotices(m: CreatorMatch): Notice[] {
 
 interface CardProps {
   m: CreatorMatch
+  source?: VideoSnapshot
   audience: AudienceSnapshot | null
   saved: boolean
   full: boolean
@@ -189,10 +190,9 @@ function ProfileTabs({ m, audience, busy, onAudience }: PanelProps): ReactNode {
 }
 
 /** Keep profile totals separate from the recent sample used for campaign ranking. */
-export default function CreatorProfile({ m, audience, saved, full, busy, onToggle, onRefresh, onAudience }: CardProps): ReactNode {
+export default function CreatorProfile({ m, source, audience, saved, full, busy, onToggle, onRefresh, onAudience }: CardProps): ReactNode {
   const p = m.profile
   const b = m.scoreBreakdown
-  const totals = p.followingCount != null || p.likeCount != null
   const fit = `Keyword coverage ${pct(b.keywordCoverage)} (${b.matchedKeywords.join(', ') || 'none matched'} of ${b.keywords.length}). ER component ${b.erComponent.toFixed(2)}. ${b.formula} · ${m.scoreVersion}`
   const sample = m.sampleSize > 0 ? `Videos with full stats from the last 30 days · ${shortDate(m.sampleFrom)} – ${shortDate(m.sampleTo)}` : 'No videos with full stats in the last 30 days'
   const updated = [
@@ -200,7 +200,7 @@ export default function CreatorProfile({ m, audience, saved, full, busy, onToggl
     m.videoProvenance ? `videos ${shortDateTime(m.videoProvenance.retrievedAt)}${m.videoProvenance.isCached ? ' (cache)' : ''}` : 'videos unavailable',
   ].join(' · ')
   return (
-    <li className="cr-profile" data-inactive={m.inactive || undefined} aria-label={`@${p.handle}`}>
+    <li className="cr-profile" aria-label={`@${p.handle}`}>
       <header className="cr-profile-head">
         <img src={tiktok} width="23" height="25" alt="TikTok" />
         <h3 title={p.displayName}>
@@ -215,11 +215,18 @@ export default function CreatorProfile({ m, audience, saved, full, busy, onToggl
         </span>
         <span>@{p.handle}</span>
       </a>
-      {m.inactive && <span className="cr-inactive" title="No videos in the last 30 days. Inactive creators are listed last."><Badge tone="warn">Inactive</Badge></span>}
-      <Stats className="cr-counts" label={totals ? 'TikTok profile' : 'Followers and 30-day medians'} items={[
-        totals ? ['Following', compact(p.followingCount)] : ['Median views', compact(m.medianViews)],
+      <div className="cr-reason">
+        <strong title={fit}>{m.contentFitScore.toFixed(0)}/100 fit</strong>
+        {source && <a href={source.url} target="_blank" rel="noreferrer">
+          Watch matching video <ArrowUpRight size={13} aria-hidden />
+        </a>}
+        {m.matchedDirections.length > 0 && <span>Found via {m.matchedDirections.join(' · ')}</span>}
+        {m.videos.length > 0 && <span>{m.videos.length} {m.videos.length === 1 ? 'post' : 'posts'} sampled · Latest {shortDate(m.videos[0].publishedAt)}</span>}
+      </div>
+      <Stats className="cr-counts" label="Followers and 30-day medians" items={[
+        ['Median views', compact(m.medianViews)],
         ['Followers', compact(p.followerCount)],
-        totals ? ['Likes', compact(p.likeCount)] : ['Engagement', pct(m.medianEr)],
+        ['Engagement', pct(m.medianEr)],
       ]} />
       <div className="cr-actions">
         <a href={p.profileUrl} target="_blank" rel="noreferrer" aria-label={`View @${p.handle} on TikTok`}>View profile <ArrowUpRight size={16} /></a>
@@ -239,19 +246,22 @@ export default function CreatorProfile({ m, audience, saved, full, busy, onToggl
       <Notices compact items={creatorNotices(m)} />
       <details className="tool-options"><summary>Match details</summary>
         <footer className="cr-insights">
-          <div className="cr-score" data-totals={totals}>
+          <div className="cr-score">
             <div className="cr-fit" title={fit}>
               <span>Fit <b>{m.contentFitScore.toFixed(0)}</b></span>
               <meter min={0} max={100} value={m.contentFitScore} aria-label="Content fit score out of 100" aria-description={fit} />
             </div>
             <div className="cr-sample">
-              {totals && <>
-                <span title="Median views in the last 30 days"><b>{compact(m.medianViews)}</b> views</span>
-                <span title="Median engagement rate in the last 30 days"><b>{pct(m.medianEr)}</b> ER</span>
-              </>}
+              <span><b>{compact(p.followingCount)}</b> following</span>
+              <span><b>{compact(p.likeCount)}</b> likes</span>
               <span title={sample}><b>{m.sampleSize}</b> {m.sampleSize === 1 ? 'video' : 'videos'}</span>
             </div>
           </div>
+          {b.activeWeeks != null && <p className="cr-small">
+            Active in {b.activeWeeks} {b.activeWeeks === 1 ? 'week' : 'weeks'} over the last 30 days.
+            {b.matchedKeywords.length > 0 && ` Matched terms include ${b.matchedKeywords.join(', ')}.`}
+            {b.contactSignal && ' Bio includes a contact or collaboration cue.'}
+          </p>}
           <div className="cr-foot">
             <span title={updated}>Updated <time>{shortDateTime(m.videoProvenance?.retrievedAt ?? p.provenance.retrievedAt)}</time></span>
             <Button icon={<RefreshCw size={13} />} busy={busy === `metrics:${m.creatorId}` && 'Refreshing…'} disabled={!!busy} onClick={onRefresh}>

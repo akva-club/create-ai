@@ -52,7 +52,7 @@
   .has-brief .ask { --chatZ: 1; grid-column: 1 / -1; padding: 16px; gap: 12px; }
   .has-brief .bcard { background: var(--card); box-shadow: var(--rest-shadow); }
   .has-brief .bcard:last-child { grid-column: 1 / -1; }
-  .has-brief .links, .has-brief .grid, .has-brief .lift, .has-brief .bfloor { display: none; }
+  .has-brief .links, .has-brief .grid, .has-brief .bcard > :is(.bfloor, .bshadow, .clip) { display: none; }
   .compact-card {
     display: flex;
     align-items: center;
@@ -76,7 +76,11 @@
   .sec-bar {
     padding: 0 18px 0 50px;
   }
-  .sec-tab {
+  .sec-tabs .sec-tab {
     min-width: 0;
+  }
+  .sec-back {
+    min-width: max-content;
+    margin-left: 0;
   }
 }

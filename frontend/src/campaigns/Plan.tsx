@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { LockKeyhole, Pencil, RefreshCw, Sparkles } from 'lucide-react'
+import { CalendarPlus, ChevronDown, History, LockKeyhole, Pencil, RefreshCw, Sparkles } from 'lucide-react'
 import { getApiClient, type CampaignAction } from '../api/client'
 import type { CampaignResult, CampaignRun, PlanItem, PlanOptions, Project, VideoScript } from '../api/types'
 import { errorText } from '../api/errors'
 import { compact, shortDateTime } from '../common/format'
-import { Badge, Empty, Button, ErrorText, Section, Select, Loading } from '../common/ui'
-import { planDate } from './planning'
+import { Badge, Empty, Button, ChoiceChip, ErrorText, Section, Loading } from '../common/ui'
+import { planDate, planPeriod } from './planning'
+import { PlanDetails, PlanningAssumptions } from './PlanDetails'
 import { PlanSetup } from './PlanSetup'
 import { PostEditor } from './PostEditor'
 
@@ -62,7 +63,11 @@ export default function Plan({ project, reload }: Props): ReactNode {
   return (
     <div className="cr pl-workspace">
       <details className="pl-configuration" open={!result}>
-        <summary>{result ? 'Create another plan' : 'Your posting schedule'}</summary>
+        <summary>
+          <CalendarPlus size={19} aria-hidden />
+          {result ? 'Create another plan' : 'Your posting schedule'}
+          <ChevronDown size={18} aria-hidden />
+        </summary>
         {project.brief.actions?.plan && <p>{project.brief.actions.plan}</p>}
         <PlanSetup project={project} disabled={busy || editing} generate={(id: string | null, settings: PlanOptions) =>
           void execute(() => api.generateCampaign(project.id, id, settings), 'Writing the strategy and first scripts…', true)} />
@@ -70,20 +75,22 @@ export default function Plan({ project, reload }: Props): ReactNode {
       {!editing && <ErrorText>{error}</ErrorText>}
       {busy && <p className="cr-run" role="status"><span className="thinking-orb" /> {progress}</p>}
       {run && <>
-        {(project.campaigns.length > 1 || (result && (!current || !result.options))) && <section className="cr-run" aria-label="Plan version">
-          <Select aria-label="Plan history" value={run.id} disabled={busy || editing}
-            onChange={id => { setRunId(id); setPostId(null); setError(null) }}
-            options={project.campaigns.map((c, i) => ({
-              value: c.id, label: `${i ? 'Previous · ' : ''}${shortDateTime(c.createdAt)} · ${c.result?.options?.goal ?? c.status}`,
-            }))} />
-          <Badge tone={run.status === 'OLLAMA' ? 'ok' : 'warn'}>{run.status === 'OLLAMA' ? 'Ready' : run.status}</Badge>
-          {result && !current && <Badge tone="warn">Older brief</Badge>}
-          {result && !result.options && <Badge>Archived calendar</Badge>}
-        </section>}
+        {project.campaigns.length > 1 && <fieldset className="pl-history" disabled={busy || editing}>
+          <legend className="label"><History size={15} aria-hidden /> Plan history</legend>
+          <div className="choice-row">
+            {project.campaigns.map((version, index) => (
+              <ChoiceChip key={version.id} group="plan-version" value={version.id} selected={run.id === version.id}
+                choose={() => { setRunId(version.id); setPostId(null); setError(null) }}>
+                <span>{index === 0 && 'Latest · '}{version.result?.options?.goal ?? (version.result ? 'Archived' : version.status)}</span>
+                <time dateTime={version.createdAt}>{shortDateTime(version.createdAt)}</time>
+              </ChoiceChip>
+            ))}
+          </div>
+        </fieldset>}
         {run.status === 'RUNNING' && <Loading label="Generating the plan" lines={1} />}
         {run.status === 'FAILED' && <ErrorText>{run.error || 'Generation failed.'}</ErrorText>}
         {result && <>
-          <Strategy result={result} project={project} />
+          <PlanDetails result={result} project={project} run={run} current={current} />
           {run.status === 'DRAFT' && <div className="cr-run">
             <span>{result.planItems.length} of {result.targetPosts} scripts saved</span>
             {current && <Button disabled={busy} onClick={() => update({ operation: 'continueCampaign' })}>Continue plan</Button>}
@@ -91,33 +98,10 @@ export default function Plan({ project, reload }: Props): ReactNode {
           <Calendar result={result} project={project} postId={postId} choose={id => { setPostId(id); setError(null) }}
             editable={!!result.options && current && run.status === 'OLLAMA'} busy={busy} editing={editing}
             edit={value => { setEditing(value); setError(null) }} update={update} error={editing ? error : null} />
-          {result.assumptions.length > 0 && <details className="cr-small">
-            <summary>Planning assumptions</summary>
-            <ul className="pl-list">{result.assumptions.map(a => <li key={a}>{a}</li>)}</ul>
-          </details>}
+          <PlanningAssumptions notes={result.assumptions} />
         </>}
       </>}
     </div>
-  )
-}
-
-/** Describe the actual saved sources and separate observed comparisons from the proposal. */
-function Strategy({ result, project }: { result: CampaignResult; project: Project }): ReactNode {
-  const { options, learning } = result
-  const source = project.searches.find(s => s.id === result.searchRunId)
-  const recipient = source?.matches.find(m => m.creatorId === result.invitationCreatorId)
-  const research = project.ideaResearchRuns.find(r => r.id === options?.researchRunId)
-  return (
-    <section className="pl-ai" aria-label="Strategy">
-      <p className="pl-ai-head">Strategy <span className="pl-ai-src">{options?.goal}</span></p>
-      <p className="pl-strategy">{result.strategy}</p>
-      <details><summary>Plan details</summary>
-        {options && <p className="cr-small">{options.stage} · {options.format} · {options.minutesPerPost} min per video · {options.postsPerWeek} per week{options.resources && ` · ${options.resources}`}</p>}
-        <p className="cr-small">Brief{result.marketingUsed && ' · Marketing strategy'}{research && ` · Video research “${research.queries.join(', ')}”`}{source && ` · Creator search “${source.query}”`}</p>
-        {learning && <p>Test another {learning.direction.toLowerCase()} video. “{learning.task}” led on {learning.metric.toLowerCase()} among {learning.sampleSize} posts from one account measured at {learning.ageHours}–{learning.ageHours + 1} hours.</p>}
-        {recipient && <p className="cr-small">The draft invitation for @{recipient.profile.handle} is in Creators.</p>}
-      </details>
-    </section>
   )
 }
 
@@ -138,8 +122,9 @@ interface CalendarProps {
 function Calendar(props: CalendarProps): ReactNode {
   const { result, project, busy, editing, postId, choose } = props
   const source = project.searches.find(s => s.id === result.searchRunId)
-  const first = result.options?.startDate ?? result.planItems[0]?.date
-  const length = result.options?.days ?? result.planItems.length
+  const period = planPeriod(result)
+  if (!period) return <Empty title="No scheduled posts" />
+  const { first, length } = period
   const active = result.planItems.find(p => postId && p.scriptId === postId) ?? result.planItems.find(p => p.scriptId)
   const script = result.videoScripts.find(s => s.id === active?.scriptId)
   const today = new Date().toLocaleDateString('sv-SE')

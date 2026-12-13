@@ -45,14 +45,11 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
     >
       <div className="bfloor" />
       <span className="compact-card" aria-hidden><span>0{i + 1}</span>{sec.title}</span>
-      <div className="lift">
-        <div className="bshadow" />
-        <div className="clip">
-          <div className="pg" inert>
-            <SectionPage sec={sec} mini data={data} brief={brief} />
-          </div>
+      <div className="bshadow" />
+      <div className="clip">
+        <div className="pg" inert>
+          <SectionPage sec={sec} mini data={data} brief={brief} />
         </div>
-        <div className="bedge" />
       </div>
     </div>
   )
@@ -321,7 +318,7 @@ export default function Board() {
     setOpen(i)
     const G = gRef.current
     const c = cardEls(el)
-    const fan = sleevePoses(el) // before body.flying lays the hover fan flat
+    const fan = sleevePoses(el)
     document.body.classList.add('flying')
     el.classList.add('open') // above neighbours and rounded via border-radius (board/styles/card.css)
     // The header tabs (page.css) start sliding in at this delay: halfway through the flight, at once without one.
@@ -345,7 +342,6 @@ export default function Board() {
       deck.current!.animate(cams.map((cm) => ({ transform: deckTransform(G, cm) })), lin),
       far.current!.animate(cams.map((cm) => ({ transform: farTransform(G, cm) })), lin),
       tint.current!.animate([{ opacity: 0 }, { opacity: 0.18 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
-      ...c.shadow.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 0.6 * D, easing: EASE_UI, fill: 'forwards' })),
       ...animateReveal(c, G, poses.current[i], 0, 1, D),
       ...crossFadeArt(el, D, true),
       ...dealSleeves(el, fan, D, true),
@@ -455,7 +451,6 @@ export default function Board() {
       ),
       pg.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0, offset: 0.55 }, { opacity: 0, offset: 1 }], lin),
       tint.current!.animate([{ opacity: 0.18 }, { opacity: 0 }], { duration: D, easing: EASE_UI, fill: 'forwards' }),
-      ...c.shadow.map((el) => el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], lin)),
       ...animateReveal(c, G, poses.current[i], 1, 0, 0.75 * D, 0.25 * D),
       ...crossFadeArt(el, D, false),
       ...dealSleeves(el, sleevePoses(el), D, false),

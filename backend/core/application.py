@@ -8,7 +8,7 @@ from django.conf import settings
 
 from backend.core.campaigns.services import CampaignService
 from backend.core.common.concurrency import ThreadedRunner
-from backend.core.creators.discovery import MAX_CANDIDATES, CreatorDiscovery
+from backend.core.creators.discovery import DISCOVERY_WORKERS, CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import ContentScorer
@@ -123,7 +123,7 @@ def creator_discovery() -> CreatorDiscovery:
         credit_ledger(),
         SearchRunRecorder(credit_ledger()),
         MatchAssembler(ContentScorer()),
-        ThreadedRunner(MAX_CANDIDATES),
+        ThreadedRunner(DISCOVERY_WORKERS),
     )
 
 

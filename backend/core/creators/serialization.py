@@ -17,6 +17,8 @@ def search_payload(run: SearchRun) -> JsonObject:
     """Order saved matches deterministically and project normalized search metadata."""
     payload = {
         "matches": [],
+        "excluded": [],
+        "discovery": None,
         "references": [],
         "partialErrors": [],
         "provenance": None,
@@ -33,6 +35,8 @@ def search_payload(run: SearchRun) -> JsonObject:
     payload["matches"] = sorted(
         (
             {
+                "matchedDirections": [],
+                "sourceVideoId": None,
                 **match,
                 "profile": {
                     "avatarUrl": None,

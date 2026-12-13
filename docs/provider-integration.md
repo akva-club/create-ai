@@ -28,7 +28,9 @@ Creator discovery is published through GraphQL; research operations are not yet.
 | `common/text.py` | Text normalization, word tokens and whole-word keyword matching |
 | `common/copy.py` | `CopyRules` claim and placeholder rules with their model instruction; `SourceCaptions` copied-hook check |
 | `videos/metrics.py` | Exact counters, time windows, engagement rate and medians |
-| `creators/scoring.py` | `content-v1` creator fit score |
+| `creators/directions.py` | Topic validation and explicit AI suggestions |
+| `creators/selection.py` | Author ranking and eligibility thresholds |
+| `creators/scoring.py` | `content-v2` creator fit score |
 | `research/scoring.py` | `idea-v1` video and idea scores |
 | `research/planning.py` | Research request validation and query suggestions |
 | `research/sampling.py` | Page merging, the aliased sample and model context |
@@ -148,29 +150,60 @@ before the first paid call: without a known balance nothing may be spent.
 
 | Mutation | Credits | Result |
 | --- | --- | --- |
-| `searchCreators(projectId, query)` | up to 12 | new `SearchRun` |
+| `suggestCreatorDirections(projectId, seed)` | 0 provider credits | editable topics |
+| `searchCreators(projectId, query, filters)` | up to 12 or 24 | new `SearchRun` |
 | `verifyAudience(projectId, creatorId, refresh)` | 0 or 26 | `AudienceSnapshot` |
 | `refreshCreatorMetrics(projectId, searchRunId, creatorId)` | up to 2 | new `SearchRun` |
 
 Each mutation takes the project's operation lock and records its provider calls
 under the run's operation ID; `creditsCharged` is their known charge.
 
-**Search.** The query comes from the user (1-200 characters) and scoring uses the
-latest brief's keywords. The upper bound of 12 credits must be spendable before
-the run starts. One users search, then the first five creators are enriched in
-parallel (a profile and one page of newest videos each, on up to five worker
-threads with their own database connections), then one references page. Fresh
-snapshots of the project are reused. After 75 s no new call starts; skipped steps
-are recorded as `DEADLINE_EXCEEDED`. A failed profile drops the creator; a failed or
-private (`ACCOUNT_PRIVATE`) video page keeps it with `VIDEO_PAGE_INCOMPLETE`; both
-add a partial error. Live video pages answered in 3-27 s; a parallel search took 17 s.
+**Video topics.** `suggestCreatorDirections(projectId, seed)` uses the latest
+creator instruction, track, genre, markets and previous topics to propose two to
+four editable phrases. This explicit model request neither contacts TikTok nor
+starts a search. Editing or opening a project never calls the model.
+
+**Search.** Provide one to four comma-separated topics in `query` (200 characters
+total). Topics must be unique after normalization. The optional `filters` object
+sets `activeDays` (1–30), `minPosts` (1–10), `minFollowers`, `minViews`,
+`minErPercent`, `excludeSeen` and `expanded`. The defaults require a post in
+14 days, three posts in 30 days, 1,000 followers, median views of 500 and median
+engagement of 2%. A zero follower, view or engagement threshold disables that
+test. Unknown metrics cannot pass an enabled minimum. The UI offers to skip
+previously checked authors in this project, including prior exclusions.
+
+The selected ceiling must be spendable before starting. Standard search allows
+12 credits. Explicit extended search allows 24. Each relevance-sorted weekly
+keyword page costs one credit. If the pool is too small, successful topics may
+also use a monthly page within the same ceiling. The local date check always
+enforces the selected activity window. Duplicate video and author IDs are merged.
+Candidates are ordered by cross-topic evidence, caption overlap, views and recency.
+For an author surfaced by only one topic, at least one source or recent caption
+must share a topic word or a compact hashtag. This is a text and search signal.
+The service does not inspect the footage or listen to the soundtrack.
+
+Each candidate can cost one credit for a profile and one for the newest unpinned
+video page. A changed author ID or insufficient follower count skips the second
+call. Four topics leave room for four full checks at standard cost or ten at
+extended cost before cache savings or widening. Savings can fund replacement
+checks, with a maximum of twice the initial target checked. At most five calls
+run concurrently. No new call starts after 75 seconds. A failed step reserves
+its estimated charge for the run and produces a partial error.
+
+Only qualified profiles appear in new `matches`. The result separates `excluded`
+handles and reasons from `discovery` counts of recent videos, distinct authors,
+previously checked authors skipped and successful pages. A match links to a
+specific reference via `sourceVideoId` and lists the topics that surfaced the
+author in `matchedDirections`. Campaign validation checks the source video's
+owner and reference snapshot. Up to 30 unique references are retained with
+priority given to matched videos. Audience location requires a separate check.
 
 | Status | Meaning |
 | --- | --- |
 | `LIVE` / `CACHED` / `MIXED` | all sources fetched / all reused / both |
 | `PARTIAL` | at least one step produced no data |
-| `EMPTY` | the provider found no creators |
-| `FAILED` | the users search failed; the error is raised and saved |
+| `EMPTY` | no creator qualified and no step failed |
+| `FAILED` | all initial keyword pages failed and the error was raised and saved |
 
 **Audience.** Only creators from the project's saved results qualify. The latest
 estimate is reused; one is bought when none is saved or `refresh` is true. A creator
@@ -178,14 +211,21 @@ with a saved estimate is marked `PROVIDER_ESTIMATE` in later searches.
 
 **Refresh.** Copies a completed run with the same brief and query, refetches the
 creator's profile and videos past the cache, re-scores that creator and saves the
-copy as `MIXED`. Other matches, references and the search source are kept.
+copy as `MIXED`. The refreshed author must still pass the original thresholds.
+Other matches, references and the search source are kept.
 
 ## Scores
 
-- `content-v1 = round(100 * (0.7 * keywordCoverage + 0.3 * min(medianEr / 0.10, 1)), 1)`.
-  Keywords match the bio and every received caption. ER uses up to 10 newest videos
-  of the last 30 days; with fewer than 3 valid videos `medianEr` is null and the
-  match warns `INSUFFICIENT_SAMPLE`.
+- `content-v2` scores the newest ten unique posts over 30 days. Topic fit
+  contributes up to 35 points. A discovery hit gives half of this component.
+  The other half uses the larger of keyword coverage in the bio and recent
+  captions or additional topic hits capped at two. Active weeks count for 20
+  points at four weeks. Median views scale to 15 points at 10,000 views.
+  Median engagement scales to 15 points at 10% and needs three complete posts.
+  Consistency adds up to 10 points for the ratio of lower quartile views to
+  the median across at least three counters. An email or collaboration cue in
+  the bio adds five points. The score does not establish willingness to work
+  together. Historical scores retain their saved version.
 - `idea-v1 = round(100 * (0.50 * keywordCoverage + 0.25 * freshness + 0.25 * relativeLogViews), 1)`;
   an idea scores the mean of its reference videos.
 
