@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type Ref } from 'react'
+import { useRef, type CSSProperties, type PointerEvent, type Ref } from 'react'
 import { locate, textsAt, type ClipEdit } from './clip'
 
 type Props = {
@@ -45,7 +45,7 @@ export default function Stage({ edit, sources, now, selectedText, videoRef, text
   })
 
   return (
-    <div ref={frame} className="ve-stage" style={{ aspectRatio: `${edit.format.width} / ${edit.format.height}` }} onClick={onToggle}>
+    <div ref={frame} className="ve-stage" style={{ aspectRatio: `${edit.format.width} / ${edit.format.height}`, '--ar': edit.format.width / edit.format.height } as CSSProperties} onClick={onToggle}>
       {sources.map((s) => (
         <video
           key={s.id}

@@ -76,6 +76,14 @@
 .mk-toast button:hover { text-decoration: underline; }
 .mk-toast > button { display: grid; place-items: center; width: 32px; height: 32px; color: #b6b0a6; border-radius: 50%; }
 .mk-toast > button:hover { background: var(--line); color: var(--text); }
+.mk-toast div > button { min-height: 32px; }
+@media (max-width: 759px) {
+  .mk-toast { top: auto; bottom: 16px; transform: translateX(-50%); }
+}
+@media (pointer: coarse) {
+  .mk summary { padding-block: 8px; }
+  .mk-check { min-height: 40px; }
+}
 @keyframes mk-pop { from { opacity: 0; scale: .95; } }
 
 .mk-tip { max-width: 72ch; }
@@ -167,3 +175,5 @@
   .mk-formats svg { flex: none; }
   .mk .mk-composer textarea { font-size: 16px; padding: 12px; }
 }
+/* Every block under the tool picker mounts on a tool switch or when data loads: ease it in. */
+.mk > :not(select) { animation: appear 0.25s var(--ease); }

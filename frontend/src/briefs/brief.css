@@ -89,3 +89,24 @@
 }
 .brief-details > :is(.brief-budget, dl, details) { margin-top: 16px; }
 .brief-plan { padding: 12px 20px; border-radius: 10px; align-self: flex-start; margin-top: 12px; }
+/* The folded brief bar exists only on phones with a conversation (responsive.css); elsewhere the wrapper is transparent. */
+.brief-fold { display: contents; }
+.brief-bar {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.brief-bar > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-bar > svg { flex: none; transition: transform 0.2s var(--ease); }
+.brief-bar[aria-expanded="true"] > svg { transform: rotate(180deg); }

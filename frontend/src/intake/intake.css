@@ -48,6 +48,7 @@
 .brief-choices button:hover:not(:disabled) { text-decoration-color: currentColor; }
 @media (pointer: coarse) {
   .brief-choices button { min-height: 44px; }
+  .intake-facts button { min-height: 36px; min-width: 36px; }
 }
 .ask > form {
   flex: none;
@@ -63,7 +64,8 @@
 }
 
 .release-chat { display: grid; flex: none; gap: 10px; min-width: 0; }
-.release-chat.opening { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; }
+/* Keep the log and the field at a readable line length on wide screens. */
+.release-chat.opening { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; box-sizing: border-box; width: 100%; max-width: 860px; margin-inline: auto; }
 .release-chat.opening .release-log { max-height: none; align-content: start; gap: 24px; }
 .release-chat.opening .release-log > .user { justify-self: end; }
 .release-chat :not(.ask-row) > button:disabled { opacity: 0.6; cursor: default; }
@@ -76,6 +78,8 @@
   font-size: 14px;
 }
 .release-log > p {
+  box-sizing: border-box;
+  overflow: clip;
   padding: 8px 12px;
   background: var(--surface);
   border-radius: 8px;
@@ -89,6 +93,9 @@
 .intake-source summary { cursor: pointer; }
 .intake-source dl { display: grid; gap: 8px; }
 .intake-source dl > div { display: grid; grid-template-columns: 110px 1fr; gap: 10px; }
+@media (max-width: 559px) {
+  .intake-source dl > div { grid-template-columns: 1fr; gap: 2px; }
+}
 .intake-source dd { margin: 0; }
 .intake-source dt { color: var(--muted); }
 .intake-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -97,3 +104,5 @@
 .intake-facts .fact-edit input { flex: 1; min-width: 0; }
 .intake-facts .select { margin-top: 8px; }
 .intake-facts .err { position: static; margin: 8px 0 0; }
+/* New chat turns slide in instead of popping into the log. */
+.release-log > p { animation: appear 0.2s var(--ease); }

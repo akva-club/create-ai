@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowUp, Paperclip, Square } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react'
+import { ArrowUp, ChevronDown, Paperclip, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, BriefSection, ReleaseBrief } from '../api/types'
@@ -39,6 +39,8 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   const [uploading, setUploading] = useState(false)
   const [fileError, setFileError] = useState('')
   const [badCover, setBadCover] = useState<string | null>(null)
+  // Phone only: with a conversation under it, the brief folds to a bar and opens over the chat.
+  const [briefOpen, setBriefOpen] = useState(false)
   const request = useRef<AbortController | null>(null)
   const result = chat.conversation?.result
   const paid = /^https?:\/\/(?:(?:www|m)\.)?tiktok\.com(?::(?:80|443))?\//i.test(text.trim())
@@ -48,21 +50,24 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   // The chat opens as soon as the link is sent and stays open with the brief's progress or a failed step; only Stop returns to the bare field.
   const talking = pending || !!draft || !!error
   const panel = useRef<HTMLFormElement>(null)
-  // The bare field's input row on screen when the chat opens from it.
+  // The input row on screen just before the chat opens (the bare field's) or closes (the panel's).
   const opened = useRef<RowPlace | null>(null)
-  // The chat panel's backdrop fades in and its input row slides from the bare field to the panel bottom.
+  // Opening: the chat panel's backdrop fades in and its input row slides from the bare field to the panel bottom.
+  // Closing (Stop): the bare field's row slides back from the panel bottom and its greeting fades in.
   useLayoutEffect(() => {
     const form = panel.current
     const from = opened.current
     opened.current = null
     const row = form?.querySelector<HTMLElement>('.ask-row')
-    if (!talking || !form || !row || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const bg = form.querySelector('.ask-bg')
-    const log = form.querySelector('.release-log')
-    const anims = [
-      ...(bg ? [bg.animate([{ opacity: 0 }, { opacity: 1 }], CHAT_MOVE)] : []),
+    if (!form || !row || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const fade = (el: Element | null, keys: Keyframe[]): Animation[] => (el ? [el.animate(keys, CHAT_MOVE)] : [])
+    const anims = talking ? [
+      ...fade(form.querySelector('.ask-bg'), [{ opacity: 0 }, { opacity: 1 }]),
       ...morphRow(row, from, CHAT_MOVE),
-      ...(log ? [log.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], CHAT_MOVE)] : []),
+      ...fade(form.querySelector('.release-log'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]),
+    ] : [
+      ...morphRow(row, from, CHAT_MOVE),
+      ...fade(form.querySelector('.greet'), [{ opacity: 0 }, { opacity: 1 }]),
     ]
     // A chat that closes again before it is open (a stopped request) drops the slide.
     return (): void => anims.forEach((animation): void => animation.cancel())
@@ -152,6 +157,8 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
 
   /** Cancel any known browser job and return to the original link. */
   function stop(): void {
+    const row = panel.current?.querySelector('.ask-row')
+    opened.current = row ? rowPlace(row) : null
     request.current?.abort()
     request.current = null
     setPending(false)
@@ -198,7 +205,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
       {pending || draft ? <div className="ask-row">
         {clip}
         <input type="text" aria-label="Project link" value={text} disabled />
-        <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={stop}><Square size={15} /></button>
+        <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={stop}><Square size={14} fill="currentColor" /></button>
       </div> : linkRow}
     </div>
     {browser?.jobId && <ArtistBrowser search={browser} sources={draft?.source.artistSources} />}
@@ -214,7 +221,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   </section>
 
   if (!release || (!brief && !release.projectId)) return (
-    <form className={`ask intake${result && !result.brief ? ' has-result' : ''}`} onSubmit={submit}>
+    <form className={`ask intake${result && !result.brief ? ' has-result' : ''}`} onSubmit={submit} ref={panel}>
       <h1 className="greet">What do you want to promote?</h1>
       {result && !result.brief && <div className="intake-result">
         <p className="intake-reply">{result.reply}</p>
@@ -226,7 +233,14 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     </form>
   )
 
-  return <section className="ask release-panel" aria-label="Release">
+  // Typing in the chat folds the brief details so the conversation keeps its height.
+  const foldBrief = (event: FocusEvent<HTMLElement>): void => {
+    if (!(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)) return
+    setBriefOpen(false)
+    event.currentTarget.querySelectorAll<HTMLDetailsElement>('.brief details[open]').forEach((d) => { d.open = false })
+  }
+
+  return <section className={`ask release-panel${briefOpen ? ' brief-open' : ''}`} aria-label="Release" onFocus={foldBrief}>
     <div className="ask-bg" aria-hidden />
     <div className="ask-head">
       <div className="cover" aria-hidden>
@@ -239,14 +253,19 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
         <p className="label">{[release.source, release.artist ?? (release.artistHint ? release.artistHint : null)].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
-    <div className="intake-result">
-      {brief ? <Brief brief={brief} source={result?.source} budget={project.project?.budget} /> : !project.error && (
-        project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
-      )}
-      {brief && project.project && <button type="button" className="btn-primary brief-plan" onClick={onPlan}>
-        {project.project.campaigns.length ? 'View my posts' : 'Plan my posts'}
+    <div className="brief-fold">
+      {brief && <button type="button" className="brief-bar" aria-expanded={briefOpen} onClick={(): void => setBriefOpen(!briefOpen)}>
+        <span>{brief.freeText}</span><ChevronDown size={18} aria-hidden />
       </button>}
-      {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
+      <div className="intake-result">
+        {brief ? <Brief brief={brief} source={result?.source} budget={project.project?.budget} /> : !project.error && (
+          project.project ? <p className="muted" role="status">This project has no saved brief.</p> : <Loading label="Loading the brief" />
+        )}
+        {brief && project.project && <button type="button" className="btn-primary brief-plan" onClick={onPlan}>
+          {project.project.campaigns.length ? 'View my posts' : 'Plan my posts'}
+        </button>}
+        {project.error && <p className="err" role="alert">{project.error} <button type="button" onClick={project.reload}>Retry</button></p>}
+      </div>
     </div>
     {result?.brief && <ReleaseChat chat={chat} label="Ask a question or add details" section={section} />}
     {skipBrief}

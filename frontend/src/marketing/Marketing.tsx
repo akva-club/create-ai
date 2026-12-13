@@ -4,7 +4,7 @@ import { CircleAlert, CircleCheck, ClipboardList, PenLine, Search, Send, Trendin
 import { DomainError, getApiClient } from '../api/client'
 import type { MarketingWorkspace, Project, TrendSearch } from '../api/types'
 import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
-import { Button, Empty, ErrorText, Loading, ToolButtons } from '../common/ui'
+import { Button, Empty, ErrorText, Loading, ToolButtons, useExit } from '../common/ui'
 import { refreshQuota } from '../integrations/quota'
 import type { EvidenceNavigation, WorkspaceAction } from './controls'
 import { Opportunities, type ResultsView } from './Opportunities'
@@ -29,8 +29,10 @@ const confirmations = {
 }
 
 /** Mount above the transformed board so feedback stays centered in the viewport. */
-function MarketingToast({ notice, dismiss, show }: {
+function MarketingToast({ notice, leaving, dismiss, show }: {
   notice: Notice
+  /** The toast is fading out after a dismissal (see `useExit`). */
+  leaving: boolean
   dismiss(): void
   show(jobId: string): void
 }): ReactNode {
@@ -42,7 +44,7 @@ function MarketingToast({ notice, dismiss, show }: {
   }, [notice, paused, dismiss])
   const Icon = notice.tone === 'ok' ? CircleCheck : notice.tone === 'info' ? Search : CircleAlert
   const { jobId } = notice
-  return createPortal(<div className="mk-toast" data-tone={notice.tone}
+  return createPortal(<div className="mk-toast" data-tone={notice.tone} data-leaving={leaving || undefined}
     onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
     onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
     <Icon size={20} aria-hidden />
@@ -67,6 +69,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState<Notice | null>(null)
   const dismiss = useCallback((): void => setNotice(null), [])
+  const toast = useExit(notice)
   const [view, setView] = useState<ResultsView | null>(null)
   const revision = project.brief?.id
   const sequence = useRef(0)
@@ -155,7 +158,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
     <ToolButtons label="Marketing tools" tools={tabs} active={tab} onSelect={selectTab}
       buttonRefs={{ 'TikTok trends': trendsButton }} />
     {error && <div className="cr-run"><ErrorText>{error}</ErrorText><Button disabled={!!busy} onClick={() => setRefresh(count => count + 1)}>Refresh saved data</Button></div>}
-    {notice && <MarketingToast notice={notice} dismiss={dismiss} show={jobId => selectTab('Opportunities', { jobId })} />}
+    {toast.shown && <MarketingToast notice={toast.shown} leaving={toast.leaving} dismiss={dismiss} show={jobId => selectTab('Opportunities', { jobId })} />}
     {!data && !error && <Loading label="Loading marketing tools" />}
     {props && <>
       {tab === 'Opportunities' && <Opportunities {...props} view={view} setView={setView} openTrends={() => openTrends('topic')} />}

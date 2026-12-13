@@ -205,5 +205,9 @@
   .bu-scenarios .bu-line { display: grid; gap: 2px; }
 }
 @container budget (max-width: 500px) {
-  .bu-footer { max-height: 40dvh; overflow-y: auto; }
+  .bu-footer { max-height: 30dvh; overflow-y: auto; }
+  .bu-footer p { font-size: 12px; }
 }
+/* Tool panels fade in when their tab is shown (display: none restarts the animation); new expense rows ease in. */
+.bu > [data-tab],
+.bu-expense { animation: appear 0.2s var(--ease); }

@@ -279,7 +279,7 @@
 @container section (max-width: 640px) {
   .cr-query .cr-btn { width: 100%; justify-content: center; }
   .cr-control-head { gap: 5px; }
-  .cr-settings { padding-inline: 12px; }
+  .cr-settings { padding-inline: 12px; gap: 14px; }
   .cr-topics input { font-size: 16px; }
 }
 .cr-btn {
@@ -335,6 +335,7 @@
   gap: 14px;
 }
 .cr-card {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -435,7 +436,7 @@
   outline-offset: 2px;
 }
 .aud-flag:hover::after,
-.aud-flag:focus-visible::after {
+.aud-flag:focus::after {
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + 6px);
@@ -514,9 +515,7 @@
   margin-top: 6px;
 }
 @container section (max-width: 640px) {
-  .page-content {
-    padding: 24px 16px;
-  }
+  .cr-run .select-opt > span { white-space: normal; overflow-wrap: anywhere; }
   .cr-stats {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -594,4 +593,14 @@
   .cr-progress-bar i {
     transition: none;
   }
+}
+/* Search progress and result cards (creators, ideas, pages) ease in as they mount. */
+.cr-progress,
+.cr-grid > * {
+  animation: appear 0.22s var(--ease);
+}
+/* Touch: small toggles and remove buttons get finger-sized hit areas. */
+@media (pointer: coarse) {
+  .cr-settings > label, .cr-limits summary { min-height: 36px; }
+  .cr-topic button + button { padding: 9px; }
 }

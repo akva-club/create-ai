@@ -74,7 +74,6 @@
 }
 .sec-tab {
   flex: none;
-  min-width: 104px;
   padding: 16px 14px 10px;
   color: var(--muted);
   background: var(--card);
@@ -86,7 +85,7 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transform: translateY(-10px);
+  transform: translateY(-4px);
   transition:
     transform 0.25s var(--ease),
     color 0.25s var(--ease);
@@ -100,8 +99,8 @@
 .sec-back {
   grid-column: 1;
   justify-self: start;
-  /* Hangs a little lower and further left than the section tabs; margins keep the shared hover lift intact. */
-  margin: 6px 0 0 -16px;
+  /* Sits further left than the section tabs; the margin keeps the shared hover lift intact. */
+  margin: 0 0 0 -16px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -119,12 +118,12 @@
 }
 .sec-tab:hover {
   color: var(--text);
-  transform: translateY(-7px);
+  transform: translateY(-1px);
 }
 .sec-tab[aria-current='page'] {
   color: var(--text);
   font-weight: 700;
-  transform: none;
+  transform: translateY(4px);
   cursor: default;
 }
 .ext {
@@ -201,15 +200,39 @@
   font: 500 22px var(--f-head);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  /* One line, so the status title sits at the same height on every card and release. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.peek span {
+/* Always as tall as its five-line limit, so a shorter or longer status never moves the title above it. */
+.peek > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
+  min-height: 5lh;
   overflow: hidden;
   overflow-wrap: anywhere;
   font: 400 19px/1.35 var(--f-text);
   color: var(--muted);
+}
+/* A card status that changed fades in line by line (FadeText.tsx); a line waits transparent for its delay. */
+.text-fade {
+  animation: text-fade 0.38s ease-in-out both;
+}
+/* The changed text while its line breaks are measured, before its lines replace it in the same frame. */
+.text-wait {
+  opacity: 0;
+}
+@keyframes text-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .text-fade {
+    animation: none;
+  }
 }
 /* The body paints only the background: during a flight it is a solid color layer without rasterization. */
 .page-main {
@@ -421,4 +444,8 @@ body.page-over .bcard .ha-i {
   to {
     transform: rotateY(360deg);
   }
+}
+/* Touch: disclosure rows such as "Match details" get a finger-sized row. */
+@media (pointer: coarse) {
+  .tool-options > summary { padding-block: 8px; }
 }

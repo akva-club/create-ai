@@ -18,7 +18,8 @@
 }
 @media (min-width: 980px) {
   .ask.release-panel {
-    padding: calc(26px / var(--chatZ)) calc(30px / var(--chatZ)) calc(26px / var(--chatZ)) var(--chatPad);
+    --padR: calc(30px / var(--chatZ));
+    padding: calc(26px / var(--chatZ)) var(--padR) calc(26px / var(--chatZ)) var(--chatPad);
   }
 }
 /* A separate backdrop keeps camera movement independent of the content. */
@@ -297,7 +298,7 @@ button {
   border: 0;
   font: inherit;
   cursor: pointer;
-  transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s;
+  transition: transform 0.12s var(--ease), background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s, opacity 0.15s;
 }
 button:active {
   transform: scale(0.97);
@@ -355,4 +356,22 @@ body:not(:has(.side)) .ask.release-panel:has(.release-chat.opening) {
   color: #ffd2d7;
   font: 600 30px var(--f-head);
   background: linear-gradient(140deg, #812b3c, #33171f);
+}
+
+/* The brief keeps its own height; the chat takes the rest of the panel instead of a fixed log height. */
+.ask.release-panel { justify-content: flex-start; }
+.ask.release-panel .intake-result { flex: 0 1 auto; }
+.ask.release-panel .release-chat:not(.opening) { margin-top: auto; }
+.ask.release-panel .release-chat:not(.opening):has(.release-log) {
+  flex: 1 1 0;
+  min-height: min(280px, 35dvh);
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+.ask.release-panel .release-chat:not(.opening) .release-log {
+  max-height: none;
+  align-content: safe end;
+  /* The scrollbar sits on the panel's right edge, with the panel padding as the gap before it. */
+  margin-right: calc(-1 * var(--padR, 36px));
+  padding-right: calc(var(--padR, 36px) - 6px);
 }

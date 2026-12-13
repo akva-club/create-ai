@@ -126,6 +126,8 @@ export default function Sidebar({ onGo }: { onGo(f: () => void): void }) {
       <button type="button" className="btn-ghost side-toggle" aria-label={open ? 'Close sidebar' : 'Open sidebar'} aria-expanded={open} onClick={() => toggle(!open)}>
         {open ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
       </button>
+      {/* Narrow screens: the open drawer covers the board; a tap beside it closes it (CSS shows the scrim below 1100 px only). */}
+      {open && <div className="side-scrim" aria-hidden onClick={() => toggle(false)} />}
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" onPointerDown={startResize} />
       <aside className="side" aria-label="Projects">
         <div className="side-brand">

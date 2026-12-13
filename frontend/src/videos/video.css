@@ -229,10 +229,11 @@
   justify-items: center;
   padding: 14px;
   border-radius: 12px;
+  container-type: inline-size;
 }
 .ve-stage {
   position: relative;
-  height: min(46vh, 460px);
+  height: min(46dvh, 460px, 100cqw / var(--ar, 1));
   max-width: 100%;
   overflow: hidden;
   border-radius: 6px;
@@ -798,4 +799,24 @@ button.tl-head {
   color: var(--on-accent);
   font-size: 12px;
   font-weight: 650;
+}
+/* The drop zone and the editor ease in when they swap; the drop mask and inspector content fade. */
+.ve,
+.ve-drop { animation: appear 0.25s var(--ease); }
+.ve-dropmask,
+.ve-inspector > * { animation: fade 0.15s var(--ease); }
+/* Touch: a swipe over the tracks scrolls the page and the zoomed timeline; clips and handles keep their drags.
+   Wider trim handles, scene dots with finger-sized hit areas, no keyboard shortcut list, no double-tap zoom. */
+@media (pointer: coarse) {
+  .tl-track { touch-action: pan-x pan-y; }
+  .tl-seg { touch-action: none; }
+  .tl-trim { width: 24px; }
+  .tl-trim-end { margin-left: -24px; }
+  .tl-handle { width: 18px; }
+  .vd-scenes { gap: 0; top: 5px; right: 5px; }
+  .vd-scenes button { box-sizing: content-box; border: 9px solid transparent; background-clip: padding-box; }
+  .ve button { touch-action: manipulation; }
+}
+@media (hover: none) {
+  .ve-keys { display: none; }
 }

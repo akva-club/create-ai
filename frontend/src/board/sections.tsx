@@ -8,6 +8,7 @@ import { CampaignBudget } from '../creators/budget/CampaignBudget'
 import Video from '../videos/Video'
 import { Loading } from '../common/ui'
 import { HeroArt } from './HeroArt'
+import { FadeText } from './FadeText'
 
 const Plan = lazy(() => import('../campaigns/Plan'))
 const Marketing = lazy(() => import('../marketing/Marketing'))
@@ -55,8 +56,8 @@ export function SectionPage({ sec, mini, landed, navigate, project, data, projec
         <div className="ext">
           {mini && (
             <div className="peek">
-              <strong>{peek[0]}</strong>
-              <span>{peek[1]}</span>
+              <strong><FadeText slot={`${sec.id}-title`} text={peek[0]} /></strong>
+              <span><FadeText slot={`${sec.id}-text`} text={peek[1]} order={1} /></span>
             </div>
           )}
         </div>

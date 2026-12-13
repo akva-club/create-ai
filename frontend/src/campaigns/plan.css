@@ -116,7 +116,7 @@
   .pl-schedule .choice-chip { max-width: 112px; }
   .pl-schedule .pl-filter:nth-child(2) .choice-chip { max-width: 44px; }
   .pl-submit { grid-template-columns: minmax(0, 1fr); }
-  .pl-workspace .pl-setup .vd-field input { font-size: 16px; padding-inline: 8px; }
+  .pl-workspace .pl-setup .vd-field input { padding-inline: 8px; }
 }
 @container setup (max-width: 380px) {
   .pl-preferences .choice-chip { padding-inline: 8px; }
@@ -302,7 +302,7 @@ button.pl-cal-cell:hover { box-shadow: var(--hover-shadow); }
 .pl-direction { font-weight: 600; font-size: 12px; }
 .pl-cal-task { flex: 1; }
 .pl-who, .pl-ev a { color: var(--info); font-size: 12px; }
-.pl-workspace .pl-script { gap: 18px; padding: 20px; scroll-margin: 20px; }
+.pl-workspace .pl-script { gap: 18px; padding: 20px; scroll-margin: 72px 20px 20px; }
 .pl-script header strong { flex: 1 1 240px; font-size: 16px; }
 .pl-story { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; }
 .pl-hook { font-size: 20px; line-height: 1.35; margin: 6px 0; }
@@ -320,9 +320,17 @@ button.pl-cal-cell:hover { box-shadow: var(--hover-shadow); }
   .pl-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pl-workspace .pl-script { padding: 12px; }
   .pl-configuration { padding-inline: 12px; }
-  .pl-cal-cell { padding: 10px; }
+  .pl-cal-cell { padding: 10px; min-height: 0; }
 }
 @container section (max-width: 355px) {
   .pl-cal-grid { grid-template-columns: minmax(0, 1fr); }
   .pl-cal-cell { min-height: 0; }
+}
+.pl-options { display: grid; gap: 14px; }
+/* The picked post remounts per day: ease it in; the read view and the editor fade when swapped. */
+.pl-script { animation: appear 0.22s var(--ease); }
+.pl-story, .pl-editor { animation: fade 0.2s var(--ease); }
+/* Touch: one-line disclosures get a finger-sized row. */
+@media (pointer: coarse) {
+  .pl-ev summary { padding-block: 8px; }
 }

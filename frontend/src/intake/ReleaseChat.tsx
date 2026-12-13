@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
 import type { BriefSection, Conversation, ConversationFact, IntakeResponse, IntakeMessage } from '../api/types'
 import { getApiClient } from '../api/client'
@@ -10,6 +10,8 @@ import { load, save, type Session, type ReleaseConversation } from '../sessions/
 import { Thinking } from '../common/ui'
 
 const INTAKE_STEPS = ['Reading your message', 'Fetching source data', 'Reviewing your project', 'Finding your audience', 'Drafting a reply']
+/** How long a new chat message takes to grow into place. */
+const GROW_MS = 360
 const BRIEF_STEPS = ['Reading your answer', 'Updating the brief', 'Checking what is still missing', 'Drafting the next question']
 
 export interface ReleaseChatState {
@@ -157,20 +159,40 @@ export function ReleaseChat({ chat, label, section }: {
   section: BriefSection | null
 }): ReactNode {
   const [text, setText] = useState('')
+  // The sent message shows in the log at once, until the stored history grows past where it was sent.
+  const [outgoing, setOutgoing] = useState<{ content: string, at: number } | null>(null)
   const log = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  // A new message is easing the log to its end; nothing else may jump the scroll meanwhile.
+  const easing = useRef(false)
+  const shown = useRef(-1)
+  const waitHeight = useRef(0)
   const history = chat.conversation?.messages
-  const messages = chat.conversation?.result?.brief ? history?.slice(2) : history
+  const stored = (chat.conversation?.result?.brief ? history?.slice(2) : history) ?? []
+  const sending = chat.pending && !!outgoing && stored.length === outgoing.at
+  const messages = sending && outgoing ? [...stored, { role: 'user', content: outgoing.content }] : stored
+  // The pending status sits last in the log until the reply takes its place.
+  const waiting = chat.pending && (!outgoing || sending) ? (chat.conversation?.result?.brief ? 'brief' : 'intake') : null
+  const hasLog = messages.length > 0 || !!waiting
+
   useEffect(() => {
     const element = log.current
     if (!element) return
-    element.scrollTop = element.scrollHeight
-    let pinned = true
+    if (!easing.current) {
+      element.scrollTop = element.scrollHeight
+      pinned.current = true
+    }
     /** Follow rewrapped messages only when the user is reading the latest turn. */
+    let last = element.scrollTop
     function onScroll(): void {
-      if (element) pinned = element.scrollHeight - element.clientHeight - element.scrollTop < 4
+      if (!element) return
+      // Only scrolling up lets go of the end: content growing under the reader must not.
+      if (element.scrollTop < last - 1) pinned.current = false
+      else if (element.scrollHeight - element.clientHeight - element.scrollTop < 4) pinned.current = true
+      last = element.scrollTop
     }
     const observer = new ResizeObserver((): void => {
-      if (pinned) element.scrollTop = element.scrollHeight
+      if (pinned.current && !easing.current) element.scrollTop = element.scrollHeight
     })
     element.addEventListener('scroll', onScroll)
     observer.observe(element)
@@ -178,31 +200,87 @@ export function ReleaseChat({ chat, label, section }: {
       element.removeEventListener('scroll', onScroll)
       observer.disconnect()
     }
-  }, [history])
+  }, [history, hasLog])
 
-  /** Keep failed messages editable for an intentional retry. */
+  // Remember the status height for the reply to grow from, and follow its new steps.
+  useEffect(() => {
+    const element = log.current
+    const status = element?.querySelector<HTMLElement>(':scope > .thinking')
+    if (!element || !status) return
+    const observer = new ResizeObserver((): void => {
+      waitHeight.current = status.offsetHeight
+      if (pinned.current && !easing.current) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(status)
+    return (): void => observer.disconnect()
+  }, [waiting])
+
+  // A new message grows into place and lifts the earlier ones; a reply grows from the status it replaces.
+  useLayoutEffect(() => {
+    const element = log.current
+    const added = messages.length === shown.current + 1
+    shown.current = messages.length
+    const item = element?.querySelectorAll<HTMLElement>(':scope > p')[messages.length - 1]
+    if (!element || !added || !item) return
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      element.scrollTop = element.scrollHeight
+      return
+    }
+    const gap = parseFloat(getComputedStyle(element).rowGap) || 0
+    const start = item.classList.contains('assistant') && waitHeight.current
+      ? { height: `${waitHeight.current}px` }
+      : { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: `${-gap}px` }
+    const grow = item.animate([{ ...start, opacity: 0 }, { height: `${item.offsetHeight}px`, opacity: 1 }], { duration: GROW_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+    let frame = 0
+    easing.current = true
+    /** Ease the log from wherever the user was reading to its end, following the message as it grows. */
+    function follow(): void {
+      if (!element) return
+      const before = element.scrollTop
+      const distance = element.scrollHeight - element.clientHeight - before
+      if (distance > 0.5) element.scrollTop += Math.max(distance * 0.18, Math.min(distance, 1))
+      // A fractional end the scroll cannot reach stops the loop once it no longer moves.
+      if (grow.playState === 'running' || element.scrollTop !== before) {
+        frame = requestAnimationFrame(follow)
+        return
+      }
+      easing.current = false
+      pinned.current = true
+    }
+    follow()
+    return (): void => {
+      cancelAnimationFrame(frame)
+      easing.current = false
+    }
+  }, [messages.length])
+
+  /** Show the message in the log while it is sent; a failed message returns to the field for an intentional retry. */
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (await chat.send(text, section)) setText('')
+    const sent = text
+    setOutgoing({ content: sent.trim(), at: stored.length })
+    setText('')
+    if (!await chat.send(sent, section)) setText(sent)
+    setOutgoing(null)
   }
 
   return <div className="release-chat">
     {chat.account && !chat.conversation?.result?.brief && <ConversationFacts
       facts={chat.account.facts} disabled={chat.pending} onSave={chat.saveFacts} />}
-    {!!messages?.length && <div className="release-log" role="log" ref={log} aria-label="Release conversation">
+    {hasLog && <div className="release-log" role="log" ref={log} aria-label="Release conversation">
       {messages.map((message, index): ReactNode => <p key={index} className={message.role}>
         <b>{message.role === 'user' ? 'You' : 'Assistant'}</b> {message.content}
       </p>)}
+      {waiting && (waiting === 'brief'
+        ? <Thinking label="Updating the brief" steps={BRIEF_STEPS} />
+        : <Thinking label="Reading sources and analyzing your task" steps={INTAKE_STEPS} />)}
     </div>}
-    {chat.pending && (chat.conversation?.result?.brief
-      ? <Thinking label="Updating the brief" steps={BRIEF_STEPS} />
-      : <Thinking label="Reading sources and analyzing your task" steps={INTAKE_STEPS} />)}
     {chat.error && <p className="err" role="alert">{chat.error}</p>}
     <form className="ask-row" onSubmit={submit}>
       <input type="text" aria-label={label} placeholder={label} maxLength={2000}
         value={text} onChange={(event): void => setText(event.target.value)} disabled={chat.pending} />
       {/* Keep the stop button from becoming a submit button during the same click. */}
-      {chat.pending ? <button key="stop" type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={15} /></button>
+      {chat.pending ? <button key="stop" type="button" className="btn-primary square" aria-label="Stop waiting" onClick={chat.stop}><Square size={14} fill="currentColor" /></button>
         : <button key="send" type="submit" className="btn-primary square" aria-label="Send message" disabled={!text.trim()}><ArrowUp size={18} /></button>}
     </form>
   </div>

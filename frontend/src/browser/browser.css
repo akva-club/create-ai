@@ -149,3 +149,13 @@
   .artist-browser { border-top: 1px solid var(--line-2); gap: 6px; padding: 8px; }
   .artist-browser header { gap: 4px; }
 }
+/* The research panel and the full-screen dialog ease in; the dialog backdrop fades. */
+.browser-research,
+.artist-full[open] { animation: appear 0.2s var(--ease); }
+.artist-full[open]::backdrop { animation: fade 0.2s var(--ease); }
+/* Long capture URLs wrap inside the panel; its scroll never chains to the page. */
+.browser-research { overflow-wrap: anywhere; overscroll-behavior: contain; }
+.browser-research button { min-height: 36px; padding: 0 12px; border-radius: 8px; }
+@media (max-width: 759px) {
+  .browser-research { right: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: calc(100dvh - 64px); }
+}

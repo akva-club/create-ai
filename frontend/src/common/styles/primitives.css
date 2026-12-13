@@ -66,6 +66,49 @@
   }
   details[open]::details-content { height: auto; opacity: 1; }
 }
+/* Messages that mount on demand (errors, notices, empty states) fade in instead of popping. `translate`, not
+   `transform`, so the motion never fights a positioning transform of the element. No fill mode: once done, the
+   animation leaves no stacking context behind. Blocks that mount or remount elsewhere reuse `appear` and `fade`. */
+.err,
+.notice,
+.notice-note,
+.empty {
+  animation: appear 0.18s var(--ease);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/* Mobile browsers zoom the page into a focused field whose text is under 16 px; touch screens get 16 px in every
+   text field. `!important` outranks the smaller sizes section styles give their fields. */
+@media (pointer: coarse) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), textarea, select) {
+    font-size: max(16px, 1em) !important;
+  }
+}
+/* Exit of an element kept mounted by useExit (ui.tsx); its duration matches EXIT_MS there. `:root` outranks a
+   component's own enter animation. */
+:root [data-leaving] {
+  animation: leave 0.16s var(--ease) forwards;
+  pointer-events: none;
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+/* Selection and toggle states change colour smoothly. Zero specificity: a component's own transition wins. */
+:where([aria-current], [aria-pressed], [aria-selected], [aria-checked]) {
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s, fill 0.15s;
+}
 .badge {
   display: inline-flex;
   align-items: center;
@@ -76,6 +119,7 @@
   font: 500 10.5px var(--f-mono);
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  transition: color 0.2s, background-color 0.2s;
 }
 .badge-ok { color: var(--ok); background: rgba(127, 214, 174, 0.16); }
 .badge-warn { color: var(--warn); background: rgba(242, 196, 107, 0.12); }
@@ -109,6 +153,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  overflow: clip;
   animation: thinking-in 0.45s var(--ease) both;
 }
 .thinking-done {
@@ -229,6 +274,17 @@
   font-weight: 500;
   color: var(--muted);
 }
+/* Touch screens have no tooltip: the explanation shows under the title. */
+@media (hover: none) {
+  .notices-compact .notice .sr-only {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+  }
+}
 /* Skeleton: placeholder shape for content still loading from the server. */
 .skeleton {
   display: block;
@@ -308,7 +364,19 @@
   background: var(--surface-2);
   border-radius: 10px;
   box-shadow: var(--lift-shadow);
-  animation: select-in 0.14s var(--ease);
+  /* Fades in on open and out on close: `display` flips last on close, first on open. */
+  transition: opacity 0.14s var(--ease), translate 0.14s var(--ease), display 0.14s allow-discrete;
+}
+.select-list[hidden] {
+  display: none;
+  opacity: 0;
+  translate: 0 -4px;
+}
+@starting-style {
+  .select-list:not([hidden]) {
+    opacity: 0;
+    translate: 0 -4px;
+  }
 }
 .select-opt {
   display: flex;
@@ -324,13 +392,6 @@
 .select-opt svg { flex: none; color: var(--ok); }
 .select-active { background: rgba(255, 255, 255, 0.07); }
 .select-opt[aria-selected='true'] { color: var(--on-accent); }
-@keyframes select-in {
-  from { opacity: 0; transform: translateY(-4px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .select-list { animation: none; }
-}
-
 .choice-row {
   display: flex;
   justify-content: center;
@@ -368,7 +429,9 @@
 .choice-chip:nth-child(4n+2) svg { color: var(--warn); }
 .choice-chip:nth-child(4n+3) svg { color: #beabf6; }
 .choice-chip:nth-child(4n+4) svg { color: var(--info); }
-.choice-chip:has(:enabled):hover { transform: translateY(-2px); }
+@media (hover: hover) {
+  .choice-chip:has(:enabled):hover { transform: translateY(-2px); }
+}
 .choice-chip:has(:enabled):active { transform: translateY(1px); }
 .choice-chip:has(:checked) {
   color: #fff;

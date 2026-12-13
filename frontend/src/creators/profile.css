@@ -330,6 +330,10 @@
 .cr-aud .aud-more { background: transparent; padding: 4px 0; }
 .cr-aud .aud-top b, .cr-score b { color: var(--text); }
 .cr-aud .aud-flag::after { left: 0; transform: none; }
+/* The tooltip anchors to the list's left edge and wraps, so a flag near the card's right edge never pushes it off-screen. */
+.cr-aud .aud-rest { position: relative; }
+.cr-aud .aud-rest .aud-flag { position: static; }
+.cr-aud .aud-rest .aud-flag::after { width: max-content; max-width: 100%; white-space: normal; }
 .cr-aud-head p {
   width: 100%;
   text-align: center;
@@ -375,4 +379,13 @@
 }
 @container (max-width: 325px) {
   .cr-score .cr-sample { flex-basis: 100%; }
+}
+/* Videos/Audience panels fade when switched; the active-tab underline grows from its centre. */
+.cr-profile [role='tabpanel'] { animation: fade 0.2s var(--ease); }
+.cr-profile-tabs [aria-selected='true']::after { animation: tab-line 0.22s var(--ease); }
+@keyframes tab-line { from { scale: 0 1; } }
+/* Touch: "More" and the country list toggle get finger-sized hit areas. */
+@media (pointer: coarse) {
+  .cr-about button { min-height: 32px; padding-inline: 8px; bottom: -8px; }
+  .cr-aud .aud-more { min-height: 32px; }
 }

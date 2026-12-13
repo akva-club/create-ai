@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type TouchEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowLeft } from 'lucide-react'
 import { AskBox, type Release } from './AskBox'
@@ -18,6 +18,19 @@ import {
 
 /** Compact cards have no camera flight, even when motion is enabled. */
 const reduced = (): boolean => innerWidth < SPLIT_WIDTH || matchMedia('(prefers-reduced-motion: reduce)').matches
+/** Compact cards with motion on: the page grows out of the card and shrinks back into it instead of the camera flight. */
+const cardZoom = (): boolean => innerWidth < SPLIT_WIDTH && !matchMedia('(prefers-reduced-motion: reduce)').matches
+const ZOOM_MS = 420
+
+/** The page laid over a card's on-screen box: scaled to the card width and clipped to its height, rounded like the card. */
+function overCard(card: DOMRect, pageLeft: number): Keyframe {
+  const s = card.width / (innerWidth - pageLeft)
+  return {
+    transform: `translate(${card.left - pageLeft}px,${card.top}px) scale(${s})`,
+    clipPath: `inset(0 0 ${innerHeight - card.height / s}px 0 round ${12 / s}px)`,
+  }
+}
+const FULL_PAGE: Keyframe = { transform: 'none', clipPath: 'inset(0 0 0 0 round 0px)' }
 // Panel slide time; matches the .side transition (styles/sidebar.css), whose curve is ease3 (EASE_UI).
 const SIDE_MS = 300
 // On-screen chat block of the board being replaced: a chat switch remounts Board (App.tsx), and the next chat morphs from it.
@@ -56,7 +69,6 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
       }}
     >
       <div className="bfloor" />
-      <span className="compact-card" aria-hidden><span>0{i + 1}</span>{sec.title}</span>
       <div className="card-face">
         <div className="bshadow" />
         <div className="clip">
@@ -94,6 +106,8 @@ export default function Board() {
   const far = useRef<HTMLDivElement>(null)
   const tint = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
+  // Phone layout: the chat and the cards are two snapped screens of one scroll; the toggle shows the other one.
+  const [onCards, setOnCards] = useState(false)
   const deck = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
   const cards = useRef<(HTMLDivElement | null)[]>([])
@@ -339,6 +353,19 @@ export default function Board() {
     const app = page.current!.parentElement!
     app.style.setProperty('--tabsAt', '0ms')
 
+    if (!snap && cardZoom()) {
+      // The grid card keeps its own look under the growing page: no open-state poses on it.
+      el.classList.remove('open')
+      const from = overCard(el.getBoundingClientRect(), G.pageLeft)
+      showPage()
+      await page.current!.animate([{ ...from, opacity: 0 }, { opacity: 1, offset: 0.35 }, { ...FULL_PAGE, opacity: 1 }], { duration: ZOOM_MS, easing: EASE_UI }).finished
+      flying.current = false
+      const next = pendingTab.current
+      pendingTab.current = null
+      if (next != null) goToRef.current(next)
+      return
+    }
+
     if (snap || reduced()) {
       setOpenInline(c, G)
       tint.current!.style.opacity = '.18'
@@ -432,6 +459,15 @@ export default function Board() {
       setLanded(false)
       setOpen(null)
       flying.current = false
+    }
+
+    if (cardZoom()) {
+      const to = overCard(el.getBoundingClientRect(), G.pageLeft)
+      // fill: the page keeps its last frame until done() hides it, so it never flashes full-size.
+      await pg.animate([{ ...FULL_PAGE, opacity: 1 }, { opacity: 1, offset: 0.65 }, { ...to, opacity: 0 }], { duration: ZOOM_MS, easing: EASE_UI, fill: 'forwards' }).finished
+      done()
+      pg.getAnimations().forEach((a) => a.cancel())
+      return
     }
 
     if (reduced()) {
@@ -578,6 +614,19 @@ export default function Board() {
   }
 
   goToRef.current = goTo
+  // Phone swipe back: a mostly horizontal rightward swipe on an open section returns to the board.
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+  const swipeStart = (e: TouchEvent<HTMLDivElement>): void => {
+    const t = e.touches[0]
+    swipe.current = innerWidth < SPLIT_WIDTH && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null
+  }
+  const swipeEnd = (e: TouchEvent<HTMLDivElement>): void => {
+    const from = swipe.current
+    swipe.current = null
+    const t = e.changedTouches[0]
+    if (from && t.clientX - from.x > 80 && Math.abs(t.clientY - from.y) * 2 < t.clientX - from.x) back()
+  }
+
   const back = useCallback(() => {
     if (flying.current) return
     if (history.state?.p) history.back()
@@ -586,6 +635,13 @@ export default function Board() {
       flyOut()
     }
   }, [flyOut])
+
+  // A phone-wide tab strip scrolls: centre the open section's tab so it is never cut off at the edge.
+  useLayoutEffect(() => {
+    const tab = document.querySelector<HTMLElement>('.sec-tabs [aria-current="page"]')
+    const strip = tab?.parentElement
+    if (tab && strip) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2
+  }, [open])
 
   useEffect(() => {
     if (!ready && (hasBrief || (release?.projectId && !project.error && !project.project))) return
@@ -661,6 +717,8 @@ export default function Board() {
     '--pgy0': g.k / r0.sy,
     '--r0': r0.radius,
     '--ck': 1 / g.k,
+    // Phone layout: a desktop card zoomed to half the window (two columns, 14 px sides, 8 px gap; responsive.css).
+    '--mk': (g.vw - 36) / 2 / CARD_W,
     '--askW': `${g.ask[0]}px`,
     '--askH': `${g.ask[1]}px`,
     '--askQ': g.askQ,
@@ -675,7 +733,7 @@ export default function Board() {
         <Feed />
         <div className="far" ref={far} />
         <div className="tint" ref={tint} />
-        <div className="board" ref={board}>
+        <div className="board" ref={board} data-screen={onCards ? 'cards' : 'chat'} onScroll={e => setOnCards(e.currentTarget.scrollTop > e.currentTarget.clientHeight / 3)}>
           <AskBox
             release={release}
             project={project}
@@ -700,7 +758,7 @@ export default function Board() {
           </div>
         </div>
       </div>
-      <div className="page" ref={page} tabIndex={-1} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
+      <div className="page" ref={page} tabIndex={-1} onTouchStart={swipeStart} onTouchEnd={swipeEnd} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId} />}
       </div>
       {/* Back button and section tabs over the open page column; mounted when a section opens, so they come in during the flight (page.css). */}
@@ -724,6 +782,30 @@ export default function Board() {
             ))}
           </nav>
         </div>
+      )}
+      {ready && (
+        // Phone header, above an open section too (neither tab current there): either tab returns to the board, Chat at its top.
+        <nav className="phone-tabs" aria-label="Screens">
+          <button
+            type="button"
+            className="sec-tab"
+            aria-current={open == null && !onCards ? 'page' : undefined}
+            onClick={() => {
+              board.current?.scrollTo({ top: 0, behavior: open == null ? 'smooth' : 'auto' })
+              if (open != null) back()
+            }}
+          >
+            Chat
+          </button>
+          <button
+            type="button"
+            className="sec-tab"
+            aria-current={open == null && onCards ? 'page' : undefined}
+            onClick={() => (open != null ? back() : deck.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}
+          >
+            Board
+          </button>
+        </nav>
       )}
     </div>
   )

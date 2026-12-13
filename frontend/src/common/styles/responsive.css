@@ -27,9 +27,21 @@
   }
 }
 
-.compact-card { display: none; }
+/* The Chat / Board header exists only in the stacked layout below. */
+.phone-tabs { display: none; }
+
 @media (max-width: 979px) {
-  .has-brief .deck { display: contents; }
+  /* The board screen: at least one window under the header, so the cards end the scroll exactly where it snaps. */
+  .has-brief .deck {
+    position: static;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* the cards sit in the middle of the screen, with equal space above and below */
+    align-content: center;
+    gap: 8px;
+    min-height: calc(100dvh - 56px - 14px);
+  }
   .has-brief .board {
     inset: 0;
     transform: none !important;
@@ -37,10 +49,20 @@
     display: grid;
     box-sizing: border-box;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(340px, 1fr) repeat(3, auto);
+    /* Two snapped screens under the Chat / Board header: the chat fills the first, the cards start the second. */
+    --jump-b: 14px;
+    grid-template-rows: max(340px, calc(100dvh - 56px - var(--jump-b))) auto;
     gap: 8px;
     overflow-y: auto;
+    scroll-snap-type: y mandatory;
+    overscroll-behavior-y: none;
+    scroll-padding-top: 56px;
   }
+  .has-brief .ask, .has-brief .deck { scroll-snap-align: start; }
+  /* Each screen hides the other's edge that would peek in under the header. */
+  .has-brief .board :is(.ask, .bcard) { transition: opacity 0.2s var(--ease); }
+  .has-brief .board[data-screen="cards"] .ask,
+  .has-brief .board[data-screen="chat"] .bcard { opacity: 0; pointer-events: none; }
   .has-brief .ask, .has-brief .bcard {
     position: relative;
     inset: auto !important;
@@ -49,38 +71,83 @@
     transform: none !important;
     min-width: 0;
   }
-  .has-brief .ask { --chatZ: 1; grid-column: 1 / -1; padding: 16px; gap: 12px; }
-  .has-brief .bcard { background: var(--card); box-shadow: var(--rest-shadow); }
-  .has-brief .bcard:last-child { grid-column: 1 / -1; }
-  .has-brief .links, .has-brief .grid, .has-brief .bcard > :is(.bfloor, .card-face) { display: none; }
-  .compact-card {
+  .has-brief .ask { --chatZ: 1; --padR: 16px; grid-column: 1 / -1; padding: 16px; gap: 12px; }
+  .has-brief .ask-bg { border: 0; }
+  /* The start field in a grid cell: its greeting sits in the flow above it instead of hanging off the cell top. */
+  .has-brief .ask.intake .greet { position: static; margin: 0 0 8px; font-size: 26px; }
+  /* Signed out, the account menu is pinned to the window bottom: the last cards scroll out from under it. */
+  body:not(:has(.side)) .has-brief .board { --jump-b: calc(var(--account-h, 36px) + 23px); }
+  /* The desktop card itself, zoomed down to a grid cell. */
+  .has-brief .bcard { width: var(--cardW); height: var(--cardH); zoom: var(--mk); box-shadow: var(--rest-shadow); }
+  .has-brief .bcard:last-child { grid-column: 1 / -1; justify-self: center; }
+  .has-brief .links, .has-brief .grid { display: none; }
+  /* The phone hero is short: a three-line status leaves room for its title above it. */
+  .has-brief .bcard .peek > span { min-height: 0; -webkit-line-clamp: 3; }
+  /* An open section shows the Chat / Board header instead of its own bar; a swipe right also goes back. */
+  .sec-bar { display: none; }
+  .phone-tabs {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 48px;
-    padding: 0 12px;
-    font: 500 16px var(--f-head);
-    text-transform: uppercase;
+    gap: 6px;
+    position: fixed;
+    z-index: 41; /* above an open section (.page, z 40), below the sidebar drawer (z 42) */
+    top: 0;
+    /* centred on the window, clear of the fixed sidebar button (left 8 px, 34 px wide) */
+    left: 50px;
+    right: 50px;
+    justify-content: center;
   }
-  .compact-card span { font: 12px var(--f-mono); color: #e67384; }
+  /* Tabs on the sidebar button's row (top 6 px, 34 px tall), larger for a finger. */
+  .phone-tabs .sec-tab {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    margin-top: 6px;
+    padding: 0 18px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .phone-tabs .sec-tab[aria-current='page'] { transform: none; }
   .has-brief .ask-head h1 { font-size: 19px; }
   .has-brief .ask .label { font-size: 11px; }
   .has-brief .release-log { max-height: 15dvh; }
+  /* Once the chat has messages, the brief folds to a one-line bar; opened, it lies over the chat instead of pushing it. */
+  .has-brief .ask.release-panel:has(.release-log) .brief-fold { display: block; position: relative; z-index: 2; flex: none; }
+  .has-brief .ask.release-panel:has(.release-log) .brief-bar { display: flex; }
+  .has-brief .ask.release-panel:has(.release-log) .intake-result {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    max-height: 60dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--well);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+    transform-origin: top;
+    transition: opacity 0.22s var(--ease), transform 0.22s var(--ease), visibility 0s;
+  }
+  .has-brief .ask.release-panel:has(.release-log):not(.brief-open) .intake-result {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-8px) scaleY(0.96);
+    pointer-events: none;
+    transition: opacity 0.18s var(--ease), transform 0.18s var(--ease), visibility 0s 0.18s;
+  }
   /* Clear the fixed sidebar toggle on full-width pages. */
   .hero-top { padding-left: 32px; }
 }
 
-/* The bar is fixed outside the section container, so it follows the window width. */
-@media (max-width: 759px) {
-  /* clear the fixed panel toggle (top-left 8..42 px) */
-  .sec-bar {
-    padding: 0 18px 0 50px;
+/* Touch screens scroll by swipe, so scrollbars only take space. */
+@media (pointer: coarse), (max-width: 759px) {
+  * {
+    scrollbar-width: none;
   }
-  .sec-tabs .sec-tab {
-    min-width: 0;
-  }
-  .sec-back {
-    min-width: max-content;
-    margin-left: 0;
+
+  *::-webkit-scrollbar {
+    display: none;
   }
 }

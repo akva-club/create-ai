@@ -227,7 +227,7 @@
   position: fixed;
   top: 6px;
   left: 8px;
-  z-index: 42;
+  z-index: 43;
   display: grid;
   place-items: center;
   width: 34px;
@@ -243,9 +243,28 @@
   height: 30px;
 }
 /* On narrow screens the panel is a drawer over the board. */
+.side-scrim {
+  display: none;
+}
 @media (max-width: 1099px) {
+  /* The drawer covers the fixed section bar (z 41); the toggle (z 42) stays on top. */
   .side {
+    z-index: 42;
     box-shadow: var(--lift-shadow);
+  }
+  .side-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 42;
+    background: rgb(0 0 0 / 0.5);
+    animation: fade 0.3s var(--ease);
+  }
+}
+/* Touch screens have no hover: the row options button stays visible. */
+@media (hover: none) {
+  .side-more {
+    opacity: 1;
   }
 }
 /* Re-attaching the audio file after a reload. */
@@ -325,3 +344,7 @@
   width: 40px;
   height: 12px;
 }
+/* Rows, the context menu and the credits bar ease in instead of jumping (keyframes in primitives.css). */
+.side-row { animation: appear 0.18s var(--ease); }
+.menu { animation: appear 0.14s var(--ease); }
+.usage-bar i { transition: width 0.4s var(--ease); }

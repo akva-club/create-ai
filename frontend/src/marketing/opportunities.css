@@ -87,7 +87,6 @@
   .mk-markets .choice-chip { font-size: 12px; padding-inline: 7px; gap: 4px; }
   .mk-markets img { width: 20px; height: 15px; }
   .mk-query { grid-template-columns: minmax(0, 1fr); }
-  .mk .mk-query textarea { font-size: 16px; }
   .mk-code { display: inline; }
   .mk-country { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
