@@ -67,7 +67,10 @@ class LyricsMatcher:
         template = VideoTemplate.objects.filter(pk=identifier(template_id), project=project).first()
         if template is None:
             invalid("The video template is unavailable.")
-        texts = scene_lyrics(self.jobs.lyrics_of(project, upload_id), start_seconds)
+        song = VideoJobs.song_of(project, upload_id)
+        if song is None or not song.lyrics:
+            invalid("The lyrics of this song are not ready.")
+        texts = scene_lyrics(song.lyrics, start_seconds)
         if not any(texts):
             invalid(f"Nothing is sung in these {DURATION_SECONDS} seconds; pick another start.")
         context = self.context(template, texts)

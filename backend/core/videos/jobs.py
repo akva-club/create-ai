@@ -106,20 +106,35 @@ class VideoJobs:
         self.root = root.resolve()
         self.songs = songs
 
-    def queue_soundtrack(self, project: Project) -> VideoJob | None:
-        """Queue a soundtrack download for a link project unless one is pending or ready.
+    @staticmethod
+    def prepare_song(project: Project) -> VideoJob | None:
+        """Start getting the song ready as soon as the project exists.
 
-        Returns the new job, or None for an uploaded-audio project or an existing job.
+        A link project gets its audio downloaded first; a stored song (uploaded, or
+        downloaded earlier) without lyrics gets a lyrics job. Returns the new job, or None
+        when the song is already on its way or ready.
         """
-        if project.source_url is None:
+        live = (*JobStatus.PENDING, JobStatus.READY)
+        upload_id = project.upload_id
+        if project.source_url is not None:
+            soundtrack = (
+                project.video_jobs.filter(kind=JobKind.SOUNDTRACK, status__in=live)
+                .order_by("-created_at")
+                .first()
+            )
+            if soundtrack is None:
+                return VideoJob.objects.create(project=project, kind=JobKind.SOUNDTRACK)
+            if soundtrack.status != JobStatus.READY:
+                return None
+            upload_id = soundtrack.upload_id
+        if (
+            upload_id is None
+            or project.video_jobs.filter(
+                kind=JobKind.LYRICS, upload_id=upload_id, status__in=live
+            ).exists()
+        ):
             return None
-        current = project.video_jobs.filter(
-            kind=JobKind.SOUNDTRACK,
-            status__in=(*JobStatus.PENDING, JobStatus.READY),
-        )
-        if current.exists():
-            return None
-        return VideoJob.objects.create(project=project, kind=JobKind.SOUNDTRACK)
+        return VideoJob.objects.create(project=project, kind=JobKind.LYRICS, upload_id=upload_id)
 
     def request_soundtrack(self, user: Actor, project_id: Identifier) -> VideoJob:
         """Queue a fresh soundtrack download for an owned link project.
@@ -272,18 +287,18 @@ class VideoJobs:
         """Store a running job's file and mark it READY.
 
         A soundtrack arrives as downloaded: the server converts it to MP3, stores it as an
-        upload of the project owner, finds its chorus and queues the lyrics job. A lyrics
-        result is JSON lines; a clip must be an MP4 of at most 60 MiB. Raises NOT_FOUND
-        for a job that is not running and VALIDATION_ERROR for an invalid file.
+        upload of the project owner and queues the lyrics job. A lyrics result is JSON
+        lines; the server also finds where the song's chorus starts. A clip must be an MP4
+        of at most 60 MiB. Raises NOT_FOUND for a job that is not running and
+        VALIDATION_ERROR for an invalid file.
         """
         job = self._running(job_id)
         if job.kind == JobKind.SOUNDTRACK:
             job.upload = self._store_song(job, result)
-            job.start_seconds = self.songs.chorus_start(
-                self.audio.root / job.upload.file_path, DURATION_SECONDS
-            )
         elif job.kind == JobKind.LYRICS:
             job.lyrics = self._lyrics(result)
+            _, song, _ = self.audio.resource(job.project.owner, job.upload_id)
+            job.start_seconds = self.songs.chorus_start(song, DURATION_SECONDS)
         else:
             job.file_path = self._store_clip(job, result)
         job.status = JobStatus.READY
@@ -319,21 +334,15 @@ class VideoJobs:
         return path
 
     @staticmethod
-    def lyrics_of(project: Project, upload_id: Identifier) -> list[JsonObject]:
-        """Return the newest transcribed lyrics of a project upload.
+    def song_of(project: Project, upload_id: Identifier | None = None) -> VideoJob | None:
+        """Return the newest transcribed song of the project, or of one of its uploads.
 
-        Raises VALIDATION_ERROR when the song has no transcribed lyrics yet.
+        The job carries the timed lyrics and where the chorus starts.
         """
-        job = (
-            project.video_jobs.filter(
-                kind=JobKind.LYRICS, status=JobStatus.READY, upload_id=identifier(upload_id)
-            )
-            .order_by("-created_at")
-            .first()
-        )
-        if job is None or not job.lyrics:
-            invalid("The lyrics of this song are not ready.")
-        return job.lyrics
+        jobs = project.video_jobs.filter(kind=JobKind.LYRICS, status=JobStatus.READY)
+        if upload_id is not None:
+            jobs = jobs.filter(upload_id=identifier(upload_id))
+        return jobs.order_by("-created_at").first()
 
     def _store_song(self, job: VideoJob, result: WorkerFile) -> Upload:
         """Convert the downloaded song to MP3 and store it as the project owner's upload."""

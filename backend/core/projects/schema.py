@@ -8,6 +8,7 @@ from backend.core.projects import types as dto
 from backend.core.projects.models import Project
 from backend.core.projects.serialization import read_history, read_project
 from backend.core.sessions.services import authenticated
+from backend.core.videos.jobs import VideoJobs
 
 
 @strawberry.type
@@ -44,4 +45,6 @@ class ProjectsMutation:
         """Create a project with exactly one owned source; reject invalid or reused uploads."""
         user = info.context.request.user
         project = services.create_project(user, input_dict(input))
+        # The video PC starts on the song now, so it is ready when the video section opens.
+        VideoJobs.prepare_song(project)
         return to_api(dto.Project, read_project(user, project.id))

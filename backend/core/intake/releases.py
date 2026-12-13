@@ -13,6 +13,7 @@ from backend.core.intake.contracts import IntakeMessage, ReleaseContext, SourceO
 from backend.core.intake.models import Conversation, ConversationMessage
 from backend.core.projects.services import create_project, owned
 from backend.core.sessions.services import authenticated
+from backend.core.videos.jobs import VideoJobs
 
 MAX_CONVERSATIONS = 200
 
@@ -44,6 +45,8 @@ def create_release(
             "tags": [],
         },
     )
+    # The video PC starts on the song now, so it is ready when the video section opens.
+    VideoJobs.prepare_song(project)
     save_brief(user, project.pk, release.brief.model_dump(mode="json", by_alias=True))
     conversation = Conversation.objects.create(
         owner=user,

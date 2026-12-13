@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Clapperboard, Film, Music, RefreshCw, Upload as UploadIcon, Wand2 } from 'lucide-react'
 import { getApiClient, type Palette, type TemplateSource } from '../api/client'
 import type { LyricLine, Project, VideoJob, VideoTemplate } from '../api/types'
@@ -189,13 +189,18 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
   // Soundtracks the video PC downloaded from the project link, newest first.
   const soundtracks = project.videoJobs.filter((j) => j.kind === 'SOUNDTRACK')
   const fetched = soundtracks.find((j) => j.status === 'READY' && j.uploadId)
-  const [uploadId, setUploadId] = useState<string | null>(last?.uploadId ?? project.uploadId ?? fetched?.uploadId ?? null)
+  // The song and start the scene texts were matched to decide the audio; then the last render.
+  const matched = template.data.audio
+  const [uploadId, setUploadId] = useState<string | null>(matched?.uploadId ?? last?.uploadId ?? project.uploadId ?? fetched?.uploadId ?? null)
   const [prompts, setPrompts] = useState(() => template.data.scenes.map((s) => s.visualPrompt ?? ''))
   const clips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i) ?? null)
   const readyClips = template.data.scenes.map((_, i) => project.videoJobs.find((j) => j.kind === 'CLIP' && j.templateId === template.id && j.scene === i && j.status === 'READY') ?? null)
-  const matched = template.data.audio
-  // Start where the scenes were matched, else at the downloaded song's chorus.
-  const [offset, setOffset] = useState(String(last?.config.startSeconds ?? matched?.startSeconds ?? fetched?.startSeconds ?? 0))
+  // The transcribed song of an upload carries its lyrics and where its chorus starts.
+  const songOf = (id: string | null) => project.videoJobs.find((j) => j.kind === 'LYRICS' && j.uploadId === id) ?? null
+  const chorusOf = (id: string | null) => songOf(id)?.startSeconds ?? null
+  // Start where the scene texts were matched, so the words on screen are the ones sung; else at the chorus.
+  const [offset, setOffset] = useState(String(matched?.startSeconds ?? last?.config.startSeconds ?? chorusOf(uploadId) ?? 0))
+  const offsetSet = useRef(matched != null || last != null || chorusOf(uploadId) != null)
   const [scene, setScene] = useState(0)
   const [added, setAdded] = useState<Record<string, Audio>>({})
   const [busy, setBusy] = useState<'upload' | 'render' | 'clips' | 'soundtrack' | 'lyrics' | null>(null)
@@ -209,15 +214,19 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
   const audio = uploadId ? audios[uploadId] : null
   const soundtrack = soundtracks[0] ?? null
 
-  // Pick the downloaded song as soon as it arrives, unless audio is already chosen, and start at its chorus.
+  // Pick the downloaded song as soon as it arrives, unless audio is already chosen.
   useEffect(() => {
-    if (uploadId || !fetched?.uploadId) return
-    setUploadId(fetched.uploadId)
-    if (!last && !matched && fetched.startSeconds != null) setOffset(String(fetched.startSeconds))
-  }, [uploadId, fetched?.uploadId, fetched?.startSeconds, last, matched])
+    if (!uploadId && fetched?.uploadId) setUploadId(fetched.uploadId)
+  }, [uploadId, fetched?.uploadId])
 
   // Lyrics the video PC transcribed for the chosen song, newest first.
-  const lyricsJob = project.videoJobs.find((j) => j.kind === 'LYRICS' && j.uploadId === uploadId) ?? null
+  const lyricsJob = songOf(uploadId)
+  // Jump to the chorus once it is known, unless a start was already chosen.
+  useEffect(() => {
+    if (offsetSet.current || lyricsJob?.startSeconds == null) return
+    offsetSet.current = true
+    setOffset(String(lyricsJob.startSeconds))
+  }, [lyricsJob?.startSeconds])
   const lyrics = lyricsJob?.status === 'READY' ? lyricsJob.lyrics : []
   const sung = sungPerScene(lyrics, Number(offset) || 0)
   const clipsPending = clips.some((c) => c && pending(c))
@@ -372,7 +381,7 @@ function Editor({ project, template, reload, onRendered }: Props & { template: V
           {lyricsJob && pending(lyricsJob) && <span className="cr-small">Transcribing the lyrics on the video PC...</span>}
           {lyricsJob?.status === 'FAILED' && <small className="err">{lyricsJob.error}</small>}
           <Field narrow label="Clip starts at, s">
-            <input type="number" min={0} step={0.5} value={offset} onChange={(e) => setOffset(e.target.value)} />
+            <input type="number" min={0} step={0.5} value={offset} onChange={(e) => ((offsetSet.current = true), setOffset(e.target.value))} />
           </Field>
         </div>
         {lyrics.length > 0 && (

@@ -21,6 +21,7 @@ from backend.core.videos.contracts import (
     TemplateCopy,
 )
 from backend.core.videos.jobs import VideoJobs
+from backend.core.videos.lyrics import scene_lyrics
 from backend.core.videos.models import VideoTemplate
 from backend.core.videos.references import REFERENCE_SCOPE, ReferenceSample
 
@@ -100,7 +101,11 @@ class VideoTemplates:
         if source.reference_video_id is not None:
             sample = ReferenceSample.of(project, source.search_run_id)
             reference = sample.video(source.reference_video_id)
-        context = self.context(project, brief, source.language, inspiration, reference)
+        # The song is prepared when the project is created; its chorus lyrics shape the scenes.
+        song = VideoJobs.song_of(project)
+        start = (song.start_seconds or 0.0) if song is not None else 0.0
+        sung = scene_lyrics(song.lyrics, start) if song is not None else None
+        context = self.context(project, brief, source.language, inspiration, reference, sung)
         with operation(project):
             result = self.generator.generate(
                 context,
@@ -137,11 +142,24 @@ class VideoTemplates:
                     "referenceScope": REFERENCE_SCOPE if sample else "",
                     "inspiration": inspiration.payload() if inspiration else None,
                     "assumptions": copy.assumptions,
+                    **(
+                        {"audio": {"uploadId": str(song.upload_id), "startSeconds": start}}
+                        if song is not None and sung is not None and any(sung)
+                        else {}
+                    ),
                 },
                 generation_mode=GENERATED,
                 model=result.model,
             )
-            self.jobs.queue_soundtrack(project)
+            # Projects made before songs were prepared on creation catch up here.
+            self.jobs.prepare_song(project)
+            self.jobs.rewrite_scenes(
+                project,
+                template.pk,
+                [scene.visual_prompt for scene in copy.scenes],
+                list(range(len(SCENES))),
+            )
+            template.refresh_from_db()
             return template
 
     @staticmethod
@@ -151,8 +169,13 @@ class VideoTemplates:
         language: str,
         inspiration: Inspiration | None,
         reference: JsonObject | None,
+        sung: list[str] | None = None,
     ) -> JsonObject:
-        """Return the generation context: track, brief, base, format and instructions."""
+        """Return the generation context: track, brief, base, song lyrics, format and instructions.
+
+        ``sung`` holds the lyrics sung in each scene of the chosen 15 seconds, when the
+        song has been transcribed.
+        """
         data = brief.data
         actions = data.get("actions")
         concept = actions.get("video") if isinstance(actions, dict) else None
@@ -172,7 +195,25 @@ class VideoTemplates:
         else:
             base = {"kind": "own idea from the brief"}
         output_language = LANGUAGES[language]
+        lyric_rule = ""
+        song: JsonObject | None = None
+        if sung is not None and any(sung):
+            song = {
+                "lyricsByScene": [
+                    {"startSecond": start, "endSecond": stop, "sung": text or None}
+                    for (start, stop, _), text in zip(SCENES, sung, strict=True)
+                ]
+            }
+            lyric_rule = (
+                " The song plays under the video and song.lyricsByScene gives the words sung "
+                "in each scene. Build the video on both the base idea and these lyrics: a scene "
+                "with singing shows its sung words as the scene text, verbatim or trimmed, in the "
+                "language they are sung, and its visual prompt shows what those words say, staged "
+                "through the base idea. A scene without singing gets your own short text in "
+                f"{output_language}."
+            )
         return {
+            "song": song,
             "track": {"title": project.title, "artist": project.artist},
             "brief": {
                 "genre": data.get("genre"),
@@ -198,5 +239,6 @@ class VideoTemplates:
                 f"at most {MAX_SCENE_CHARS} characters without hashtags. A direction says what "
                 f"to show or how to edit that scene. {VISUAL_PROMPT_GUIDE} "
                 "List as assumptions any fact you rely on that the brief does not state."
+                f"{lyric_rule}"
             ),
         }

@@ -118,7 +118,7 @@ export interface VideoJob {
   uploadId: string | null;
   filename: string | null;
   audioDuration: number | null;
-  /** Where the loudest 15 seconds of a stored soundtrack begin. */
+  /** Where the chorus (loudest 15 seconds) of a transcribed song begins; set on ready lyrics jobs. */
   startSeconds: number | null;
   /** Transcribed lines of a ready lyrics job; empty otherwise. */
   lyrics: LyricLine[];

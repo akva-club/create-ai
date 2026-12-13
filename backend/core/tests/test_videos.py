@@ -540,12 +540,11 @@ class SoundtrackAndLyricsJobTests(VideoStudioSetup):
         body = tone_wav(str(self.ffmpeg), [(6, 0.05), (16, 1.0), (4, 0.05)])
         return self.jobs.complete(job.pk, worker_file(body, "Song title.webm"), "yt-dlp")
 
-    def test_soundtrack_becomes_an_mp3_with_a_chorus_and_queues_lyrics(self) -> None:
-        """The server stores an MP3 upload, finds the loud part and asks for the lyrics."""
+    def test_soundtrack_becomes_an_mp3_and_lyrics_find_the_chorus(self) -> None:
+        """The server stores an MP3 upload, asks for the lyrics and then finds the loud part."""
         soundtrack = self.finish_soundtrack()
         self.assertEqual(soundtrack.upload.filename, "Song title.mp3")
         self.assertTrue(soundtrack.upload.file_path.endswith(".mp3"))
-        self.assertAlmostEqual(soundtrack.start_seconds, 6.0, delta=1.0)
         lyrics_job = self.jobs.claim()
         self.assertEqual(lyrics_job.kind, JobKind.LYRICS)
         self.assertEqual(lyrics_job.upload_id, soundtrack.upload_id)
@@ -553,7 +552,8 @@ class SoundtrackAndLyricsJobTests(VideoStudioSetup):
         body = json.dumps({"lines": lyric_lines()}).encode()
         done = self.jobs.complete(lyrics_job.pk, worker_file(body, "lyrics.json"), "whisper")
         self.assertEqual(done.lyrics[0]["text"], "Lights go down")
-        self.assertEqual(VideoJobs.lyrics_of(self.project, soundtrack.upload_id), done.lyrics)
+        self.assertAlmostEqual(done.start_seconds, 6.0, delta=1.0)
+        self.assertEqual(VideoJobs.song_of(self.project, soundtrack.upload_id), done)
 
     def test_invalid_lyrics_are_refused(self) -> None:
         """A transcript that is not the lyrics contract keeps the job running."""
@@ -594,3 +594,57 @@ class SoundtrackAndLyricsJobTests(VideoStudioSetup):
             LyricsMatcher(generator, self.jobs).match(
                 self.user, self.project.pk, template.pk, self.upload.pk, 40.0
             )
+
+
+class SongPreparationTests(VideoStudioSetup):
+    """Songs are prepared when the project is created and shape every new template."""
+
+    def test_uploaded_audio_goes_straight_to_lyrics_once(self) -> None:
+        """A project with uploaded audio needs no download, only a transcript."""
+        project = Project.objects.create(
+            owner=self.user, title="Upload", artist="Artist", upload=self.upload
+        )
+        job = VideoJobs.prepare_song(project)
+        self.assertEqual((job.kind, job.upload_id), (JobKind.LYRICS, self.upload.pk))
+        self.assertIsNone(VideoJobs.prepare_song(project))
+
+    def test_a_downloaded_song_without_lyrics_gets_a_lyrics_job(self) -> None:
+        """Songs downloaded before lyrics existed are transcribed on the next template."""
+        VideoJob.objects.all().delete()
+        VideoJob.objects.create(
+            project=self.project,
+            kind=JobKind.SOUNDTRACK,
+            status=JobStatus.READY,
+            upload=self.upload,
+        )
+        job = VideoJobs.prepare_song(self.project)
+        self.assertEqual((job.kind, job.upload_id), (JobKind.LYRICS, self.upload.pk))
+
+    def test_templates_use_the_idea_and_the_chorus_lyrics_and_queue_clips(self) -> None:
+        """The model sees the lines sung in each scene; all three clips are queued."""
+        VideoJob.objects.create(
+            project=self.project,
+            kind=JobKind.LYRICS,
+            upload=self.upload,
+            status=JobStatus.READY,
+            lyrics=lyric_lines(),
+            start_seconds=0.0,
+        )
+        generator = TemplateGenerator(template_copy())
+        template = VideoTemplates(generator, self.jobs).create(
+            self.user, self.project.pk, TemplateSource.validated("en", None, None, None, None)
+        )
+        song = generator.calls[0][0]["song"]
+        self.assertEqual(song["lyricsByScene"][1]["sung"], "We run through the rain")
+        self.assertEqual(template.data["audio"]["uploadId"], str(self.upload.pk))
+        clips = VideoJob.objects.filter(template=template, kind=JobKind.CLIP)
+        self.assertEqual(sorted(clips.values_list("scene", flat=True)), [0, 1, 2])
+
+    def test_templates_without_lyrics_have_no_song(self) -> None:
+        """Before the transcript is ready the template is built from the idea alone."""
+        generator = TemplateGenerator(template_copy())
+        template = VideoTemplates(generator, self.jobs).create(
+            self.user, self.project.pk, TemplateSource.validated("en", None, None, None, None)
+        )
+        self.assertIsNone(generator.calls[0][0]["song"])
+        self.assertNotIn("audio", template.data)
