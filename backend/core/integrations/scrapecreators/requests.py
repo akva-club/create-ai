@@ -41,7 +41,8 @@ class Endpoints:
 class OperationCosts:
     """Upper credit bounds checked before composite operations."""
 
-    SEARCH = 12  # users search + 5 profiles + 5 video pages + 1 references page
+    SEARCH = 12
+    EXPANDED_SEARCH = 24
     AUDIENCE = Endpoints.AUDIENCE.estimated_credits
     REFRESH_CREATOR = 2
     RESEARCH_PER_QUERY = 1
@@ -123,11 +124,13 @@ class ProviderRequest:
         return cls(Endpoints.PROFILE_VIDEOS, params)
 
     @classmethod
-    def references(cls, query: object) -> "ProviderRequest":
-        """Build a relevance-sorted keyword search over the last week."""
+    def references(cls, query: object, days: int = 7) -> "ProviderRequest":
+        """Build a relevance-sorted keyword search over the selected time window."""
+        if days not in cls.RESEARCH_DATE_POSTED:
+            invalid("days must be 7 or 30.")
         params = {
             "query": cls.clean_query(query, cls.SEARCH_QUERY_MAX),
-            "date_posted": "this-week",
+            "date_posted": cls.RESEARCH_DATE_POSTED[days],
             "sort_by": "relevance",
         }
         return cls(Endpoints.KEYWORD_SEARCH, params)

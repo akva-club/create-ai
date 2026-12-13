@@ -17,6 +17,7 @@ from backend.core.campaigns.context import retrieve_context
 from backend.core.common.concurrency import ThreadedRunner
 from backend.core.common.models import OperationLock
 from backend.core.common.types import JsonObject
+from backend.core.creators.directions import Directions
 from backend.core.creators.discovery import CreatorDiscovery
 from backend.core.creators.matches import MatchAssembler
 from backend.core.creators.models import Creator, DataSnapshot, SearchRun, ShortlistItem
@@ -24,12 +25,13 @@ from backend.core.creators.progress import search_progress
 from backend.core.creators.runs import SearchRunRecorder
 from backend.core.creators.scoring import (
     WARNING_AUDIENCE_UNVERIFIED,
-    WARNING_VIDEO_PAGE_INCOMPLETE,
     ContentScorer,
 )
+from backend.core.creators.selection import SearchFilters
 from backend.core.creators.serialization import search_payload
 from backend.core.errors import DomainError
 from backend.core.integrations.models import ApiCall
+from backend.core.integrations.ollama import GenerationResult
 from backend.core.projects.models import Project
 from backend.core.tests.test_campaign import BRIEF
 from backend.core.tests.test_provider_gateway import (
@@ -38,7 +40,6 @@ from backend.core.tests.test_provider_gateway import (
     KEY_A,
     KEYWORDS,
     PROFILE,
-    SEARCH,
     Provider,
     Vendor,
 )
@@ -77,6 +78,10 @@ class SyntheticVendor(Vendor):
         self.creators = HANDLES
         self.private: set[str] = set()
         self.stale: set[str] = set()
+        self.small: set[str] = set()
+        self.queries: list[tuple[str, str]] = []
+        self.week: tuple[str, ...] | None = None
+        self.first_age = 1
 
     def answer(self, key: str, path: str, params: dict[str, str]) -> FakeResponse:
         """Return a synthetic response, or the configured failure."""
@@ -85,13 +90,6 @@ class SyntheticVendor(Vendor):
             return reply(self.failures[(path, subject)], {})
         bodies: dict[str, JsonValue] = {
             BALANCE: {"success": True, "creditCount": 1000},
-            SEARCH: {
-                **ENVELOPE,
-                "users": [
-                    {"user_info": {"uid": provider_id(h), "unique_id": h, "nickname": h}}
-                    for h in self.creators
-                ],
-            },
             AUDIENCE: fixture("audience"),
         }
         if path == PROFILE:
@@ -105,7 +103,11 @@ class SyntheticVendor(Vendor):
                     "signature": "Indie covers and live sessions",
                     "verified": True,
                 },
-                "stats": {"followerCount": 5000, "followingCount": 42, "heartCount": 8100},
+                "stats": {
+                    "followerCount": 10 if handle in self.small else 5000,
+                    "followingCount": 42,
+                    "heartCount": 8100,
+                },
             }
         if path == VIDEOS and params["handle"] in self.private:
             return reply(200, fixture("profile_videos_private"))
@@ -115,7 +117,14 @@ class SyntheticVendor(Vendor):
             rows = [video(handle, n, days) for n, days in enumerate(ages)]
             bodies[VIDEOS] = {**ENVELOPE, "aweme_list": rows}
         if path == KEYWORDS:
-            rows = [{"aweme_info": video(HANDLES[0], 9, 1)}]
+            self.queries.append((subject, params["date_posted"]))
+            handles = self.creators
+            if params["date_posted"] == "this-week" and self.week is not None:
+                handles = self.week
+            rows = [
+                {"aweme_info": video(handle, 9, n + self.first_age)}
+                for n, handle in enumerate(handles)
+            ]
             bodies[KEYWORDS] = {**ENVELOPE, "search_item_list": rows}
         return reply(200, bodies[path])
 
@@ -192,7 +201,7 @@ class SearchTests(DiscoveryTestCase):
     def test_live_search_scores_five_candidates_and_references(self) -> None:
         """Enrich the first five creators, add references and charge every call."""
         run = self.search()
-        self.assertEqual((run.status, run.credits, run.query), ("LIVE", 12, "indie pop"))
+        self.assertEqual((run.status, run.credits, run.query), ("LIVE", 11, "indie pop"))
         self.assertEqual(run.brief, self.brief)
         matches = run.result["matches"]
         self.assertEqual([m["profile"]["handle"] for m in matches], list(HANDLES[:5]))
@@ -204,7 +213,7 @@ class SearchTests(DiscoveryTestCase):
         self.assertEqual(first["audienceVerification"], "UNKNOWN")
         self.assertEqual(first["warnings"], [WARNING_AUDIENCE_UNVERIFIED])
         self.assertEqual(len(first["evidenceIds"]), 3)
-        self.assertEqual(len(run.result["references"]), 1)
+        self.assertEqual(len(run.result["references"]), 6)
         self.assertEqual(run.result["partialErrors"], [])
         self.assertEqual(
             set(ApiCall.objects.exclude(endpoint=BALANCE).values_list("operation_id", flat=True)),
@@ -219,7 +228,7 @@ class SearchTests(DiscoveryTestCase):
         ShortlistItem.objects.create(project=self.project, creator=creator)
         context = retrieve_context(self.project, run.pk)
         self.assertEqual([c.handle for c in context.creators], ["indie.two"])
-        self.assertEqual(len(context.references), 1)
+        self.assertEqual(len(context.references), 6)
 
     def test_repeat_search_is_cached_and_free(self) -> None:
         """Serve an identical search from project snapshots without new calls."""
@@ -235,25 +244,24 @@ class SearchTests(DiscoveryTestCase):
             self.project, "indie.one", refresh=False, operation_id=uuid.uuid4()
         )
         run = self.search()
-        self.assertEqual((run.status, run.credits), ("MIXED", 11))
+        self.assertEqual((run.status, run.credits), ("MIXED", 10))
 
     def test_failed_profile_and_videos_are_partial(self) -> None:
-        """Skip a creator without a profile and keep one without videos, marked incomplete."""
+        """Keep failed checks out of the shortlist and use spare budget on the next author."""
         self.vendor.failures = {(PROFILE, "indie.two"): 500, (VIDEOS, "indie.three"): 500}
         run = self.search()
         self.assertEqual(run.status, "PARTIAL")
         handles = [m["profile"]["handle"] for m in run.result["matches"]]
-        self.assertEqual(handles, ["indie.one", "indie.three", "indie.four", "indie.five"])
-        without_videos = run.result["matches"][1]
-        self.assertIsNone(without_videos["videoProvenance"])
-        self.assertIn(WARNING_VIDEO_PAGE_INCOMPLETE, without_videos["warnings"])
+        self.assertEqual(handles, ["indie.one", "indie.four", "indie.five", "indie.six"])
+        self.assertEqual(len(run.result["excluded"]), 2)
+        self.assertLessEqual(len(self.paid()), 12)
         self.assertEqual(
             [(e["code"], e["handle"]) for e in run.result["partialErrors"]],
             [("UPSTREAM_UNAVAILABLE", "indie.two"), ("UPSTREAM_UNAVAILABLE", "indie.three")],
         )
 
-    def test_private_account_keeps_the_creator_without_videos(self) -> None:
-        """Report ACCOUNT_PRIVATE for a private video page and keep the profile match."""
+    def test_private_account_is_excluded(self) -> None:
+        """Report ACCOUNT_PRIVATE separately from inactivity."""
         self.vendor.private = {"indie.four"}
         run = self.search()
         self.assertEqual(run.status, "PARTIAL")
@@ -261,19 +269,18 @@ class SearchTests(DiscoveryTestCase):
             [(e["code"], e["handle"]) for e in run.result["partialErrors"]],
             [("ACCOUNT_PRIVATE", "indie.four")],
         )
-        private = run.result["matches"][3]
-        self.assertEqual(private["profile"]["handle"], "indie.four")
-        self.assertIn(WARNING_VIDEO_PAGE_INCOMPLETE, private["warnings"])
-        self.assertEqual(run.credits, 12)
+        self.assertEqual(run.result["excluded"][0]["handle"], "indie.four")
+        self.assertEqual(len(run.result["matches"]), 4)
+        self.assertEqual(run.credits, 11)
 
     def test_deadline_stops_enrichment(self) -> None:
         """Skip enrichment and references after the time budget, without spending."""
-        self.discovery = self.build_discovery(Timer(80.0))
+        self.discovery = self.build_discovery(Timer(40.0))
         run = self.search()
         self.assertEqual((run.status, run.credits, run.result["matches"]), ("PARTIAL", 1, []))
         codes = {e["code"] for e in run.result["partialErrors"]}
         self.assertEqual(codes, {"DEADLINE_EXCEEDED"})
-        self.assertEqual(len(run.result["partialErrors"]), 6)
+        self.assertEqual(len(run.result["partialErrors"]), 1)
 
     def test_empty_search(self) -> None:
         """Save EMPTY when the provider finds no creators."""
@@ -283,7 +290,7 @@ class SearchTests(DiscoveryTestCase):
 
     def test_failed_search_is_saved_and_raised(self) -> None:
         """Save FAILED with the error and re-raise it when the creator search fails."""
-        self.vendor.failures = {(SEARCH, "indie pop"): 503}
+        self.vendor.failures = {(KEYWORDS, "indie pop"): 503}
         with self.assertRaises(DomainError) as raised:
             self.search()
         self.assertEqual(raised.exception.code, "UPSTREAM_UNAVAILABLE")
@@ -324,21 +331,119 @@ class SearchTests(DiscoveryTestCase):
         self.assertEqual(raised.exception.code, "VALIDATION_ERROR")
 
 
-class InactiveTests(DiscoveryTestCase):
-    def test_inactive_creators_are_marked_and_listed_last(self) -> None:
-        """Put a creator without videos in the last 30 days last even with the best score."""
-        self.vendor.stale = {"indie.one"}
-        self.vendor.private = {"indie.two"}
+class QualificationTests(DiscoveryTestCase):
+    def test_no_inactive_profile_is_reported_as_a_match(self) -> None:
+        """All five profiles from the old failure case belong in the exclusion list."""
+        self.vendor.stale = set(HANDLES)
+        run = self.search("dark trip hip hop trip hop mix gorillaz inspired music")
+        result = search_payload(run)
+        self.assertEqual((run.status, result["matches"]), ("EMPTY", []))
+        self.assertEqual(len(result["excluded"]), 5)
+        self.assertIn("No dated posts", result["excluded"][0]["reasons"][0])
+        self.assertNotIn("providerId", result["excluded"][0])
+        self.assertEqual(self.paid()[0], KEYWORDS)
+        self.assertFalse(DataSnapshot.objects.filter(kind="SEARCH").exists())
+
+    def test_deduplicates_directions_and_caps_four_topics(self) -> None:
+        """Every page returns the same authors and duplicate videos count once."""
+        run = self.search("night drive pov, dark edits, city lights, songs for night drives")
+        self.assertEqual((run.credits, len(run.result["matches"])), (12, 4))
+        self.assertEqual(run.result["discovery"]["videoCount"], 6)
+        self.assertEqual(self.paid().count(PROFILE), 4)
+        self.assertEqual(len(run.result["matches"][0]["matchedDirections"]), 4)
+        self.assertEqual(self.paid()[:4], [KEYWORDS] * 4)
+
+    def test_sparse_results_widen_then_respect_activity(self) -> None:
+        """A narrow weekly page triggers one bounded monthly query."""
+        self.vendor.week = HANDLES[:1]
         run = self.search()
-        for match in run.result["matches"]:
-            if match["profile"]["handle"] == "indie.one":
-                match["contentFitScore"] = 100.0
-        run.save(update_fields=["result"])
-        matches = search_payload(run)["matches"]
-        order = [(m["profile"]["handle"], m["inactive"]) for m in matches]
-        self.assertEqual(order[-1], ("indie.one", True))
-        self.assertEqual([inactive for _, inactive in order[:-1]], [False] * 4)
-        self.assertIn(("indie.two", False), order)
+        self.assertEqual(
+            self.vendor.queries, [("indie pop", "this-week"), ("indie pop", "this-month")]
+        )
+        self.assertEqual((run.credits, len(run.result["matches"])), (12, 5))
+        creator = Creator.objects.get(handle="indie.two")
+        ShortlistItem.objects.create(project=self.project, creator=creator)
+        self.assertEqual(len(retrieve_context(self.project, run.pk).creators), 1)
+        self.assertNotEqual(
+            run.result["matches"][1]["evidenceIds"][0], run.result["provenance"]["snapshotId"]
+        )
+
+    def test_follower_screen_funds_replacement(self) -> None:
+        """A clearly undersized profile costs no video call and frees a slot."""
+        self.vendor.small = {"indie.one"}
+        run = self.search()
+        self.assertEqual(self.paid().count(VIDEOS), 5)
+        self.assertEqual(self.paid().count(PROFILE), 6)
+        self.assertEqual(run.credits, 12)
+        self.assertEqual(run.result["excluded"][0]["handle"], "indie.one")
+        self.assertEqual(run.result["matches"][-1]["profile"]["handle"], "indie.six")
+
+    def test_project_history_exclusion(self) -> None:
+        """Find more authors without rechecking those already examined."""
+        self.search()
+        run = self.discovery.search(
+            self.user, self.project.pk, "indie pop", SearchFilters(exclude_seen=True)
+        )
+        self.assertEqual(run.result["discovery"]["skippedCount"], 5)
+        self.assertEqual([m["profile"]["handle"] for m in run.result["matches"]], ["indie.six"])
+
+    def test_expanded_search_stays_within_24_credits(self) -> None:
+        """Use the larger verification budget only after explicit selection."""
+        extra = (*HANDLES, *(f"indie.extra{i}" for i in range(10)))
+        with patch(f"{__name__}.HANDLES", extra):
+            self.vendor.creators = extra
+            run = self.discovery.search(
+                self.user, self.project.pk, "indie pop, indie live", SearchFilters(expanded=True)
+            )
+        self.assertEqual(len(run.result["matches"]), 10)
+        self.assertEqual((len(self.paid()), run.credits), (24, 24))
+
+    def test_activity_window_excludes_old_source_videos(self) -> None:
+        """Discard stale video search hits before paying for profiles."""
+        self.vendor.first_age = 3
+        run = self.discovery.search(
+            self.user, self.project.pk, "indie pop", SearchFilters(active_days=1)
+        )
+        self.assertEqual((run.status, run.credits), ("EMPTY", 1))
+        self.assertEqual(run.result["discovery"]["videoCount"], 0)
+
+    def test_rejects_foreign_source_video(self) -> None:
+        """A match cannot cite another author's video in campaign generation."""
+        run = self.search()
+        first, second = run.result["matches"][:2]
+        first["sourceVideoId"] = second["sourceVideoId"]
+        run.save()
+        ShortlistItem.objects.create(project=self.project, creator_id=first["creatorId"])
+        with self.assertRaisesMessage(DomainError, "does not own"):
+            retrieve_context(self.project, run.pk)
+
+    def test_unrelated_single_topic_is_excluded(self) -> None:
+        """One keyword hit alone cannot qualify an unrelated profile."""
+        run = self.search("pottery tutorial")
+        self.assertEqual(run.result["matches"], [])
+        self.assertIn("No matching topic", run.result["excluded"][0]["reasons"][0])
+
+    def test_quality_thresholds(self) -> None:
+        """Enforce activity, frequency, views and engagement simultaneously."""
+        filters = SearchFilters(min_posts=4, min_views=2000, min_er_percent=10)
+        run = self.discovery.search(self.user, self.project.pk, "indie pop", filters)
+        self.assertEqual(run.status, "EMPTY")
+        self.assertEqual(len(run.result["excluded"][0]["reasons"]), 3)
+
+    def test_one_failed_direction_retains_the_others(self) -> None:
+        """A failed topic remains visible and is never silently retried."""
+        self.vendor.failures = {(KEYWORDS, "night drive"): 503}
+        run = self.search("night drive, indie pop")
+        self.assertEqual((run.status, len(run.result["matches"])), ("PARTIAL", 5))
+        self.assertEqual(run.result["partialErrors"][0]["query"], "night drive")
+        self.assertEqual(len(self.paid()), 12)
+
+    def test_directions_validated_before_spending(self) -> None:
+        """Reject blank, repeated or excessive topics before opening a run."""
+        for query in ("drive, Drive", "one,,two", "a,b,c,d,e"):
+            with self.assertRaises(DomainError):
+                self.search(query)
+        self.assertEqual(self.paid(), [])
 
 
 class ProgressTests(DiscoveryTestCase):
@@ -354,7 +459,7 @@ class ProgressTests(DiscoveryTestCase):
 
         def recording_profile(*args: object, **kwargs: object) -> object:
             """Record progress before the first profile read."""
-            if not seen:
+            if len(seen) == 1:
                 seen.append(self.progress())
             return profile(*args, **kwargs)
 
@@ -373,7 +478,7 @@ class ProgressTests(DiscoveryTestCase):
             for p in seen
             if p is not None
         ]
-        self.assertEqual(counters, [("ENRICH", 5, 0, 0, 1), ("REFERENCES", 5, 5, 5, 11)])
+        self.assertEqual(counters, [("SEARCH", 0, 0, 0, 0), ("ENRICH", 5, 0, 0, 1)])
         self.assertEqual((seen[0] or {})["searchRunId"], str(run.pk))
         self.assertEqual((seen[0] or {})["query"], "indie pop")
         self.assertNotIn("progress", run.result)
@@ -452,6 +557,21 @@ class RefreshTests(DiscoveryTestCase):
         ShortlistItem.objects.create(project=self.project, creator=creator)
         self.assertEqual(len(retrieve_context(self.project, run.pk).creators), 1)
 
+    def test_refresh_rechecks_the_original_thresholds(self) -> None:
+        """A refreshed author can drop out without rewriting the previous evidence."""
+        self.vendor.small = {"indie.one"}
+        source = self.discovery.search(
+            self.user, self.project.pk, "indie pop", SearchFilters(min_followers=5)
+        )
+        creator = Creator.objects.get(handle="indie.one")
+        run = self.discovery.refresh_metrics(self.user, self.project.pk, source.pk, creator.pk)
+        self.assertEqual(len(run.result["matches"]), 5)
+        self.vendor.stale.add("indie.one")
+        new_run = self.discovery.refresh_metrics(self.user, self.project.pk, run.pk, creator.pk)
+        self.assertEqual(len(new_run.result["matches"]), 4)
+        self.assertEqual(new_run.result["excluded"][0]["handle"], "indie.one")
+        self.assertEqual(new_run.result["references"], source.result["references"])
+
     def test_requires_a_completed_search_and_its_creator(self) -> None:
         """Refuse unknown runs, failed runs and creators outside the run."""
         source = self.search()
@@ -493,6 +613,36 @@ class GraphQLTests(DiscoveryTestCase):
             )
         return response.json()
 
+    def test_suggest_directions_uses_creator_action_without_paid_search(self) -> None:
+        """A separate explicit model request returns reviewable topics."""
+        self.brief.data["actions"] = {"creators": "Find night drive creators."}
+        self.brief.save()
+        queries = ["city at night", "night drive pov"]
+        with patch("backend.core.creators.schema.copy_generator") as generator:
+            generate = generator.return_value.generate
+            generate.return_value = GenerationResult(Directions(queries=queries), "test", 0)
+            response = self.execute(
+                'mutation($p: ID!) { suggestCreatorDirections(projectId: $p, seed: "") }',
+                {"p": str(self.project.pk)},
+            )
+        self.assertEqual(response["data"]["suggestCreatorDirections"], queries)
+        self.assertEqual(generate.call_args.args[0]["creatorBrief"], "Find night drive creators.")
+        self.assertEqual(self.paid(), [])
+        self.assertFalse(SearchRun.objects.exists())
+
+    def test_invalid_filters_do_not_trigger_spending(self) -> None:
+        """Prevent out-of-range activity and costs before any provider work."""
+        response = self.execute(
+            "mutation($p: ID!, $f: CreatorFiltersInput!) { searchCreators("
+            'projectId: $p, query: "night drive", filters: $f) { id } }',
+            {
+                "p": str(self.project.pk),
+                "f": {**SearchFilters().model_dump(by_alias=True), "activeDays": 31},
+            },
+        )
+        self.assertEqual(response["errors"][0]["extensions"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(self.paid(), [])
+
     def test_mutations_return_public_records(self) -> None:
         """Expose search, audience and refresh through the published contract."""
         search = self.execute(
@@ -503,7 +653,7 @@ class GraphQLTests(DiscoveryTestCase):
         )
         self.assertNotIn("errors", search)
         run = search["data"]["searchCreators"]
-        self.assertEqual((run["status"], run["creditsCharged"]), ("LIVE", 12))
+        self.assertEqual((run["status"], run["creditsCharged"]), ("LIVE", 11))
         first = run["matches"][0]
         self.assertEqual(first["profile"]["followingCount"], "42")
         self.assertEqual(first["profile"]["likeCount"], "8100")
@@ -590,8 +740,8 @@ class ThreadedSearchTests(DiscoverySetup, TransactionTestCase):
         self.prepare()
         discovery = self.build_discovery(runner=ThreadedRunner(5))
         run = discovery.search(self.user, self.project.pk, "indie pop")
-        self.assertEqual((run.status, run.credits), ("LIVE", 12))
+        self.assertEqual((run.status, run.credits), ("LIVE", 11))
         handles = [m["profile"]["handle"] for m in run.result["matches"]]
         self.assertEqual(handles, list(HANDLES[:5]))
-        self.assertEqual(ApiCall.objects.filter(operation_id=run.pk).count(), 12)
+        self.assertEqual(ApiCall.objects.filter(operation_id=run.pk).count(), 11)
         self.assertFalse(OperationLock.objects.exists())

@@ -1,3 +1,4 @@
+import { creatorResults } from '../creators/results.ts'
 import { strategy } from '../creators/budget/planner.ts'
 import type { BriefRevision, Project, ReleaseBrief } from '../api/types'
 import { STATUS_LABEL, euro, shortDate } from '../common/format.ts'
@@ -23,7 +24,7 @@ export function creators(p: Project | null, brief?: ReleaseBrief | BriefRevision
     peek: ['Creator fit', brief.actions.creators],
   }
   return {
-    tiles: [['Searches', String(p?.searches.length ?? 0)], ['Latest', last ? `${last.matches.length} found` : '—'], ['Shortlist', `${shortlist}/${SHORTLIST_MAX}`]],
+    tiles: [['Searches', String(p?.searches.length ?? 0)], ['Latest', last ? `${creatorResults(last).matches.length} qualified` : '—'], ['Shortlist', `${shortlist}/${SHORTLIST_MAX}`]],
     peek: !p?.brief && !brief ? ['No searches yet', 'a brief comes first'] : !last ? ['No searches yet', p ? 'run the first search' : 'discuss creator fit'] : [`“${last.query}”`, `${STATUS_LABEL[last.status] ?? last.status} · ${shortDate(last.createdAt)}`],
   }
 }

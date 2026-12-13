@@ -9,12 +9,15 @@ from backend.core.api.serialization import presentation
 from backend.core.application import copy_generator, creator_discovery, credit_ledger
 from backend.core.creators import advisor, planning, services
 from backend.core.creators.contracts import BudgetEdit
+from backend.core.creators.directions import suggest_directions
 from backend.core.creators.progress import search_progress
+from backend.core.creators.selection import SearchFilters
 from backend.core.creators.serialization import audience_payload, search_payload
 from backend.core.creators.types import (
     AudienceSnapshot,
     BudgetAdvice,
     BudgetEditInput,
+    CreatorFiltersInput,
     SearchProgress,
     SearchRun,
 )
@@ -86,9 +89,27 @@ class CreatorsMutation:
 
     @strawberry.mutation
     @domain_resolver
-    def search_creators(self, info: Info, project_id: strawberry.ID, query: str) -> SearchRun:
-        """Search, enrich and score creators for the project's latest brief."""
-        run = creator_discovery().search(info.context.request.user, project_id, query)
+    def suggest_creator_directions(
+        self, info: Info, project_id: strawberry.ID, seed: str
+    ) -> list[str]:
+        """Suggest editable topics without spending provider credits."""
+        return suggest_directions(info.context.request.user, project_id, seed, copy_generator)
+
+    @strawberry.mutation
+    @domain_resolver
+    def search_creators(
+        self,
+        info: Info,
+        project_id: strawberry.ID,
+        query: str,
+        filters: CreatorFiltersInput | None = None,
+    ) -> SearchRun:
+        """Search recent posts and qualify authors under the selected credit ceiling."""
+        try:
+            criteria = SearchFilters.model_validate(asdict(filters) if filters else {})
+        except ValidationError as error:
+            raise DomainError("VALIDATION_ERROR", "Check the creator search limits.") from error
+        run = creator_discovery().search(info.context.request.user, project_id, query, criteria)
         return to_api(SearchRun, presentation(search_payload(run)))
 
     @strawberry.mutation

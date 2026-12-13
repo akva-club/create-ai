@@ -15,12 +15,11 @@ function steps(query: string, p: SearchProgress | null): Step[] {
   const of = (n: number) => (p && stage !== 'SEARCH' ? `${n}/${p.candidates}` : undefined)
   // started: a candidate's videos are read only after its profile, so that step waits for the first profile.
   const enrich = (n: number, started: boolean): StepState =>
-    stage === 'REFERENCES' || (p && stage === 'ENRICH' && n >= p.candidates) ? 'done' : stage === 'ENRICH' && started ? 'active' : 'pending'
+    (p && stage === 'ENRICH' && n >= p.candidates) ? 'done' : stage === 'ENRICH' && started ? 'active' : 'pending'
   return [
-    { label: `Search TikTok for “${query}”`, state: stage === 'SEARCH' ? 'active' : 'done', count: p && stage !== 'SEARCH' ? `${p.candidates} found` : undefined },
+    { label: `Find recent TikTok videos for “${query}”`, state: stage === 'SEARCH' ? 'active' : 'done', count: p && stage !== 'SEARCH' ? `${p.candidates} to check` : undefined },
     { label: 'Read creator profiles', state: enrich(p?.profiles ?? 0, true), count: of(p?.profiles ?? 0) },
-    { label: 'Read recent videos and score fit', state: enrich(p?.enriched ?? 0, (p?.profiles ?? 0) > 0), count: of(p?.enriched ?? 0) },
-    { label: 'Find reference videos', state: stage === 'REFERENCES' ? 'active' : 'pending' },
+    { label: 'Check activity and score fit', state: enrich(p?.enriched ?? 0, (p?.profiles ?? 0) > 0), count: of(p?.enriched ?? 0) },
   ]
 }
 
@@ -32,7 +31,7 @@ export default function SearchSteps({ query, progress, now }: { query: string; p
   return (
     <section className="cr-progress" role="status" aria-live="polite" aria-label="Search progress">
       <div className="cr-progress-bar" aria-hidden>
-        <i style={{ width: `${Math.round(((done + 0.5) / list.length) * 100)}%` }} />
+        <i style={{ width: `${Math.round(Math.min(1, (done + 0.5) / list.length) * 100)}%` }} />
       </div>
       <ol>
         {list.map((s) => (

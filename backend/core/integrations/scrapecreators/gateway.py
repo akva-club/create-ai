@@ -87,12 +87,12 @@ class ProviderGateway:
         )
 
     def references(
-        self, project: Project, query: str, *, refresh: bool, operation_id: UUID
+        self, project: Project, query: str, *, refresh: bool, operation_id: UUID, days: int = 7
     ) -> FetchedSnapshot:
-        """Return one relevance page of last week's videos for the query."""
+        """Return a relevance-sorted page of recent videos for the query."""
         return self._fetch(
             project,
-            ProviderRequest.references(query),
+            ProviderRequest.references(query, days),
             DataSnapshot.Kind.REFERENCES,
             lambda payload: ParsedPayload.video_page(self.parser.keyword_videos(payload)),
             refresh=refresh,

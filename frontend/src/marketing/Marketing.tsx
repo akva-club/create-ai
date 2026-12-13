@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleAlert, CircleCheck, Search, X } from 'lucide-react'
+import { ChartColumn, CircleAlert, CircleCheck, ClipboardList, PenLine, Search, Send, TrendingUp, UsersRound, X } from 'lucide-react'
 import { DomainError, getApiClient } from '../api/client'
 import type { MarketingAction, MarketingWorkspace, Project, TrendSearch } from '../api/types'
 import { TERMINAL_BROWSER_STATES } from '../browser/contracts'
-import { Button, Empty, ErrorText, Loading } from '../common/ui'
+import { Button, Empty, ErrorText, Loading, ToolButtons } from '../common/ui'
 import { refreshQuota } from '../integrations/quota'
 import type { EvidenceNavigation } from './controls'
 import { Opportunities, type ResultsView } from './Opportunities'
@@ -14,12 +14,15 @@ import { Performance } from './Performance'
 import { Trends } from './Trends'
 import './marketing.css'
 
-const tabs = ['Opportunities', 'TikTok trends', 'Strategy', 'Audience', 'Promotion kit', 'Performance'] as const
-type Tab = typeof tabs[number]
-const labels: Record<Tab, string> = {
-  Strategy: 'Promotion plan', Audience: 'Who to reach', Opportunities: 'Where to share',
-  'TikTok trends': 'TikTok trends', 'Promotion kit': 'Captions and pitches', Performance: 'My results',
-}
+const tabs = [
+  { id: 'Opportunities', label: 'Where to share', Icon: Send },
+  { id: 'TikTok trends', label: 'TikTok trends', Icon: TrendingUp },
+  { id: 'Strategy', label: 'Promotion plan', Icon: ClipboardList },
+  { id: 'Audience', label: 'Who to reach', Icon: UsersRound },
+  { id: 'Promotion kit', label: 'Captions and pitches', Icon: PenLine },
+  { id: 'Performance', label: 'My results', Icon: ChartColumn },
+] as const
+type Tab = typeof tabs[number]['id']
 
 type Notice = ReturnType<typeof searchStatus> & { jobId?: string }
 const confirmations = {
@@ -70,7 +73,7 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
   const revision = project.brief?.id
   const sequence = useRef(0)
   const writing = useRef(false)
-  const tools = useRef<HTMLSelectElement>(null)
+  const trendsButton = useRef<HTMLButtonElement>(null)
   const active = data?.searches.find(row => !TERMINAL_BROWSER_STATES.has(row.status))
   useEffect(() => {
     if (!revision || busy || (data && !active && !refresh)) return
@@ -133,30 +136,28 @@ export default function Marketing({ project, navigate }: EvidenceNavigation & { 
     }
   }
 
+  /** Clear transient feedback and show a specific search only when requested. */
+  function selectTab(next: Tab, results: ResultsView | null = null): void {
+    setTab(next)
+    setNotice(null)
+    setView(results)
+  }
+
   /** Bring the trend controls into view from a lower section without sending a request. */
   function openTrends(source: TrendSearch['source']): void {
     setTrendSource(source)
-    setTab('TikTok trends')
-    setNotice(null)
-    setView(null)
-    tools.current?.focus()
-    tools.current?.scrollIntoView({ block: 'start' })
+    selectTab('TikTok trends')
+    trendsButton.current?.focus({ preventScroll: true })
+    trendsButton.current?.scrollIntoView({ block: 'start' })
   }
 
   if (!revision) return <Empty title="Save a brief first">Add a link to get started.</Empty>
   const props = data && { project, data, busy, save, refresh: () => setRefresh(count => count + 1) }
   return <div className="cr mk">
-    <select className="tool-select" aria-label="Marketing tools" value={tab} ref={tools}
-      onChange={event => { setTab(event.target.value as Tab); setNotice(null); setView(null) }}>
-      {tabs.map(name =>
-        <option key={name} value={name}>{labels[name]}</option>)}
-    </select>
+    <ToolButtons label="Marketing tools" tools={tabs} active={tab} onSelect={selectTab}
+      buttonRefs={{ 'TikTok trends': trendsButton }} />
     {error && <div className="cr-run"><ErrorText>{error}</ErrorText><Button disabled={!!busy} onClick={() => setRefresh(count => count + 1)}>Refresh saved data</Button></div>}
-    {notice && <MarketingToast notice={notice} dismiss={dismiss} show={jobId => {
-      setTab('Opportunities')
-      setView({ jobId })
-      setNotice(null)
-    }} />}
+    {notice && <MarketingToast notice={notice} dismiss={dismiss} show={jobId => selectTab('Opportunities', { jobId })} />}
     {!data && !error && <Loading label="Loading marketing tools" />}
     {props && <>
       {tab === 'Opportunities' && <Opportunities {...props} view={view} setView={setView} openTrends={() => openTrends('topic')} />}

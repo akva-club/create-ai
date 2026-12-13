@@ -30,6 +30,30 @@ type CreatorMatch {
   evidenceIds: [String!]!
   "No video in the last 30 days on a video page that was read; listed after active creators."
   inactive: Boolean!
+  matchedDirections: [String!]!
+  sourceVideoId: String
+}
+
+type ExcludedCreator {
+  handle: String!
+  reasons: [String!]!
+}
+
+type DiscoveryStats {
+  videoCount: Int!
+  creatorCount: Int!
+  skippedCount: Int!
+  pageCount: Int!
+}
+
+input CreatorFiltersInput {
+  activeDays: Int!
+  minPosts: Int!
+  minFollowers: Int!
+  minViews: Int!
+  minErPercent: Float!
+  excludeSeen: Boolean!
+  expanded: Boolean!
 }
 
 type SearchRun {
@@ -41,6 +65,8 @@ type SearchRun {
   createdAt: String!
   creditsCharged: Int!
   matches: [CreatorMatch!]!
+  discovery: DiscoveryStats
+  excluded: [ExcludedCreator!]!
   references: [VideoSnapshot!]!
   partialErrors: [JSON!]!
   provenance: Provenance
@@ -151,7 +177,8 @@ extend type Mutation {
   recommendBudget(projectId: ID!, version: String!): BudgetAdvice!
   setShortlist(projectId: ID!, creatorIds: [ID!]!): Project!
   setCreatorRate(projectId: ID!, creatorId: ID!, rateMinor: Int): Project!
-  searchCreators(projectId: ID!, query: String!): SearchRun!
+  suggestCreatorDirections(projectId: ID!, seed: String!): [String!]!
+  searchCreators(projectId: ID!, query: String!, filters: CreatorFiltersInput = null): SearchRun!
   verifyAudience(projectId: ID!, creatorId: ID!, refresh: Boolean!): AudienceSnapshot!
   refreshCreatorMetrics(projectId: ID!, searchRunId: ID!, creatorId: ID!): SearchRun!
 }

@@ -7,6 +7,11 @@ start date for this calendar without changing the release brief.
 
 ## Planning controls
 
+The first plan opens with all settings visible. For a saved plan, open
+**Create another plan** to choose a goal, format and schedule. The button
+shows the post count for the selected duration and weekly frequency.
+Changing a setting does not start generation.
+
 | Preference | Choices |
 | --- | --- |
 | Goal | Discovery, Community, Followers, Release, Conversion |
@@ -53,7 +58,12 @@ selected period. If interrupted after a successful batch, **Continue plan**
 resumes the saved draft. A failed opening batch has no result. Failed updates
 leave the previously saved plan intact. The UI does not retry failed calls.
 
-Each new plan is a separate version. Edits within a plan use revision checks.
+Each new plan is a separate version. When more than one exists, dated buttons
+in **Plan history** switch between them. **Plan details** shows the selected
+version's date range, posting target, strategy, production settings and sources.
+**Planning assumptions** lists the saved notes below the calendar.
+
+Edits within a plan use revision checks.
 Authors can edit the script, move a post to an open day, swap dates with another
 editable post, or lock its content and date. Saving an unlocked state is required
 before editing locked content. Rewriting a post resets it to Idea. The other

@@ -1,4 +1,4 @@
-"""Keyword matching, exact video metrics and the content-v1 and idea-v1 scores."""
+"""Keyword matching, exact video metrics and the content-v2 and idea-v1 scores."""
 
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
@@ -182,13 +182,13 @@ class ContentScorerTests(SimpleTestCase):
         )
 
     def test_formula_and_breakdown(self) -> None:
-        """Combine keyword coverage and the capped ER component."""
+        """Combine six bounded components, with no collaboration inference from the genre."""
         rows = [video(str(i), caption="indie pop") for i in range(3)]
         dto = self.score(
             bio="Romanian diaspora in London", videos=rows, keywords=["indie pop", "romanian", "x"]
         ).as_dto()
-        self.assertEqual(dto["contentFitScore"], 64.7)
-        self.assertEqual(dto["scoreVersion"], "content-v1")
+        self.assertEqual(dto["contentFitScore"], 48.8)
+        self.assertEqual(dto["scoreVersion"], "content-v2")
         self.assertEqual(dto["medianEr"], 0.06)
         self.assertEqual(dto["sampleSize"], 3)
         self.assertEqual(
@@ -198,6 +198,11 @@ class ContentScorerTests(SimpleTestCase):
                 "matchedKeywords": ["indie pop", "romanian"],
                 "keywords": ["indie pop", "romanian", "x"],
                 "erComponent": 0.6,
+                "topicComponent": 2 / 3,
+                "activeWeeks": 1,
+                "reachComponent": 0.1,
+                "consistency": 1.0,
+                "contactSignal": False,
                 "formula": ContentScorer.FORMULA,
             },
         )
@@ -207,7 +212,7 @@ class ContentScorerTests(SimpleTestCase):
         """Score an unknown ER as zero and warn about the sample."""
         score = self.score(bio="pop", videos=[video("1")], keywords=["pop"])
         self.assertIsNone(score.median_er)
-        self.assertEqual(score.content_fit_score, 70.0)
+        self.assertEqual(score.content_fit_score, 41.5)
         self.assertEqual(score.score_breakdown["erComponent"], 0.0)
         self.assertIn("INSUFFICIENT_SAMPLE", score.warnings)
 
@@ -220,13 +225,13 @@ class ContentScorerTests(SimpleTestCase):
     def test_half_up_rounding(self) -> None:
         """Round the final score half up."""
         rows = [video(str(i), views="1200", likes="1", comments="0", shares="0") for i in range(3)]
-        self.assertEqual(self.score(bio="", videos=rows, keywords=["x"]).content_fit_score, 0.3)
+        self.assertEqual(self.score(bio="", videos=rows, keywords=["x"]).content_fit_score, 16.9)
 
-    def test_keywords_match_all_received_captions(self) -> None:
-        """Match keywords in captions outside the ER window."""
+    def test_keywords_ignore_expired_captions(self) -> None:
+        """Exclude old content from topic coverage."""
         rows = [video("old", days_ago=90, caption="Bucharest nights")]
         score = self.score(bio="", videos=rows, keywords=["bucharest"])
-        self.assertEqual(score.score_breakdown["matchedKeywords"], ["bucharest"])
+        self.assertEqual(score.score_breakdown["matchedKeywords"], [])
         self.assertEqual(score.sample_size, 0)
 
     def test_large_exact_median_views(self) -> None:

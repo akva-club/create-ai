@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Search, Star } from 'lucide-react'
-import { COST, getApiClient } from '../api/client'
-import type { Project, SearchProgress, SearchRun } from '../api/types'
+import { Star } from 'lucide-react'
+import { getApiClient } from '../api/client'
+import type { CreatorFiltersInput, Project, SearchProgress, SearchRun } from '../api/types'
 import { STATUS_LABEL, shortDateTime } from '../common/format'
 import { errorText } from '../api/errors'
 import { Badge, Empty, Button, ErrorText, Notices, Select } from '../common/ui'
@@ -10,6 +10,8 @@ import Draft from '../outreach/Draft'
 import CreatorProfile from './CreatorProfile'
 import { refreshQuota, useQuotaError } from '../integrations/quota'
 import SearchSteps from './SearchSteps'
+import SearchControls from './SearchControls'
+import { creatorResults } from './results'
 
 const PROGRESS_POLL_MS = 1000
 
@@ -21,7 +23,10 @@ interface Props {
 /** Creator search, cards, audience, shortlist and the invitation draft. Paid actions run only from an explicit button with a price. */
 export default function Creators({ project, reload }: Props): ReactNode {
   const brief = project.brief
-  const [query, setQuery] = useState(() => brief?.keywords.slice(0, 3).join(' ') ?? '')
+  const [query, setQuery] = useState(() => {
+    const last = project.searches[0]
+    return last?.discovery && last.briefRevisionId === brief?.id ? last.query : ''
+  })
   const [runId, setRunId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -81,9 +86,14 @@ export default function Creators({ project, reload }: Props): ReactNode {
     } catch (e) {
       setError(errorText(e))
     } finally {
-      await reload()
-      await refreshQuota()
-      setBusy(null)
+      try {
+        if (key !== 'suggest') {
+          await reload()
+          await refreshQuota()
+        }
+      } finally {
+        setBusy(null)
+      }
     }
   }
 
@@ -94,32 +104,27 @@ export default function Creators({ project, reload }: Props): ReactNode {
   const shortlist = project.shortlist.map((x) => x.creatorId)
   const toggle = (id: string) =>
     act(`short:${id}`, () => api.setShortlist(project.id, shortlist.includes(id) ? shortlist.filter((x) => x !== id) : [...shortlist, id]))
-  const find = () =>
+  const suggest = () => act('suggest', async () => {
+    const topics = await api.suggestCreatorDirections(project.id, query)
+    setQuery(topics.join(', '))
+  })
+  const find = (topics: string, filters: CreatorFiltersInput) =>
     act('search', async () => {
-      const r = await api.searchCreators(project.id, query)
+      const r = await api.searchCreators(project.id, topics, filters)
+      setSavedOnly(false)
       setRunId(r.id)
     })
-  const matches = run ? run.matches.filter((m) => !savedOnly || shortlist.includes(m.creatorId)) : []
+  const results = run ? creatorResults(run) : { matches: [], excluded: [] }
+  const matches = results.matches.filter(m => !savedOnly || shortlist.includes(m.creatorId))
+  const checked = results.matches.length + results.excluded.length
 
   return (
     <div className="cr cr-discovery">
       <section className="cr-search" aria-label="Creator search">
         {brief.actions?.creators && <p>{brief.actions.creators}</p>}
-        <form
-          className="cr-query"
-          onSubmit={(e) => {
-            e.preventDefault()
-            find()
-          }}
-        >
-          <label className="sr-only" htmlFor="cr-q">
-            Search query
-          </label>
-          <input id="cr-q" value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} placeholder="Search by topic" />
-          <button type="submit" className="btn-primary cr-btn" disabled={!!busy || watching || !query.trim() || quotaError?.code === 'PROVIDER_NOT_CONFIGURED'}>
-            <Search size={15} /> {searching ? 'Searching…' : `Find creators · up to ${COST.search} credits`}
-          </button>
-        </form>
+        <SearchControls query={query} onChange={setQuery} onSuggest={suggest} onSearch={find}
+          markets={brief.targetCountries} busy={busy} watching={watching} hasHistory={!!project.searches.length}
+          disabled={quotaError?.code === 'PROVIDER_NOT_CONFIGURED'} />
         {quotaError && <Notices items={[quotaError]} />}
         {searching && <SearchSteps query={query} progress={progress} now={now} />}
       </section>
@@ -138,29 +143,51 @@ export default function Creators({ project, reload }: Props): ReactNode {
                 label: `${i ? 'Previous version · ' : ''}${shortDateTime(s.createdAt)} · “${s.query}” · ${STATUS_LABEL[s.status] ?? s.status}`,
               }))}
             />}
-            <span className="muted">
-              {run.creditsCharged} credits · {run.matches.length} creators
-            </span>
+            <div className="cr-outcome">
+              <strong>{results.matches.length} qualified</strong>
+              <span>{checked} checked</span>
+              {run.discovery && <>
+                <span>{run.discovery.creatorCount} authors</span>
+                <span>{run.discovery.videoCount} recent videos</span>
+                {run.discovery.skippedCount > 0 && <span>{run.discovery.skippedCount} already checked</span>}
+              </>}
+              <span>{run.creditsCharged} credits spent</span>
+            </div>
             {!latest && <Badge tone="warn">Previous version</Badge>}
             {brief.id !== run.briefRevisionId && <Badge tone="warn">Older brief</Badge>}
             <Button className="cr-filter" icon={<Star size={14} />} aria-pressed={savedOnly} onClick={() => setSavedOnly(!savedOnly)}>
               Shortlist {shortlist.length}/3
             </Button>
           </section>
+          {results.excluded.length > 0 && <details className="cr-excluded" key={run.id}>
+            <summary>Excluded creators ({results.excluded.length})</summary>
+            <ul>{results.excluded.map(({ handle, reasons }) => {
+              const item = project.shortlist.find(s => s.handle === handle)
+              return <li key={handle}>
+                <strong>@{handle}</strong> {reasons.join(' · ')}
+                {item && <Button disabled={!!busy} onClick={() => toggle(item.creatorId)}>Remove from shortlist</Button>}
+              </li>
+            })}</ul>
+          </details>}
           {run.status === 'MIXED' && <p className="muted">Some profiles were updated more recently than others.</p>}
           {run.partialErrors.length > 0 && (
             <div aria-label="Partial errors">
-              <Notices items={run.partialErrors.map((e, i) => ({ ...notice(e.code, { detail: `${e.handle ? `@${e.handle}: ` : ''}${e.message}` }), code: `${e.code}:${i}` }))} />
+              <Notices items={run.partialErrors.map((e, i) => ({ ...notice(e.code, { detail: `${e.handle ? `@${e.handle} · ` : e.query ? `${e.query} · ` : ''}${e.message}` }), code: `${e.code}:${i}` }))} />
             </div>
           )}
           {matches.length === 0 ? (
-            <Empty title={savedOnly ? 'Nobody on the shortlist from this run' : 'No creators found'}>{savedOnly ? 'Turn the filter off to see all results.' : 'Try another query.'}</Empty>
+            <Empty title={savedOnly ? 'Nobody on the shortlist from this run' : run.status === 'FAILED' ? 'Search failed' : 'No qualifying creators'}>
+              {savedOnly ? 'Turn the filter off to see all results.' : run.status === 'FAILED' ? 'Check the search error above.' :
+                checked ? 'Review the exclusions, try another video topic or adjust the activity and reach filters.' :
+                'Try a broader video topic or include previously checked creators.'}
+            </Empty>
           ) : (
             <ul className="cr-grid cr-profiles">
               {matches.map((m) => (
                 <CreatorProfile
                   key={`${run.id}:${m.creatorId}`}
                   m={m}
+                  source={run.references.find(v => v.providerVideoId === m.sourceVideoId)}
                   audience={project.audiences.find((a) => a.creatorId === m.creatorId) ?? null}
                   saved={shortlist.includes(m.creatorId)}
                   full={shortlist.length >= 3}

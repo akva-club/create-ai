@@ -1,8 +1,10 @@
 # Campaign marketing
 
-Marketing opens on the promotion plan. The menu also includes audience ideas, places to share, TikTok trends, copy and results. Guests see their existing brief
-recommendation. Account holders can explore public pages, generate a strategy,
-save drafts, publish listening links and enter results independently.
+Marketing opens on **Promotion plan**. The buttons at the top switch between
+the plan, audience ideas, places to share, TikTok trends, copy and results.
+Guests see their existing brief recommendation. Account holders can explore
+public pages, generate a strategy, save drafts, publish listening links and
+enter results independently.
 
 ## Costs and evidence
 
