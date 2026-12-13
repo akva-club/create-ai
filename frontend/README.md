@@ -29,6 +29,11 @@ opens a proposed campaign, its estimated EUR budget and all five cards. TikTok
 requires sign-in and displays the lookup price on the submit button. An error
 keeps the submitted link available for a deliberate retry.
 
+Choose **skip the brief** to explore the board without a source. Each card
+explains what it does, why its data is missing and how to get started.
+**Add a link** returns to the project link field, including on the phone's
+Chat screen. Opening a guide makes no search or generation request.
+
 Guests keep signed proposals locally and can read each card's recommendation
 before signing in. Signed-in users receive a project ID,
 brief revision ID and conversation ID from that one submission. Signing in moves
@@ -78,6 +83,10 @@ Each domain keeps its stylesheet next to its components; `src/styles.css` only s
 
 Use the [live HTTP checks](../docs/testing.md) for runtime acceptance.
 The parser checks below cover isolated regressions.
+
+With Vite running, run `uv run python -m scripts.check_board_preview` from
+the repository root to check all five guides and the connector positions in
+Playwright Chromium. Use `--channel chrome` to run with installed Chrome.
 
 Run the production build and focused regression checks:
 

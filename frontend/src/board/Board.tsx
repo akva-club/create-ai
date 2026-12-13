@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type TouchEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type TouchEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowLeft } from 'lucide-react'
 import { AskBox } from './AskBox'
@@ -38,7 +38,17 @@ let lastAsk: DOMRect | null = null
 // Its input row (also of a bare start field): the input slides from it between a chat and a new release.
 let lastRow: RowPlace | null = null
 
-const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { sec: Section; i: number; g: Geo; data: Project | null; brief: ReleaseBrief | BriefRevision | null; onOpen(i: number): void; setRef(i: number, el: HTMLDivElement | null): void }) {
+/** Present a section guide or its live figures as one keyboard-accessible board card. */
+const Card = memo(function Card({ sec, i, g, data, brief, preview, onOpen, setRef }: {
+  sec: Section
+  i: number
+  g: Geo
+  data: Project | null
+  brief: ReleaseBrief | BriefRevision | null
+  preview: boolean
+  onOpen(i: number): void
+  setRef(i: number, el: HTMLDivElement | null): void
+}): ReactNode {
   const [cx, cy] = g.centers[i]
   /** Tilt the card face up to six degrees around each axis using the stationary button bounds. */
   const tilt = (e: PointerEvent<HTMLDivElement>): void => {
@@ -58,7 +68,7 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
       style={{ left: cx - CARD_W / 2, top: cy - g.cardH / 2 }}
       role="button"
       tabIndex={0}
-      aria-label={`${sec.title}: ${sec.summary(data, brief).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
+      aria-label={preview ? `${sec.title} quick guide. ${sec.desc}` : `${sec.title}: ${sec.summary(data, brief).tiles.map(([k, v]) => `${k} ${v}`).join(', ')}`}
       onClick={() => onOpen(i)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(i))}
       onPointerEnter={(e) => drift(e, 1.8)}
@@ -73,7 +83,7 @@ const Card = memo(function Card({ sec, i, g, data, brief, onOpen, setRef }: { se
         <div className="bshadow" />
         <div className="clip">
           <div className="pg" inert>
-            <SectionPage sec={sec} mini data={data} brief={brief} />
+            <SectionPage sec={sec} mini data={data} brief={brief} preview={preview} />
           </div>
         </div>
       </div>
@@ -91,7 +101,7 @@ export default function Board() {
   })
   const [release, setRelease] = useState<SavedRelease | null>(boot.release)
   const [g, setG] = useState(() => geometry(innerWidth, innerHeight, boot.stage, ...sidebarWidths()))
-  // Cards appear only after the brief; before that the board has only the central block.
+  // The same deck opens for a brief and for an unsaved preview.
   const project = useProject(release?.projectId ?? null)
   // Keep the project fresh even while another section is open.
   useBoardVideo(project, (onArrival): void => navigate('video', onArrival))
@@ -102,6 +112,8 @@ export default function Board() {
   const saved = project.project?.id === release?.projectId ? project.project?.brief : null
   const brief = saved ?? proposed ?? null
   const hasBrief = !!brief
+  const preview = ready && !hasBrief && !release?.projectId
+  const canAddLink = preview && !chat.account
   const [open, setOpen] = useState<number | null>(null)
   const [landed, setLanded] = useState(false)
   const [focusPlan, setFocusPlan] = useState(false)
@@ -146,13 +158,13 @@ export default function Board() {
         const pose = (q: { dx: number; dy: number; s: number }) => `translate(${q.dx}px,${q.dy}px) scale(${q.s})`
         el.style.setProperty('--heroExt', `${p.ext}px`)
         el.style.setProperty('--h1', pose(p.h1))
-        el.style.setProperty('--tl', pose(p.tl))
+        el.style.setProperty('--tl', p.tl ? pose(p.tl) : null)
         el.style.setProperty('--pm', pose(p.pm))
       })
     }
     run()
     document.fonts.ready.then(run)
-  }, [g, ready])
+  }, [g, ready, preview])
 
   // The board stays at the overview while the deck moves independently.
   useLayoutEffect((): void => {
@@ -252,12 +264,30 @@ export default function Board() {
     setRelease(r)
     setG(geometry(innerWidth, innerHeight, 'brief', ...sidebarWidths()))
   }, [])
-  // The chat with the brief's progress fills the same block as the release that follows it; closing it returns to the bare field.
-  const talk = useCallback((open: boolean) => {
-    if (stage.current === 'board') return
+  /** Remove the section overlay on return to the deck or when a draft replaces the preview. */
+  const closePage = useCallback((): void => {
+    page.current!.style.display = ''
+    tint.current!.style.opacity = '0'
+    document.body.classList.remove('flying', 'page-over')
+    openRef.current = null
+    setLanded(false)
+    setOpen(null)
+  }, [])
+  /** Give a new draft the full viewport even if the user submitted from beside an open guide. */
+  const talk = useCallback((open: boolean): void => {
+    if (stage.current === 'board') {
+      pendingTab.current = null
+      flying.current = false
+      setReady(false)
+      setOnCards(false)
+      if (openRef.current !== null) {
+        closePage()
+        if (history.state?.p) history.back()
+      }
+    }
     stage.current = open ? 'brief' : 'intake'
     setG(geometry(innerWidth, innerHeight, stage.current, ...sidebarWidths()))
-  }, [])
+  }, [closePage])
   // Skipping the brief shows the cards only for this page load.
   const showBoard = useCallback(() => {
     stage.current = 'board'
@@ -425,6 +455,7 @@ export default function Board() {
       follow = requestAnimationFrame(ride)
     }
     const arrive = setTimeout(() => {
+      if (!el.isConnected) return
       pg.classList.add('arriving')
       pg.style.display = 'block'
       setLanded(true)
@@ -437,11 +468,11 @@ export default function Board() {
     pg.style.clipPath = ''
     const main = pg.querySelector<HTMLElement>('.page-main')
     if (main) main.style.transform = ''
-    if (!deck.current) return
+    if (deck.current) deck.current.style.willChange = far.current!.style.willChange = ''
+    anims.forEach((a) => a.cancel())
+    if (!el.isConnected) return
     setOpenInline(c, gRef.current)
     tint.current!.style.opacity = '.18'
-    deck.current.style.willChange = far.current!.style.willChange = ''
-    anims.forEach((a) => a.cancel())
     showPage()
     finishTransition()
   }, [finishTransition])
@@ -467,15 +498,11 @@ export default function Board() {
     const c = cardEls(el)
     syncArt(pg.querySelector('.hero-art'), el.querySelector('.hero-art:not(.ha-card)'))
     document.body.classList.remove('page-over') // card glyphs run again, this card's from the page's frame
-    const done = () => {
+    const done = (): void => {
+      if (!el.isConnected) return
       setOpenInline(c, null)
-      pg.style.display = ''
-      tint.current!.style.opacity = '0'
-      document.body.classList.remove('flying')
       el.classList.remove('open', 'closing')
-      openRef.current = null
-      setLanded(false)
-      setOpen(null)
+      closePage()
       finishTransition()
     }
 
@@ -520,7 +547,7 @@ export default function Board() {
     deck.current.style.willChange = far.current!.style.willChange = ''
     anims.forEach((x) => x.cancel())
     done()
-  }, [finishTransition])
+  }, [closePage, finishTransition])
 
   /** Slide between two mounted cards without adding a history entry. */
   const switchSection = useCallback(
@@ -645,6 +672,24 @@ export default function Board() {
     }
   }, [flyOut])
 
+  // The phone's input is inert until the card has closed. Keep the deck at its current scroll position for the return flight.
+  const focusLink = useRef(false)
+  /** Return from a preview through normal board history, without submitting the link. */
+  function addLink(): void {
+    if (flying.current) {
+      pendingTab.current = addLink
+      return
+    }
+    focusLink.current = true
+    back()
+  }
+  useLayoutEffect((): void => {
+    if (open !== null || !focusLink.current) return
+    focusLink.current = false
+    board.current?.scrollTo({ top: 0 })
+    board.current?.querySelector<HTMLInputElement>('.ask input[type="url"]')?.focus({ preventScroll: true })
+  }, [open])
+
   // A phone-wide tab strip scrolls: centre the open section's tab so it is never cut off at the edge.
   useLayoutEffect(() => {
     const tab = document.querySelector<HTMLElement>('.sec-tabs [aria-current="page"]')
@@ -713,6 +758,8 @@ export default function Board() {
   }, [flyIn, flyOut, back, ready, hasBrief, release?.projectId, project.error, !!project.project])
 
   const r0 = reveal(g, 0)
+  const landscapePreview = preview && g.vw >= 740 && g.vh < 540
+  const columns = landscapePreview ? 5 : preview && g.vw >= 600 ? 3 : 2
   const vars = {
     '--cardW': `${CARD_W}px`,
     '--cardH': `${g.cardH}px`,
@@ -726,8 +773,8 @@ export default function Board() {
     '--pgy0': g.k / r0.sy,
     '--r0': r0.radius,
     '--ck': 1 / g.k,
-    // Phone layout: a desktop card zoomed to half the window (two columns, 14 px sides, 8 px gap; responsive.css).
-    '--mk': (g.vw - 36) / 2 / CARD_W,
+    // Fit the compact grid between 14px side margins with an 8px gap (responsive.css).
+    '--mk': (g.vw - 28 - (columns - 1) * 8) / columns / CARD_W,
     '--askW': `${g.ask[0]}px`,
     '--askH': `${g.ask[1]}px`,
     '--askQ': g.askQ,
@@ -748,27 +795,34 @@ export default function Board() {
             project={project}
             chat={chat}
             brief={brief}
+            preview={preview}
             section={open != null ? SECTIONS[open].id : null}
             onCreate={create}
             onSkipBrief={ready ? undefined : skipBrief}
             onPlan={(): void => navigate('plan', (): void => setFocusPlan(true))}
             onTalk={talk}
           />
-          <div className="deck" ref={deck} inert={open !== null}>
-            <div className="grid" />
-            {ready && (
-              <svg className="links" width="1" height="1" aria-hidden>
-                {g.centers.map(([cx, cy], i) => (
-                  <path key={i} d={linkPath(cx, cy)} pathLength={1} />
-                ))}
-              </svg>
-            )}
-            {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} onOpen={goTo} setRef={setRef} />)}
+          {/* Connectors share the board's overview, never the deck's temporary zoom. */}
+          <div className="grid" />
+          {ready && (
+            <svg className="links" width="1" height="1" aria-hidden>
+              {g.centers.map(([cx, cy], i) => (
+                <path key={i} d={linkPath(cx, cy)} pathLength={1} />
+              ))}
+            </svg>
+          )}
+          <div className="deck" ref={deck} data-columns={columns} inert={open !== null}>
+            {preview && <p className="preview-intro">
+              <strong>Board preview</strong>
+              Open a card for a quick guide. {canAddLink ? 'Add a link in Chat to create your brief.' : 'Start a new project to create a brief.'}
+            </p>}
+            {ready && SECTIONS.map((s, i) => <Card key={s.id} sec={s} i={i} g={g} data={project.project} brief={brief} preview={preview} onOpen={goTo} setRef={setRef} />)}
           </div>
         </div>
       </div>
       <div className="page" ref={page} tabIndex={-1} onTouchStart={swipeStart} onTouchEnd={swipeEnd} role="region" aria-label={open != null ? SECTIONS[open].title : undefined}>
         {open != null && <SectionPage sec={SECTIONS[open]} landed={landed} navigate={navigate} project={project} brief={brief} projectId={release?.projectId}
+          preview={preview} onAddLink={canAddLink ? addLink : undefined}
           onPlanFocused={focusPlan ? (): void => setFocusPlan(false) : undefined} />}
       </div>
       {/* Back button and section tabs over the open page column; mounted when a section opens, so they come in during the flight (page.css). */}

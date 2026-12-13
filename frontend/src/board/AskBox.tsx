@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowUp, ChevronDown, Paperclip, Pin, Square } from 'lucide-react'
+import { ArrowUp, ChevronDown, Eye, Paperclip, Pin, Square } from 'lucide-react'
 import { getApiClient } from '../api/client'
 import { errorText } from '../api/errors'
 import type { ArtistSearch, BriefDraft, BriefDraftRequest, BriefRevision, BriefSection, ReleaseBrief } from '../api/types'
@@ -17,11 +17,12 @@ import { CHAT_MOVE } from './engine'
 import { morphRow, rowPlace, type RowPlace } from './rowMorph'
 
 /** Submit one link and show its proposal, cards and optional discussion immediately. */
-export function AskBox({ release, project, chat, brief, section, onCreate, onSkipBrief, onPlan, onTalk }: {
+export function AskBox({ release, project, chat, brief, preview, section, onCreate, onSkipBrief, onPlan, onTalk }: {
   release: SavedRelease | null
   project: ProjectState
   chat: ReleaseChatState
   brief: ReleaseBrief | BriefRevision | null
+  preview: boolean
   /** The release tab open beside the chat, or null on the board. */
   section: BriefSection | null
   onCreate(release: SavedRelease): void
@@ -196,7 +197,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   const linkRow = <div className="ask-row">
     {clip}
     <input type="url" pattern="https?://.+" required value={text} onChange={(event): void => setText(event.target.value)}
-      placeholder="Paste a music, YouTube or TikTok link" aria-label="Project link" maxLength={2000} aria-invalid={!!error} autoFocus />
+      placeholder={preview ? 'Paste a link' : 'Paste a music, YouTube or TikTok link'} aria-label="Project link" maxLength={2000} aria-invalid={!!error} autoFocus />
     <button type="submit" className={paid ? 'btn-primary paid-link' : 'btn-primary square'} disabled={!text.trim()}
       aria-label={paid ? 'Get brief for up to one credit' : 'Get brief'}>{paid && '1 credit'}<ArrowUp size={18} /></button>
   </div>
@@ -227,7 +228,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   </form>
 
   const skipBrief = onSkipBrief && <p className="skip-brief">
-    If you want to try it out, you can <button type="button" onClick={onSkipBrief}>skip the brief</button>.
+    To preview the board without a link, <button type="button" onClick={onSkipBrief}>skip the brief</button>.
   </p>
 
   if (!release && chat.account) return <section className="ask intake has-result">
@@ -237,7 +238,14 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
 
   if (!release || (!brief && !release.projectId)) return (
     <form className={`ask intake${result && !result.brief ? ' has-result' : ''}`} onSubmit={submit} ref={panel}>
-      <h1 className="greet">What do you want to promote?</h1>
+      {preview ? <>
+        <div className="ask-bg" aria-hidden />
+        <div className="preview-welcome">
+          <div className="preview-label"><Eye size={16} aria-hidden /> Board preview</div>
+          <h1 className="greet">What do you want to promote?</h1>
+          <p>Open a card for a quick guide or paste a music, YouTube or TikTok link to create your brief.</p>
+        </div>
+      </> : <h1 className="greet">What do you want to promote?</h1>}
       {result && !result.brief && <div className="intake-result">
         <p className="intake-reply">{result.reply}</p>
         {result.source && <p className="small"><a href={result.source.url} target="_blank" rel="noreferrer">{result.source.provider}</a></p>}

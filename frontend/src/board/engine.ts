@@ -238,7 +238,7 @@ interface Pose {
 export interface Poses {
   ext: number
   h1: Pose
-  tl: Pose
+  tl: Pose | null
   pm: Pose
 }
 
@@ -273,7 +273,9 @@ export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
   const s1 = h1Scale ?? Math.min(2.3, (cw - 2 * inset) / h1.offsetWidth, (0.4 * Hn) / h1.offsetHeight)
   const h1Pose = { dx: inset - a.x, dy: inset - a.y, s: s1 }
 
-  const tl = sec.querySelector<HTMLElement>('.tiles')!
+  const pm = { dx: 0, dy: ext, s: 1 }
+  const tl = sec.querySelector<HTMLElement>('.tiles')
+  if (!tl) return { ext, h1: h1Pose, tl: null, pm }
   const b = offsetIn(tl, sec)
   const last = tl.lastElementChild as HTMLElement | null
   const wt = last ? last.offsetLeft + last.offsetWidth : tl.offsetWidth
@@ -282,7 +284,7 @@ export function measure(sec: HTMLElement, g: Geo, h1Scale?: number): Poses {
   const s2 = Math.max(0.3, Math.min(2.6, (0.86 * cw) / wt, (0.6 * (ch - H)) / ht))
   const tlPose = { dx: cw / 2 - (wt * s2) / 2 - b.x, dy: (H + ch) / 2 - (ht * s2) / 2 - b.y, s: s2 }
 
-  return { ext, h1: h1Pose, tl: tlPose, pm: { dx: 0, dy: ext, s: 1 } }
+  return { ext, h1: h1Pose, tl: tlPose, pm }
 }
 
 /** Card elements animated during the reveal. */
@@ -291,7 +293,7 @@ interface CardEls {
   clip: HTMLElement
   pg: HTMLElement
   h1: HTMLElement
-  tl: HTMLElement
+  tl: HTMLElement | null
   pm: HTMLElement
   hide: HTMLElement[]
   /** Card-only status line: fades out at the start of the flight in. */
@@ -308,7 +310,7 @@ export function cardEls(root: HTMLElement): CardEls {
     clip: q('.clip'),
     pg: q('.pg'),
     h1: q('.sec-h1'),
-    tl: q('.tiles'),
+    tl: root.querySelector<HTMLElement>('.tiles'),
     pm: q('.page-main'),
     hide: [...root.querySelectorAll<HTMLElement>('.mini-hide')],
     peek: root.querySelector<HTMLElement>('.peek'),
@@ -321,6 +323,7 @@ export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: nu
   const os = Array.from({ length: N + 1 }, (_, n) => from + (to - from) * ease3(n / N))
   const opts: KeyframeAnimationOptions = { duration, delay, easing: 'linear', fill: 'both' }
   const rv = os.map((o) => reveal(g, o))
+  const tiles = p.tl
   const radius = rv
     .map((r, n) => ({ offset: n / N, borderRadius: r.radius, r: r.r }))
     .filter((f, n, all) => n === 0 || n === N || f.r !== all[n - 1].r || f.r !== all[n + 1].r)
@@ -330,7 +333,7 @@ export function animateReveal(c: CardEls, g: Geo, p: Poses, from: number, to: nu
     c.pg.animate(rv.map((r) => ({ transform: r.pg })), opts),
     c.clip.animate(radius, opts),
     c.h1.animate(os.map((o) => ({ transform: poseAt(p.h1, o) })), opts),
-    c.tl.animate(os.map((o) => ({ transform: poseAt(p.tl, o) })), opts),
+    ...(c.tl && tiles ? [c.tl.animate(os.map((o) => ({ transform: poseAt(tiles, o) })), opts)] : []),
     c.pm.animate(os.map((o) => ({ transform: poseAt(p.pm, o) })), opts),
     ...c.hide.map((el) => el.animate(os.map((o) => ({ opacity: Math.max(0, 2 * (o - 0.5)) })), opts)),
     ...(c.peek ? [c.peek.animate(os.map((o) => ({ opacity: Math.max(0, 1 - o / PEEK_OUT) })), opts)] : []),
@@ -366,12 +369,12 @@ export function dealSleeves(card: HTMLElement, from: Keyframe[], duration: numbe
 }
 
 /** Pin the reveal inline (o=1) or remove inline styles (null → state o=0 from CSS variables). */
-export function setOpenInline(c: CardEls, g: Geo | null) {
+export function setOpenInline(c: CardEls, g: Geo | null): void {
   const r = g && reveal(g, 1)
   c.clip.style.transform = r ? r.clip : ''
   c.clip.style.borderRadius = r ? '0' : ''
   c.pg.style.transform = r ? r.pg : ''
-  for (const el of [c.h1, c.tl, c.pm]) el.style.transform = r ? 'none' : ''
+  for (const el of [c.h1, c.tl, c.pm]) if (el) el.style.transform = r ? 'none' : ''
   for (const el of c.hide) el.style.opacity = r ? '1' : ''
   if (c.peek) c.peek.style.opacity = r ? '0' : ''
 }

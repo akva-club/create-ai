@@ -307,7 +307,11 @@ body.flying .feed-track {
   left: 0;
   top: 0;
   overflow: visible;
+  pointer-events: none;
+  transition: opacity 180ms ease-out;
 }
+body.flying .links { opacity: 0; }
+.preview-intro { display: none; }
 .links path {
   fill: none;
   stroke: rgba(255, 255, 255, 0.16);

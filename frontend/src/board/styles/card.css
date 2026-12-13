@@ -115,6 +115,27 @@ body.flying .bcard .peek::before {
 .bcard .tiles {
   transform: var(--tl);
 }
+.bcard .preview-peek {
+  /* The guide can use the space above the extension on a short card. */
+  top: auto;
+  bottom: 0;
+  height: auto;
+  gap: 24px;
+  color: #c9c4bb;
+  font: 400 26px/1.3 var(--f-text);
+  text-wrap: pretty;
+}
+.preview-peek > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-2);
+  font: 500 21px var(--f-mono);
+  color: var(--rose);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 .bcard .page-main {
   transform: var(--pm);
 }

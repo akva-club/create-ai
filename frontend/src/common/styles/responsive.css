@@ -51,8 +51,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     /* Two snapped screens under the Chat / Board header: the chat fills the first, the cards start the second. */
     --jump-b: 14px;
-    grid-template-rows: max(340px, calc(100dvh - 56px - var(--jump-b))) auto;
+    /* A tall deck needs its full snap area so its first and last rows stay reachable. */
+    grid-template-rows: max(340px, calc(100dvh - 56px - var(--jump-b))) max-content;
     gap: 8px;
+    overflow-x: hidden;
     overflow-y: auto;
     scroll-snap-type: y mandatory;
     overscroll-behavior-y: none;
@@ -64,7 +66,25 @@
   /* Each screen hides the other's edge that would peek in under the header. */
   .has-brief .board :is(.ask, .bcard) { transition: opacity 0.2s var(--ease); }
   .has-brief .board[data-screen="cards"] .ask,
+  .has-brief .board[data-screen="chat"] .preview-intro,
   .has-brief .board[data-screen="chat"] .bcard { opacity: 0; pointer-events: none; }
+  .preview-intro {
+    display: block;
+    grid-column: 1 / -1;
+    justify-self: center;
+    padding: 10px 6px 16px;
+    font-size: 13px;
+    text-align: center;
+    text-wrap: balance;
+    transition: opacity 180ms ease-out;
+  }
+  .preview-intro strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text);
+    font-size: 18px;
+  }
+  body.flying .preview-intro { opacity: 0; }
   .has-brief .ask, .has-brief .bcard {
     position: relative;
     inset: auto !important;
@@ -79,7 +99,12 @@
   .has-brief .ask.intake .greet { position: static; margin: auto 0; text-align: center; font-size: 26px; }
   /* The desktop card itself, zoomed down to a grid cell. */
   .has-brief .bcard { width: var(--cardW); height: var(--cardH); zoom: var(--mk); box-shadow: var(--rest-shadow); }
-  .has-brief .bcard:last-child { grid-column: 1 / -1; justify-self: center; }
+  .deck[data-columns="2"] .bcard:last-child { grid-column: 1 / -1; justify-self: center; }
+  /* Tablets fit the same two-over-three arrangement as the wide board. */
+  .deck[data-columns="3"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .deck[data-columns="3"] .bcard { grid-column: span 2; }
+  .deck[data-columns="3"] .bcard:first-of-type { grid-column: 2 / span 2; }
+  .deck[data-columns="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .has-brief .links, .has-brief .grid { display: none; }
   /* The phone hero is short: a three-line status leaves room for its title above it. */
   .has-brief .bcard .peek > span { min-height: 0; -webkit-line-clamp: 3; }

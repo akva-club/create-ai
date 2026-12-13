@@ -10,7 +10,7 @@ song does not determine the subject of the campaign.
 | Spotify track, Apple Music song or album link with a track ID, SoundCloud track, YouTube video | The server reads public metadata. A guest can generate a brief and discuss it in this browser. |
 | Full TikTok video, sound or profile URL | Sign in and confirm the displayed lookup cost. A new inspection uses up to one [provider credit](creators.md). |
 | MP3 or WAV up to 20 MiB | Sign in and upload the file. The server checks its content and duration, creates a project and queues transcription. |
-| **skip the brief** | Explore the board without submitting a source. |
+| **skip the brief** | Open a card for a quick guide to the missing data and next steps. Choose **Add a link** to return to the input without submitting anything. |
 
 [Source recognition](../backend/core/intake/sources.py) accepts one URL at a
 time. Use the original service link if a redirect or short link fails.
