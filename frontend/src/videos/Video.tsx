@@ -330,14 +330,12 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
             <UploadIcon size={14} /> {busy === 'upload' ? 'Uploading…' : 'Upload WAV/MP3'}
             <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" disabled={!!busy} onChange={(e) => (e.target.files?.[0] && upload(e.target.files[0]), (e.target.value = ''))} />
           </label>
-          {project.sourceUrl && (
-            soundtrack && pending(soundtrack) ? (
-              <span className="cr-small">Downloading the song from the link...</span>
-            ) : (
-              <Button variant="ghost" icon={<RefreshCw size={13} />} busy={busy === 'soundtrack' && 'Queuing...'} disabled={!!busy} onClick={fetchSong}>
-                {fetched ? 'Download the song again' : 'Download the song from the link'}
-              </Button>
-            )
+          {project.sourceUrl && soundtrack && pending(soundtrack) && <span className="cr-small">Downloading the song from the link...</span>}
+          {/* Offer a download only when no song came from the link: never run, or the last try failed. */}
+          {project.sourceUrl && !fetched && !(soundtrack && pending(soundtrack)) && (
+            <Button variant="ghost" icon={<RefreshCw size={13} />} busy={busy === 'soundtrack' && 'Queuing...'} disabled={!!busy} onClick={fetchSong}>
+              {soundtrack?.status === 'FAILED' ? 'Try the download again' : 'Download the song from the link'}
+            </Button>
           )}
           {soundtrack?.status === 'FAILED' && <small className="err">{soundtrack.error}</small>}
           <Field narrow label="Clip starts at, s">
@@ -348,7 +346,7 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
         <ErrorText>{error}</ErrorText>
         <div className="dr-bar">
           <span className="cr-small">Preview changes never render. A new palette does not change MP4 files already made.</span>
-          <Button variant="primary" icon={<Clapperboard size={14} />} busy={busy === 'render' && 'Rendering… up to 150 s'} disabled={!!busy || !!problem} onClick={render}>
+          <Button variant="primary" className="vd-render" icon={<Clapperboard size={18} />} busy={busy === 'render' && 'Rendering… up to 150 s'} disabled={!!busy || !!problem} onClick={render}>
             Create MP4
           </Button>
         </div>

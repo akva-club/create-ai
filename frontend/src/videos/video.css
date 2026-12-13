@@ -747,3 +747,20 @@ button.tl-head {
   position: relative;
   z-index: 1;
 }
+.cr-btn.vd-render {
+  min-height: 48px;
+  padding: 0 28px;
+  font-size: 16px;
+  font-weight: 650;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px color-mix(in srgb, var(--accent) 40%, transparent);
+  transition: transform 0.15s var(--ease), background 0.15s var(--ease);
+}
+.cr-btn.vd-render:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-btn.vd-render:not(:disabled):hover {
+    transform: none;
+  }
+}
