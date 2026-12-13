@@ -43,6 +43,13 @@ for (const position of [{ x: 1280, y: 0 }, { x: 1, y: -1 }, { x: NaN, y: 1 }, { 
 }
 const collecting = { ...draft, next: 'market', parts: {}, research }
 assert.deepEqual(parseDraftResponse({ draft: collecting }), { draft: collecting })
+// An untagged upload waits for its transcript, then may be briefed from a lyrics profile.
+const transcribing = { ...collecting, research: null, waiting: 'lyrics', source: { ...source, provider: 'Upload', artist: null, artistRole: 'unknown' } }
+assert.deepEqual(parseDraftResponse({ draft: transcribing }), { draft: transcribing })
+assert.throws(() => parseDraftResponse({ draft: { ...transcribing, waiting: 'audio' } }))
+const profiled = { ...transcribing, waiting: null, source: { ...transcribing.source, lyricsSummary: 'Language: en. Genre: synthwave.' } }
+assert.deepEqual(parseDraftResponse({ draft: profiled }), { draft: profiled })
+assert.throws(() => parseDraftResponse({ draft: { ...profiled, source: { ...profiled.source, lyricsSummary: 7 } } }))
 for (const [jobId, code] of [[research.jobId, 'WORKER_FAILURE'], [null, 'CAPACITY_LIMIT']]) {
   const failed = { ...collecting, research: { ...research, jobId, code, message: 'Research unavailable.' } }
   assert.deepEqual(parseDraftResponse({ draft: failed }), { draft: failed })

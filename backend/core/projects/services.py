@@ -27,11 +27,12 @@ def create_project(user: Actor, data: ProjectData) -> Project:
     """Create a project with exactly one owned source; reject invalid or reused uploads."""
     authenticated(user)
     title = data["title"].strip()
-    # Inspected links can lack a performer. A channel name never fills that gap.
+    # Inspected links and uploads being identified can lack a performer; None says so.
+    # A channel name never fills that gap, and a blank name is never accepted.
     artist = data["artist"].strip() if data["artist"] is not None else ""
     if not title or len(title) > 200 or len(artist) > 200:
         invalid()
-    if not artist and (data["artist"] is not None or not data.get("sourceUrl")):
+    if not artist and data["artist"] is not None:
         invalid()
     tags = clean_list(data["tags"], 15)
     source = data.get("sourceUrl")

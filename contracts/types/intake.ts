@@ -41,6 +41,8 @@ export interface SourceObservation {
   trackId: string | null;
   missingFields: string[];
   artistSources?: ArtistSource[];
+  /** Language, genre, mood and themes read from an unrecognized upload's lyrics. */
+  lyricsSummary?: string | null;
 }
 
 export interface IntakeRequest {
@@ -78,15 +80,18 @@ export interface BriefDraft {
   token: string;
   promotion: Promotion | null;
   research: ArtistSearch | null;
+  /** Set while an untagged upload waits for its transcript to search a sung line. */
+  waiting?: 'lyrics' | null;
   source: SourceObservation;
   steps: BriefDraftStep[];
   parts: BriefDraftParts;
   next: BriefDraftStep;
 }
 
-/** Start with the link messages, or continue with a draft token; never both. */
+/** Start with the link messages or an uploaded song, or continue with a draft token; only one. */
 export type BriefDraftRequest =
   | { messages: IntakeMessage[]; allowPaidSources?: boolean }
+  | { uploadId: string }
   | { draftToken: string; promotion?: Promotion; researchAction?: 'retry' | 'skip' };
 
 /** Either the draft to continue or the finished answer. */

@@ -29,6 +29,8 @@ DEMAND_CUE = re.compile(
     r"\b(sold|sales|platinum|gold record|monthly listeners|streams|number one|charts?|awards?)\b",
     re.I,
 )
+# Uploaded songs whose artist was identified from quoted web pages count as credited.
+UPLOAD_PROVIDER = "Upload"
 METRIC = re.compile(r"\b(sold|sales|monthly listeners|streams|copies)\b", re.I)
 
 
@@ -94,9 +96,14 @@ def scope(source: SourceObservation) -> str:
     return "intake:" + sha256(source.url.encode()).hexdigest()
 
 
-def start_search(actor: Actor, source: SourceObservation, key: UUID) -> ArtistSearch:
-    """Reserve bounded browser capacity while keeping paid metadata retryable on overload."""
-    target = artist_query(source)
+def start_search(
+    actor: Actor, source: SourceObservation, key: UUID, query: str | None = None
+) -> ArtistSearch:
+    """Reserve bounded browser capacity while keeping paid metadata retryable on overload.
+
+    ``query`` replaces the artist lookup, such as a search for a sung line.
+    """
+    target = query or artist_query(source)
     name = artist_hint(source)
     reference = None
     if name and search_terms(name):
@@ -170,7 +177,8 @@ def artist_sources(job: Job, source: SourceObservation) -> list[ArtistSource]:
     """Select short music passages matching the performer or, when unknown, the recording."""
     name = artist_hint(source)
     if not name or (
-        source.artist_role != "performer" and source.provider not in {"Spotify", "YouTube"}
+        source.artist_role != "performer"
+        and source.provider not in {"Spotify", "YouTube", UPLOAD_PROVIDER}
     ):
         name = source.title or ""
     words = re.findall(r"\w+", normalize_text(name))

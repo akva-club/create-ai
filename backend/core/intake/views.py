@@ -97,7 +97,7 @@ def draft(request: HttpRequest) -> JsonResponse:
         payload = parsed(
             request,
             DraftRequest,
-            "Send the link messages to start, or the draft token to continue.",
+            "Send the link messages or an upload ID to start, or the draft token to continue.",
         )
         result = intake_service().draft(payload, request.user, today=user_today(request))
     except DomainError as error:

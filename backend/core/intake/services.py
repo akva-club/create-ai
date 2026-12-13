@@ -2,14 +2,24 @@
 
 from collections.abc import Sequence
 from datetime import date
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 
 from backend.core.briefs.promotion import Promotion
 from backend.core.briefs.proposals import Section
+from backend.core.browser.contracts import google_search
 from backend.core.common.copy import NON_ENGLISH, PLACEHOLDER, CopyRules
 from backend.core.common.types import Actor, JsonObject
 from backend.core.errors import DomainError
-from backend.core.intake.artist_research import advance_search, start_search
+from backend.core.intake.artist_research import (
+    ArtistSearch,
+    advance_search,
+    research_job,
+    start_search,
+)
 from backend.core.intake.contracts import (
     BriefDiscussion,
     IntakeMessage,
@@ -31,11 +41,26 @@ from backend.core.intake.drafts import (
 )
 from backend.core.intake.formats import campaign_source, detect_promotion
 from backend.core.intake.receipts import observed_release, source_receipt
-from backend.core.intake.releases import create_release
+from backend.core.intake.releases import check_capacity, create_release
 from backend.core.intake.serialization import release_result
 from backend.core.intake.sources import source_target
+from backend.core.intake.uploads import (
+    LYRICS_WAIT,
+    TrackIdentity,
+    UploadIdentifier,
+    lyrics_text,
+    search_pages,
+    sung_line,
+    upload_source,
+)
 from backend.core.integrations.ollama import CopyGenerator, GenerationResult
+from backend.core.jobs import services as jobs
+from backend.core.jobs.models import Job
+from backend.core.projects.services import create_project
+from backend.core.projects.services import owned as owned_project
 from backend.core.sessions.services import authenticated
+from backend.core.uploads.models import Upload
+from backend.core.videos.jobs import JobKind, JobStatus, VideoJobs
 
 QUOTED_FIELDS = ("title", "artist", "album", "handle")
 QUOTABLE = "the source title, artist, album or handle"
@@ -50,6 +75,9 @@ TRACK_GROUNDING = (
     "Never invent artists, audience metrics, lyrics, listening results, prices or completed "
     "work. Uploaders and sound owners are not necessarily performers. Artist origin and URL "
     "country are not audience geography. Respect explicit user constraints. "
+    "source.lyricsSummary, when present, was inferred from the transcribed lyrics of an "
+    "unidentified upload: use it for language, mood, genre and themes, never as confirmed "
+    "metadata. "
 )
 REPLY_LANGUAGE = "Always reply in English, even when the user writes in another language. "
 OPEN_TAB = (
@@ -120,6 +148,7 @@ class IntakeService:
         self.generator = generator
         self.sources = sources
         self.rules = CopyRules()
+        self.uploads = UploadIdentifier(generator)
 
     def analyze(
         self, request: IntakeRequest, actor: Actor = None, *, today: date
@@ -169,14 +198,25 @@ class IntakeService:
                 return self._prepare(draft, request.promotion, actor)
             if request.promotion:
                 raise DomainError("VALIDATION_ERROR", "This campaign already has a format.")
+            if draft.research and draft.lyric_line:
+                self._search_line(draft, actor, draft.research, request.research_action)
+                return DraftResponse(draft=DraftView.of(draft))
             if draft.research:
+                search = draft.research
                 draft.research = advance_search(
-                    actor, draft.source, draft.research, request.research_action
+                    actor, draft.source, search, request.research_action
                 )
+                if draft.research is None and draft.project_id and not draft.source.artist:
+                    self._after_title_search(draft, actor, search)
+                return DraftResponse(draft=DraftView.of(draft))
+            if draft.lyrics_since:
+                self._await_lyrics(draft, actor, request.research_action)
                 return DraftResponse(draft=DraftView.of(draft))
             if request.research_action:
                 raise DomainError("VALIDATION_ERROR", "There is no outstanding artist search.")
             return self._advance(draft, actor)
+        if request.upload_id is not None:
+            return self._start_upload(request.upload_id, actor, today)
         messages = request.messages or []
         target = self.conversation_source(messages)
         source = self.inspect(target, actor, request.allow_paid_sources) if target else None
@@ -197,6 +237,136 @@ class IntakeService:
         if promotion is None:
             return DraftResponse(draft=DraftView.of(draft))
         return self._prepare(draft, promotion, actor)
+
+    def _start_upload(self, upload_id: UUID, actor: Actor, today: date) -> DraftResponse:
+        """Create the project of an owned upload, queue its transcription, and start a draft.
+
+        Raises AUTH_REQUIRED for guests, NOT_FOUND for another account's upload and
+        VALIDATION_ERROR for an upload that already has a project.
+        """
+        check_capacity(actor)
+        with transaction.atomic():
+            upload = Upload.objects.filter(pk=upload_id, owner=actor).first()
+            if upload is None:
+                raise DomainError("NOT_FOUND", "The upload is unavailable.")
+            source = upload_source(upload, settings.SOCIAL_AUTH.frontend_origin)
+            project = create_project(
+                actor,
+                {
+                    "title": source.title or "",
+                    "artist": source.artist,
+                    "sourceUrl": None,
+                    "uploadId": str(upload.pk),
+                    "tags": [],
+                },
+            )
+            VideoJobs.prepare_song(project)
+        draft = BriefDraft(
+            source=source,
+            messages=[IntakeMessage(role="user", content=source.url)],
+            today=today,
+            promotion=None,
+            owner_id=actor.pk,
+            project_id=project.pk,
+        )
+        return self._prepare(draft, Promotion.TRACK, actor)
+
+    def _after_title_search(self, draft: BriefDraft, actor: Actor, search: ArtistSearch) -> None:
+        """Name the artist from the title search, or wait for the song's lyrics."""
+        pages = (
+            search_pages(jobs.owned(actor, search.job_id), draft.source.title or "")
+            if search.job_id
+            else []
+        )
+        identity = self.uploads.identify(pages, {"title": draft.source.title})
+        if identity:
+            self._identified(draft, actor, identity)
+        else:
+            draft.lyrics_since = timezone.now()
+
+    def _await_lyrics(self, draft: BriefDraft, actor: Actor, action: str | None) -> None:
+        """Search a sung line once the song is transcribed; stop waiting when that cannot happen.
+
+        A skip, a failed or missing transcription, or a wait beyond LYRICS_WAIT continues
+        the brief from the file's metadata.
+        """
+        if action == "retry":
+            raise DomainError("VALIDATION_ERROR", "The song is still being transcribed.")
+        project = owned_project(actor, draft.project_id)
+        song = VideoJobs.song_of(project, project.upload_id)
+        if song is not None:
+            draft.lyrics_since = None
+            draft.lyrics = lyrics_text(song.lyrics) or None
+            line = sung_line(song.lyrics)
+            if line:
+                draft.lyric_line = line
+                query = google_search(f'"{line}"')
+                draft.research = start_search(actor, draft.source, uuid4(), query)
+            else:
+                self._profile(draft)
+            return
+        pending = project.video_jobs.filter(
+            kind=JobKind.LYRICS, upload_id=project.upload_id, status__in=JobStatus.PENDING
+        ).exists()
+        waited = timezone.now() - draft.lyrics_since >= LYRICS_WAIT
+        if action == "skip" or not pending or waited:
+            draft.lyrics_since = None
+
+    def _search_line(
+        self, draft: BriefDraft, actor: Actor, search: ArtistSearch, action: str | None
+    ) -> None:
+        """Identify the song from pages quoting its line, or describe it from its lyrics."""
+        if action == "retry":
+            if not search.code:
+                raise DomainError("VALIDATION_ERROR", "This search is still running.")
+            draft.research = start_search(actor, draft.source, uuid4(), search.target)
+            return
+        pages = []
+        if action == "skip" or search.code:
+            if not search.code:
+                advance_search(actor, draft.source, search, "skip")
+        else:
+            job = research_job(actor, draft.source, search)
+            if job.status not in jobs.TERMINAL and job.deadline > timezone.now():
+                return
+            if job.status == Job.Status.SUCCEEDED:
+                pages = search_pages(job, draft.lyric_line or "")
+        clues = {"title": draft.source.title, "sungLine": draft.lyric_line}
+        identity = self.uploads.identify(pages, clues)
+        draft.research = None
+        draft.lyric_line = None
+        if identity:
+            self._identified(draft, actor, identity)
+        else:
+            self._profile(draft)
+
+    def _identified(self, draft: BriefDraft, actor: Actor, identity: TrackIdentity) -> None:
+        """Adopt the found artist and title, then research the artist like any credited track."""
+        draft.lyrics = None
+        draft.lyrics_since = None
+        draft.source = draft.source.model_copy(
+            update={
+                "artist": identity.artist,
+                "title": identity.title or draft.source.title,
+                "artist_role": "unknown",
+                "artist_sources": [],
+                "missing_fields": [
+                    name for name in draft.source.missing_fields if name not in {"artist", "title"}
+                ],
+            }
+        )
+        draft.research = start_search(actor, draft.source, uuid4())
+
+    def _profile(self, draft: BriefDraft) -> None:
+        """Describe an unidentified song from its lyrics for the brief steps."""
+        if draft.lyrics:
+            summary = self.uploads.profile(draft.lyrics).summary()
+            if not self.plain(summary, []):
+                raise DomainError(
+                    "LLM_UNAVAILABLE", "The model returned an invalid lyrics profile."
+                )
+            draft.source = draft.source.model_copy(update={"lyrics_summary": summary})
+        draft.lyrics = None
 
     def _prepare(self, draft: BriefDraft, promotion: Promotion, actor: Actor) -> DraftResponse:
         """Bind the chosen identity before any model calls or artist research."""
@@ -249,6 +419,7 @@ class IntakeService:
                     IntakeMessage(role="user", content=draft.source.url),
                     IntakeMessage(role="assistant", content=release.reply),
                 ],
+                project_id=draft.project_id,
             )
             return release_result(conversation, conversation.messages.last())
         return self.guest_result(release)

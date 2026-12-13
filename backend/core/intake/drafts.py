@@ -1,9 +1,10 @@
 """Build a campaign proposal in short model steps so each call stays within one minute."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from django.core import signing
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -205,6 +206,11 @@ class BriefDraft(BaseModel):
     today: date
     owner_id: int | None = None
     research: ArtistSearch | None = None
+    # An uploaded file starts with its project, so the song is transcribed meanwhile.
+    project_id: UUID | None = None
+    lyrics_since: datetime | None = None
+    lyric_line: str | None = Field(default=None, max_length=200)
+    lyrics: str | None = Field(default=None, max_length=1600)
     parts: dict[StepName, JsonObject] = Field(default_factory=dict)
     model: str | None = None
 
@@ -319,6 +325,7 @@ def source_facts(source: SourceObservation) -> JsonObject:
             "description",
             "duration_ms",
             "release_date",
+            "lyrics_summary",
         },
     )
     if source.artist_sources:
@@ -335,10 +342,11 @@ def source_facts(source: SourceObservation) -> JsonObject:
 
 
 class DraftRequest(BaseModel):
-    """Start a draft from a link, or continue a signed draft by one step."""
+    """Start a draft from a link or an uploaded song, or continue a signed draft by one step."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     messages: list[IntakeMessage] | None = Field(default=None, min_length=1, max_length=15)
+    upload_id: UUID | None = None
     allow_paid_sources: bool = Field(default=False, strict=True)
     draft_token: str | None = Field(default=None, min_length=1, max_length=32768)
     promotion: Promotion | None = None
@@ -346,9 +354,10 @@ class DraftRequest(BaseModel):
 
     @model_validator(mode="after")
     def one_start(self) -> "DraftRequest":
-        """Require exactly one of a new conversation or a draft to continue."""
-        if (self.messages is None) == (self.draft_token is None):
-            raise ValueError("Send either messages or a draft token.")
+        """Require exactly one of a new conversation, an upload or a draft to continue."""
+        starts = (self.messages, self.upload_id, self.draft_token)
+        if sum(start is not None for start in starts) != 1:
+            raise ValueError("Send messages, an upload or a draft token.")
         if self.promotion and (not self.draft_token or self.research_action):
             raise ValueError("Choose a format only for an undecided draft.")
         if self.research_action and not self.draft_token:
@@ -371,6 +380,7 @@ class DraftView(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     token: str
     research: ArtistSearch | None
+    waiting: Literal["lyrics"] | None
     source: SourceObservation
     promotion: Promotion | None
     steps: list[StepName]
@@ -387,6 +397,7 @@ class DraftView(BaseModel):
             token=draft.token(),
             promotion=draft.promotion,
             research=draft.research,
+            waiting="lyrics" if draft.lyrics_since else None,
             source=draft.source,
             steps=[item.name for item in STEPS],
             parts=draft.parts,

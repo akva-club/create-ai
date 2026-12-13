@@ -89,6 +89,8 @@ class SourceObservation(BaseModel):
     track_id: str | None = None
     missing_fields: list[str] = Field(default_factory=list)
     artist_sources: list[ArtistSource] = Field(default_factory=list, max_length=3)
+    # Inferred by the model from transcribed lyrics when nothing identified the recording.
+    lyrics_summary: str | None = Field(default=None, max_length=400)
 
 
 class SourceReader(Protocol):

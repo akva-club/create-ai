@@ -98,6 +98,27 @@ during an active search also requests cancellation. These requests neither repea
 the source lookup nor call a model. Only the original account can continue its
 signed draft. Once `draft.research` is null, normal generation resumes.
 
+## Uploaded songs
+
+An account can start a brief from its own WAV or MP3 with `{"uploadId": "..."}`
+in place of link messages. The server creates the song's project at once and
+queues its transcript on the video worker. The source uses the file's title tag,
+or its file name, and its artist and genre tags. A tagged artist is researched as
+for a link.
+
+Without an artist tag, the server searches the web for the title. A model reads
+the search results and names an artist and title only if it quotes a result that
+states both. If nothing matches, the draft returns `waiting: "lyrics"`; poll with
+the newest token every three seconds. Once the transcript is ready, the server
+searches for the most repeated sung line in quotes and reads those results in the
+same way. A recognized song replaces the title, and its artist is researched.
+Otherwise a model describes the language, genre, mood and themes of the lyrics in
+`source.lyricsSummary`, and the brief is written from that.
+
+`researchAction: "skip"` ends either search or the wait. A failed transcript, or
+one not ready after four minutes, also ends the wait. The finished brief is
+saved in the upload's project.
+
 The server keeps up to three dated links and excerpts of at most 800 characters
 each in `source.artistSources`. All four steps and later discussion receive the
 bounded evidence as untrusted context. In the brief, open **Artist research**

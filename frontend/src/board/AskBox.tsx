@@ -43,6 +43,8 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
   // Phone only: with a conversation under it, the brief folds to a bar and opens over the chat.
   const [briefOpen, setBriefOpen] = useState(false)
   const request = useRef<AbortController | null>(null)
+  // The song file the current brief is built from, shown as the first chat message in place of a link.
+  const [song, setSong] = useState<string | null>(null)
   const result = chat.conversation?.result
   const paid = paidLink(text)
 
@@ -84,11 +86,12 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     if (!talking) onTalk(true)
     setBrowser(null)
     setDraft(null)
+    setSong(null)
     void build({ messages: [{ role: 'user', content: url }], allowPaidSources: paid })
   }
 
   /** Run the brief one step per request; a failure keeps the finished steps for a retry. */
-  async function build(input: BriefDraftRequest): Promise<void> {
+  async function build(input: BriefDraftRequest, filename?: string): Promise<void> {
     const controller = new AbortController()
     request.current = controller
     setPending(true)
@@ -102,9 +105,10 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
         if (step.draft.promotion === null) return
         const search = step.draft.research
         if (search || !step.draft.source.artistSources?.length) setBrowser(search?.code ? null : search)
-        if (search && !search.code) {
-          // A disconnected or collapsed viewer must not stall the draft.
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 2000))
+        const waiting = step.draft.waiting === 'lyrics'
+        if (search && !search.code || waiting) {
+          // A disconnected or collapsed viewer must not stall the draft; a transcript takes longer than a page.
+          await new Promise<void>((resolve) => window.setTimeout(resolve, waiting ? 3000 : 2000))
           if (controller.signal.aborted) return
         }
         step = await api.draftBrief({
@@ -116,7 +120,8 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
       setDraft(null)
       setBrowser(null)
       const release = releaseFromResult(step.result)
-      if (release) onCreate(release)
+      const upload = 'uploadId' in input ? input.uploadId : null
+      if (release) onCreate(upload ? { ...release, url: null, source: filename ?? release.source, uploadId: upload } : release)
       else onTalk(false)
       chat.start(step.result)
     } catch (failure: unknown) {
@@ -129,29 +134,35 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     }
   }
 
-  /** Store the WAV/MP3 and open its release; a brief is built only from links. */
+  /**
+   * Store the WAV/MP3 and build its brief like a link's. A file without an artist tag is looked up on
+   * the web by its title, then by a line it sings; an unrecognized song is briefed from its lyrics.
+   */
   async function attach(file: File): Promise<void> {
     if (uploading || request.current) return
     setUploading(true)
     setFileError('')
+    let upload
     try {
-      const api = getApiClient()
-      const upload = await api.uploadAudio(file)
-      const artist = upload.tags.artist?.trim()
-      if (!artist) throw new Error('The file has no artist tag. Add it to the file or paste a track link.')
-      const title = upload.tags.title?.trim() || upload.filename.replace(/\.[^.]+$/, '')
-      const project = await api.createProject({ title, artist, tags: [], sourceUrl: null, uploadId: upload.uploadId })
-      onCreate({ title, url: null, cover: null, source: upload.filename, artistHint: null, artist, projectId: project.id, uploadId: upload.uploadId })
+      upload = await getApiClient().uploadAudio(file)
     } catch (failure: unknown) {
       setFileError(errorText(failure))
+      return
     } finally {
       setUploading(false)
     }
+    const bare = talking ? null : panel.current?.querySelector('.ask-row')
+    opened.current = bare ? rowPlace(bare) : null
+    if (!talking) onTalk(true)
+    setBrowser(null)
+    setDraft(null)
+    setSong(upload.filename)
+    void build({ uploadId: upload.uploadId }, upload.filename)
   }
 
-  /** Skip only browser work, keeping the inspected link and any paid lookup. */
+  /** Skip only browser work or the wait for a transcript, keeping the inspected source and any paid lookup. */
   function skipResearch(): void {
-    if (!draft?.research) return
+    if (!draft?.research && !draft?.waiting) return
     request.current?.abort()
     void build({ draftToken: draft.token, researchAction: 'skip' })
   }
@@ -170,6 +181,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     setDraft(null)
     setBrowser(null)
     setError('')
+    setSong(null)
     onTalk(false)
   }
 
@@ -193,7 +205,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
     <div className="ask-bg" aria-hidden />
     <div className="release-chat opening">
       <div className="release-log" role="log" aria-label="Release conversation">
-        <p className="user"><b>You</b> {text.trim()}</p>
+        <p className="user"><b>You</b> {song ?? text.trim()}</p>
         <BriefProgress draft={draft} pending={pending} error={draft ? error : ''} onSkip={skipResearch}
           onChoose={promotion => {
             if (draft && !request.current) void build({ draftToken: draft.token, promotion })
@@ -205,7 +217,7 @@ export function AskBox({ release, project, chat, brief, section, onCreate, onSki
       {error && !draft && <p className="err" role="alert">{error}</p>}
       {pending || draft ? <div className="ask-row">
         {clip}
-        <input type="text" aria-label="Project link" value={text} disabled />
+        <input type="text" aria-label="Project link" value={song ?? text} disabled />
         <button type="button" className="btn-primary square" aria-label="Stop waiting" onClick={stop}><Square size={14} fill="currentColor" /></button>
       </div> : linkRow}
     </div>

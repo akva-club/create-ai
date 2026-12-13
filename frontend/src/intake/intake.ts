@@ -98,6 +98,7 @@ function isSource(source: unknown): source is SourceObservation {
   if (!['title', 'artist', 'coverUrl', 'album', 'genre', 'releaseDate', 'handle', 'providerId', 'bio', 'followerCount', 'description', 'trackId']
     .every((key) => source[key] === null || typeof source[key] === 'string')) return false
   if (source.coverUrl !== null && !webUrl(source.coverUrl)) return false
+  if (source.lyricsSummary !== undefined && source.lyricsSummary !== null && !text(source.lyricsSummary, 400)) return false
   const pages = source.artistSources
   if (pages !== undefined && (!Array.isArray(pages) || pages.length > 3 || !pages.every((page: unknown) =>
     object(page) && text(page.url, 2000) && page.url.startsWith('https://') && !page.url.includes('\\') && webUrl(page.url) &&
@@ -114,6 +115,7 @@ function isDraft(value: unknown): value is BriefDraft {
   if (!object(value) || !text(value.token, 32768) || !isSource(value.source) ||
     !Array.isArray(value.steps) || value.steps.join() !== DRAFT_STEPS.join() || !object(value.parts) ||
     typeof value.next !== 'string' || !DRAFT_STEPS.some((step) => step === value.next) || value.next in value.parts) return false
+  if (value.waiting !== undefined && value.waiting !== null && value.waiting !== 'lyrics') return false
   if (value.promotion === null) {
     return value.source.kind === 'video' && value.next === 'market' && !Object.keys(value.parts).length && value.research === null
   }
