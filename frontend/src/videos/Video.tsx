@@ -319,8 +319,8 @@ function Editor({ project, template, reload }: Props & { template: VideoTemplate
               className="vd-prompt"
               aria-label={`Video prompt, scene ${i + 1}`}
               placeholder="Describe the shot for the video model, in English"
-              rows={2}
-              maxLength={600}
+              rows={4}
+              maxLength={1000}
               value={prompts[i] ?? ''}
               onFocus={() => setScene(i)}
               onChange={(e) => setPrompts(prompts.map((x, j) => (j === i ? e.target.value : x)))}

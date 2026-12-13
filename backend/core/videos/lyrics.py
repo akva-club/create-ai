@@ -11,6 +11,7 @@ from backend.core.videos.contracts import (
     DURATION_SECONDS,
     MAX_SCENE_CHARS,
     SCENES,
+    VISUAL_PROMPT_GUIDE,
     LyricScenePrompts,
 )
 from backend.core.videos.jobs import VideoJobs
@@ -104,12 +105,9 @@ class LyricsMatcher:
                 for (start, end, _), text, scene in zip(SCENES, texts, data["scenes"], strict=True)
             ],
             "instructions": (
-                "Write one English visual prompt per scene for a text-to-video model. Each "
-                "prompt shows what the lyrics of that scene say, literally or as a clear "
-                "metaphor, and keeps the scenes one consistent visual style and subject. "
-                "Describe one continuous vertical shot of about four seconds: subject, action, "
-                "setting, lighting, camera movement and visual style in one paragraph. No text, "
-                "letters, logos, brands or real people's names. For an instrumental scene, "
-                "continue the mood of the neighbouring scenes."
+                "Write one visual prompt per scene. Each prompt shows what the lyrics of that "
+                "scene say, literally or as a clear metaphor, and the three scenes keep one "
+                "subject and one visual style. For an instrumental scene, continue the mood of "
+                f"the neighbouring scenes. {VISUAL_PROMPT_GUIDE}"
             ),
         }

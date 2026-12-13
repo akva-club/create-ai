@@ -16,7 +16,20 @@ SCENES: tuple[tuple[int, int, str], ...] = (
     (11, 15, "question: invite comments with a direct question"),
 )
 LANGUAGES = {"uk": "Ukrainian", "en": "English", "ro": "Romanian"}
-MAX_VISUAL_PROMPT_CHARS = 600
+MAX_VISUAL_PROMPT_CHARS = 1000
+# How LTX-Video wants a prompt: it follows long, literal, chronological descriptions and
+# renders a still frame from a short one.
+VISUAL_PROMPT_GUIDE = (
+    "A visual prompt, in English, describes one continuous vertical shot of about four "
+    "seconds for the LTX-Video text-to-video model, as one paragraph of 80 to 150 words: "
+    "start with the main action in one sentence, then describe in order the specific "
+    "movements and gestures, the subject's appearance, the setting, the camera angle and "
+    "its movement, and the lighting and colors. Always make something move: the subject, "
+    "the camera or the light. Keep the main subject whole and centered in a vertical frame; "
+    "prefer medium shots to extreme close-ups of hands or faces. Write literally, as a "
+    "film description, never as a list or with emotional adjectives alone. No on-screen "
+    "text, letters, logos, brands or names of real people."
+)
 # Scene clips from the local video model: LTX-Video needs sides divisible by 32 and
 # 8n+1 frames; renders scale them to the card format and loop them to the scene length.
 CLIP_WIDTH = 512

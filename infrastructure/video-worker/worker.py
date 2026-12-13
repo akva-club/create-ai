@@ -29,6 +29,7 @@ CLIP_TIMEOUT_SECONDS = 25 * 60
 MAX_SONG_BYTES = 60 * 1024 * 1024
 NO_SPEECH_LIMIT = 0.6
 STREAMING_ONLY_HOSTS = ("spotify.com", "music.apple.com")
+# The graph needs a negative prompt; the distilled models run at CFG 1 and do not use it.
 NEGATIVE_PROMPT = (
     "low quality, worst quality, blurry, jittery, distorted, deformed, watermark, text, "
     "subtitles, logo, static image"
@@ -43,7 +44,7 @@ def load_settings() -> dict[str, str]:
         "VIDEO_API": "https://tiktok.akva.club",
         "VIDEO_WORKER_TOKEN": "",
         "COMFYUI_URL": "http://127.0.0.1:8188",
-        "LTX_CHECKPOINT": "ltxv-13b-0.9.8-distilled-fp8.safetensors",
+        "LTX_CHECKPOINT": "ltxv-2b-0.9.8-distilled-fp8.safetensors",
         "LTX_TEXT_ENCODER": "t5xxl_fp8_e4m3fn_scaled.safetensors",
         "YT_DLP": "yt-dlp",
         "WHISPER_MODEL": "turbo",

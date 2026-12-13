@@ -16,6 +16,7 @@ from backend.core.videos.contracts import (
     LANGUAGES,
     MAX_SCENE_CHARS,
     SCENES,
+    VISUAL_PROMPT_GUIDE,
     WIDTH,
     TemplateCopy,
 )
@@ -195,10 +196,7 @@ class VideoTemplates:
                 f"Write each scene text and the caption in {output_language}; write the name, "
                 "directions and assumptions in English. Scene text is short on-screen copy of "
                 f"at most {MAX_SCENE_CHARS} characters without hashtags. A direction says what "
-                "to show or how to edit that scene. A visual prompt, in English, describes one "
-                "continuous vertical shot of about four seconds for a text-to-video model: "
-                "subject, action, setting, lighting, camera movement and visual style in one "
-                "or two sentences, with no on-screen text, logos or names of real people. "
+                f"to show or how to edit that scene. {VISUAL_PROMPT_GUIDE} "
                 "List as assumptions any fact you rely on that the brief does not state."
             ),
         }
