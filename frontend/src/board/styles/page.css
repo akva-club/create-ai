@@ -35,48 +35,42 @@
 .hero-body {
   position: relative;
   box-sizing: border-box;
-  /* Room for the section bar that overlays the hero top (.sec-nav). */
+  /* Room for the back button and tabs over the hero top (.sec-back, .sec-tabs). */
   padding: 44px 48px 20px;
   display: flex;
   flex-direction: column;
 }
-/* Section bar: sticks to the top of the open page; its negative margin lets the hero start under it, as in the card. */
-.sec-nav {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--card);
-  height: 58px;
-  margin-bottom: -58px;
-  box-sizing: border-box;
-  padding: 14px 48px 14px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-/* Section tabs: small cards hanging from the top edge, centred over the page content; the open one hangs lowest. */
-.sec-tabs {
-  container: tabs / inline-size;
-  --back-space: 144px;
-  --tab-gap: 8px;
+/* Bar over the page column, which starts right of the chat (--pageLeft, Board.tsx): the back button on the left, the
+   tabs centred, or moved right of the button when the column is too narrow to centre them. */
+.sec-bar {
   position: fixed;
   z-index: 41;
   top: 0;
-  /* The tabs sit outside the section container. Leave the Board button reachable at every pane width. */
-  left: calc(var(--pageLeft) + var(--back-space));
+  left: var(--pageLeft, 0px);
   right: 0;
-  display: flex;
-  justify-content: safe center;
-  align-items: flex-start;
-  gap: var(--tab-gap);
-  padding-bottom: 14px;
+  padding: 0 48px;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: start;
+  gap: 8px;
+  /* The back button slides in from beyond the column's left edge, which clips it. */
+  overflow: hidden;
+  pointer-events: none;
+}
+.sec-bar > * {
+  pointer-events: auto;
+}
+/* Section tabs: small cards hanging from the top edge; the open one hangs lowest. */
+.sec-tabs {
+  grid-column: 2;
+  min-width: 0;
+  /* Room for the tab shadows inside the horizontal scroll a narrow column needs. */
+  padding-bottom: 24px;
   overflow-x: auto;
   scrollbar-width: none;
-}
-/* Balance the space reserved on the left until the tabs need the full remaining width. */
-.sec-tabs::after {
-  content: '';
-  flex: 0 1 calc(var(--back-space) - var(--tab-gap));
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 .sec-tab {
   flex: none;
@@ -97,14 +91,26 @@
     transform 0.25s var(--ease),
     color 0.25s var(--ease);
 }
-/* Only the open page has the back button: a card in flight shows none. */
-.bcard .sec-nav {
-  visibility: hidden;
-}
 /* On opening a page the tabs slide down from above the top edge one after another; translate keeps transform free for
    the hover and open states. Board.tsx mounts the tabs when a section opens and sets --tabsAt to half the flight. */
 .sec-tabs .sec-tab {
   animation: sec-tab-in 0.5s var(--ease) calc(var(--tabsAt, 0ms) + var(--i) * 0.06s) both;
+}
+/* Back button: a tab card like the section tabs; slides in from the left at the same delay as they come down. */
+.sec-back {
+  grid-column: 1;
+  justify-self: start;
+  /* Hangs a little lower and further left than the section tabs; margins keep the shared hover lift intact. */
+  margin: 6px 0 0 -16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  animation: sec-back-in 0.5s var(--ease) var(--tabsAt, 0ms) both;
+}
+@keyframes sec-back-in {
+  from {
+    translate: calc(-100% - 60px) 0;
+  }
 }
 @keyframes sec-tab-in {
   from {
@@ -113,7 +119,7 @@
 }
 .sec-tab:hover {
   color: var(--text);
-  transform: translateY(-4px);
+  transform: translateY(-7px);
 }
 .sec-tab[aria-current='page'] {
   color: var(--text);
@@ -124,21 +130,6 @@
 .ext {
   position: relative;
   height: var(--heroExt, 0px);
-}
-.back {
-  height: 30px;
-  flex: none;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  background: rgba(10, 10, 9, 0.5);
-  border: 0;
-  border-radius: 8px;
-  font: 500 12px var(--f-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 .sec-h1 {
   position: relative;
@@ -229,9 +220,37 @@
   background: var(--page);
   transform-origin: 0 0;
 }
+/* On the open page the body fills the rest of the page height, so its background never ends above the bottom edge. */
+.page .sec {
+  display: flex;
+  flex-direction: column;
+}
+.page .page-main {
+  flex: 1;
+}
+/* During a header tab switch (Board.tsx goTo) the body stays put and clips what slides inside it at its own top, under
+   the header. The slide then animates only transform, on the compositor: an animated clip-path would run it on the main
+   thread and stutter. */
+.page .page-main.sliding {
+  overflow: clip;
+}
+/* From halfway through the opening flight the page shows only its content, riding on the card (Board.tsx flyIn);
+   the card paints the header and the background until it lands. */
+.page.arriving {
+  background: none;
+  pointer-events: none;
+}
+.page.arriving .sec,
+.page.arriving .page-main {
+  background: none;
+}
+.page.arriving .hero {
+  visibility: hidden;
+}
 .page-content {
   padding: 24px 48px 32px;
-  animation: fade-up 0.35s var(--ease) both;
+  /* A soft curve: --ease reaches half opacity in a few frames, which reads as the content popping in. */
+  animation: fade-up 0.7s ease both;
 }
 @keyframes fade-up {
   from {
@@ -259,7 +278,7 @@
   scroll-margin-block: 36px;
 }
 .tool-options > summary { color: var(--muted); }
-.tool-options[open] > summary { margin-bottom: 16px; }
+.tool-options > summary + * { margin-top: 16px; }
 .tool-options > summary:hover { color: var(--text); }
 /* Header backdrop (HeroArt.tsx): the section's glyphs drift across the header on three depths, the far ones
    smaller, dimmer and slower. Faded toward the title on the left so the text stays readable. Budget rains money down
@@ -345,15 +364,11 @@
 body:not(.flying) .bcard:hover .ha-card {
   opacity: 1;
 }
-/* A card also carries the page header backdrop, not rendered until it opens. In flight the two cross-fade, so the
-   header backdrop grows with the card into the page, which continues it at the same frame (syncArt, Board.tsx);
-   the flight back (.closing) returns to the cover. */
+/* A card also carries the page header backdrop, not rendered until it opens. In flight the two cross-fade over the
+   flight (crossFadeArt, Board.tsx), so the header backdrop grows with the card into the page, which continues it at
+   the same frame (syncArt). These rules are the state each flight ends in; the flight back (.closing) returns to the cover. */
 .bcard:not(.open) .hero-art:not(.ha-card) {
   display: none;
-}
-.bcard.open .hero-art:not(.ha-card) {
-  animation: ha-in 0.5s var(--ease);
-  transition: opacity 0.5s var(--ease);
 }
 .bcard.open.closing .hero-art:not(.ha-card),
 .bcard.open:not(.closing) .ha-card {
@@ -362,14 +377,10 @@ body:not(.flying) .bcard:hover .ha-card {
 .bcard .peek {
   z-index: 3;
 }
-/* body.flying also stays on while a page is open, when the cards are hidden under it. */
-body.flying .bcard .ha-i {
+/* Card glyphs keep drifting through the flights, on the opening card too, so its backdrops move while they fade;
+   they wait only while the page covers the board (body.page-over, Board.tsx). */
+body.page-over .bcard .ha-i {
   animation-play-state: paused;
-}
-@keyframes ha-in {
-  from {
-    opacity: 0;
-  }
 }
 /* Fades at both ends so a glyph never pops in or out when its loop restarts. */
 @keyframes ha-travel {

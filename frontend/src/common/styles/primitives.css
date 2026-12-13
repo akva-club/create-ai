@@ -18,6 +18,17 @@
   padding: 0;
   list-style: none;
 }
+/* Every <details> grows and fades open and shut; browsers without ::details-content open instantly. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content {
+    height: 0;
+    overflow: hidden; /* a new formatting context keeps child margins inside the animated box */
+    opacity: 0;
+    transition: height 0.28s ease, opacity 0.2s ease, content-visibility 0.28s allow-discrete;
+  }
+  details[open]::details-content { height: auto; opacity: 1; }
+}
 .badge {
   display: inline-flex;
   align-items: center;
