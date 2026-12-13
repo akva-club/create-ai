@@ -25,6 +25,7 @@ IDLE_SECONDS = 10
 ERROR_SECONDS = 30
 CLIP_TIMEOUT_SECONDS = 25 * 60
 MAX_SONG_SECONDS = 600
+STREAMING_ONLY_HOSTS = ("spotify.com", "music.apple.com")
 NEGATIVE_PROMPT = (
     "low quality, worst quality, blurry, jittery, distorted, deformed, watermark, text, "
     "subtitles, logo, static image"
@@ -117,9 +118,21 @@ def soundtrack(job: dict, work: Path) -> None:
     source = job.get("sourceUrl") or ""
     if not source:
         raise JobError("The project has no link to download the song from.")
+    host = urllib.parse.urlsplit(source).hostname or ""
+    if host.endswith(STREAMING_ONLY_HOSTS):
+        # Spotify and Apple Music are DRM-protected; take the first YouTube match instead.
+        query = " - ".join(part for part in (job.get("artist"), job.get("title")) if part)
+        if not query:
+            raise JobError(
+                "A Spotify or Apple Music link needs the artist and title to find the song."
+            )
+        source = f"ytsearch1:{query} official audio"
     download = subprocess.run(
         [
             SETTINGS["YT_DLP"],
+            # YouTube needs a JavaScript runtime for some formats; Node is on the PC.
+            "--js-runtimes",
+            "node",
             "--no-playlist",
             "-f",
             "bestaudio/best",

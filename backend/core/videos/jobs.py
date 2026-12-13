@@ -199,7 +199,13 @@ class VideoJobs:
     def instructions(job: VideoJob) -> JsonObject:
         """Return what the worker needs for a claimed job and nothing else."""
         if job.kind == JobKind.SOUNDTRACK:
-            return {"id": str(job.pk), "kind": job.kind, "sourceUrl": job.project.source_url}
+            return {
+                "id": str(job.pk),
+                "kind": job.kind,
+                "sourceUrl": job.project.source_url,
+                "artist": job.project.artist,
+                "title": job.project.title,
+            }
         return {
             "id": str(job.pk),
             "kind": job.kind,
