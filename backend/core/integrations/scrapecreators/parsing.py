@@ -277,7 +277,11 @@ class ResponseParser:
         return self._page(rows)
 
     def audience(self, payload: Mapping[str, JsonValue]) -> JsonObject:
-        """Parse a provider audience estimate; missing countries are unknown, not 0%."""
+        """Parse a provider audience estimate; missing countries are unknown, not 0%.
+
+        The provider rounds each share, so its listed shares can add up to more than
+        100%. Such a total is scaled back to 100% and reported in ``missingFields``.
+        """
         rows = payload.get("audienceLocations")
         if not isinstance(rows, list):
             raise self.schema_changed("audience without audienceLocations")
@@ -297,9 +301,11 @@ class ResponseParser:
                 shares[code] = share
         for code in conflicts:
             del shares[code]
-        if sum(shares.values(), Decimal(0)) > self.MAX_AUDIENCE_TOTAL:
-            raise self.schema_changed("audience shares above 100%")
+        total = sum(shares.values(), Decimal(0))
         missing: list[JsonValue] = []
+        if total > self.MAX_AUDIENCE_TOTAL:
+            shares = {code: share / total for code, share in shares.items()}
+            missing.append("countries.normalizedTotal")
         if invalid:
             missing.append("countries.invalidRows")
         if conflicts:

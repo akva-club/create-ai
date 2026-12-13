@@ -543,7 +543,7 @@ class ResponseParserTests(SimpleTestCase):
         self.assertEqual(data["missingFields"], ["countries.invalidRows"])
 
     def test_audience_conflicts_and_drift(self) -> None:
-        """Drop conflicting duplicates and reject totals above 100%."""
+        """Drop conflicting duplicates and scale totals above 100% back to 100%."""
         conflict: JsonObject = {
             "audienceLocations": [
                 {"countryCode": "RO", "percentage": "10%"},
@@ -562,7 +562,12 @@ class ResponseParserTests(SimpleTestCase):
                 {"countryCode": "GB", "percentage": "40%"},
             ]
         }
-        self.assert_schema_changed(self.parser.audience, over)
+        scaled = self.parser.audience(over)
+        self.assertEqual(
+            [(c["countryCode"], round(c["share"], 4)) for c in scaled["countries"]],
+            [("RO", 0.6364), ("GB", 0.3636)],
+        )
+        self.assertEqual(scaled["missingFields"], ["countries.normalizedTotal"])
         self.assert_schema_changed(self.parser.audience, {"audience": []})
         self.assertEqual(self.parser.audience({"audienceLocations": []})["countries"], [])
 
