@@ -11,8 +11,6 @@ export interface VideoProgress {
 }
 
 const POLL_MS = 5000
-// How long the check stays after the finished video opens.
-const CHECK_MS = 6000
 // The watched project survives page reloads, so a reopened site keeps showing the progress.
 const WATCH_KEY = 'akva:video-watch'
 let watched: string | null = localStorage.getItem(WATCH_KEY)
@@ -50,8 +48,7 @@ function latestClips(project: Project): VideoJob[] {
 }
 
 /** Open the video section of a project: in place when the board shows it, else by switching releases. */
-export function openVideo(projectId: string, dismiss = true): void {
-  if (dismiss && current?.finished) publish(null)
+export function openVideo(projectId: string): void {
   if (boardProject === projectId && openHere) openHere()
   else openElsewhere?.(projectId)
 }
@@ -62,23 +59,28 @@ export function watchClips(projectId: string): void {
   localStorage.setItem(WATCH_KEY, projectId)
 }
 
-/** Update the progress from fresh project data; a finished batch shows a check and opens the video. */
+/**
+ * Update the progress from fresh project data. A finished batch keeps its check until an MP4 is made from it;
+ * a batch with a failed clip disappears (the error shows next to the scene).
+ */
 export function reportProject(project: Project): void {
   if (project.id !== watched) return
   const clips = latestClips(project)
-  const total = project.videoTemplates[0]?.data.scenes.length ?? 0
+  const template = project.videoTemplates[0]
+  const total = template?.data.scenes.length ?? 0
   const done = clips.filter((j) => j.status === 'READY').length
   if (clips.some(pending)) {
     publish({ projectId: project.id, done, total, finished: false })
     return
   }
+  const lastClip = clips.reduce((at, j) => (j.finishedAt && j.finishedAt > at ? j.finishedAt : at), '')
+  const rendered = project.videoRenders.some((r) => r.templateId === template?.id && r.createdAt > lastClip)
+  if (total > 0 && done === total && !rendered) {
+    publish({ projectId: project.id, done, total, finished: true })
+    return
+  }
   stopWatching()
-  if (total > 0 && done === total) {
-    const finished = { projectId: project.id, done, total, finished: true }
-    publish(finished)
-    openVideo(project.id, false)
-    window.setTimeout(() => current === finished && publish(null), CHECK_MS)
-  } else publish(null)
+  publish(null)
 }
 
 /** The progress to show, null when no clips are being made or were just made. */
@@ -99,9 +101,12 @@ export function useOpenElsewhere(open: (projectId: string) => void): void {
 /** Read the watched project every few seconds unless the board already keeps it fresh. */
 export function useClipWatcher(): void {
   useEffect(() => {
+    // After a reload, learn at once whether the watched batch is running or finished.
+    if (watched && watched !== boardProject) void getApiClient().project(watched).then(reportProject, () => undefined)
     const timer = window.setInterval(() => {
       const id = watched
-      if (!id || id === boardProject) return
+      // A finished batch only changes when an MP4 is made, which happens on the board.
+      if (!id || id === boardProject || (current?.finished && current.projectId === id)) return
       getApiClient()
         .project(id)
         .then(reportProject, () => {
@@ -114,8 +119,8 @@ export function useClipWatcher(): void {
 }
 
 /**
- * For the project open on the board: refresh it while the video PC has work, report its clips, and open its video
- * section in place when they finish. Clips already running when it opens are followed too.
+ * For the project open on the board: refresh it while the video PC has work, report its clips, and let the ring
+ * open its video section in place. Clips already running when it opens are followed too.
  */
 export function useBoardVideo(project: Project | null, reload: () => Promise<void>, openSection: () => void): void {
   const open = useRef(openSection)

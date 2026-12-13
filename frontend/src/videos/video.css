@@ -840,7 +840,7 @@ button.tl-head {
 .vp-ring:hover {
   background: var(--surface-2);
 }
-.vp-ring svg {
+.vp-svg {
   width: 36px;
   height: 36px;
   flex: none;

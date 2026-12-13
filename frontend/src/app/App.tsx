@@ -22,7 +22,7 @@ export default function App() {
     document.body.classList.remove('flying')
     setRun((r) => r + 1)
   }
-  // Finished clips of another release: switch to it and open its video section (the board reads #p= on mount).
+  // The progress ring of another release: switch to it and open its video section (the board reads #p= on mount).
   useOpenElsewhere((projectId) => {
     const chat = chatOfProject(projectId)
     if (!chat) return
