@@ -2,7 +2,7 @@
 
 **HACKSTAGE hackathon submission** · AKVA CLUB · [Open the live demo](https://tiktok.akva.club/)
 
-[How we built it with AI](docs/prompt-history/README.md) · [Project documentation](docs/README.md)
+[Full feature list](docs/features.md) · [Technology stack](docs/tech-stack.md) · [How we built it with AI](docs/prompt-history/README.md) · [Project documentation](docs/README.md)
 
 GO TO TRENDS helps independent artists and creators plan a TikTok campaign
 from a song or video link.
@@ -57,7 +57,18 @@ on a separate Windows PC with an NVIDIA RTX 3080 Ti, through the
 The budget planner calculates costs from the amounts you enter. You send
 invitations, publish TikTok videos and buy ads outside the app.
 
-**Web stack** · React, TypeScript, Django and PostgreSQL
+## Core technology stack
+
+GO TO TRENDS is built as a modular monolith. Distributed workers process
+jobs asynchronously, and a dedicated GPU server generates video clips.
+
+- **Frontend** — React, TypeScript, Vite and Tailwind CSS
+- **Backend and APIs** — Python, Django, Strawberry GraphQL, Django Channels and Uvicorn
+- **Database and background jobs** — PostgreSQL, Celery and Redis
+- **Web research** — Playwright and sandboxed Chromium
+- **Text generation** — Claude in the live demo or Qwen through Ollama
+- **Audio and video** — Whisper, LTX-Video, ComfyUI and FFmpeg
+- **Deployment** — Docker Compose, Nginx and GitHub Actions
 
 ## Testing
 
